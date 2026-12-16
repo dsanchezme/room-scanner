@@ -229,6 +229,7 @@ async function main() {
       gpuName,
       google,
       sync: { lastError: () => sync.lastError, kick: look },
+      lang,
       onGoogleChange: () => say(messages.google(googleState(google), google.status().email)),
     });
   } catch (error) {

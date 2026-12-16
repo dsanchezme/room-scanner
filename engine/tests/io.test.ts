@@ -105,7 +105,8 @@ describe('http policy', () => {
     expect(matchRoute(`/api/v1/jobs/${id}`)).toEqual({ name: 'job', id });
     expect(matchRoute(`/api/v1/jobs/${id}/model.glb`)).toEqual({ name: 'model', id });
     expect(matchRoute('/api/v1/jobs/../../etc')).toEqual({ name: 'notFound' });
-    expect(matchRoute('/')).toEqual({ name: 'notFound' });
+    expect(matchRoute('/')).toEqual({ name: 'page' }); // the engine's own page
+    expect(matchRoute('/other')).toEqual({ name: 'notFound' });
   });
 });
 

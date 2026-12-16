@@ -313,7 +313,7 @@ const es = {
   'engine.connect.hint': 'El navegador preguntará si la app puede usar programas de este equipo: acepta.',
   'engine.connecting': 'Conectando con el motor… Si el navegador pregunta, permite el acceso.',
   'engine.unreachable':
-    'No se pudo conectar con el motor. Revisa que la ventana «Motor de Room Scanner» esté abierta. Si no viste la pregunta del navegador, haz clic en el icono a la izquierda de la dirección › Configuración del sitio y pon en «Permitir» el permiso de apps en el dispositivo (en versiones anteriores de Chrome, «Acceso a la red local»). Luego recarga e intenta de nuevo. Si aparece como administrado por tu organización, tu empresa lo bloquea.',
+    'No se pudo conectar con el motor. Revisa que la ventana «Motor de Room Scanner» esté abierta. Si no viste la pregunta del navegador, haz clic en el icono a la izquierda de la dirección › Configuración del sitio y pon en «Permitir» el permiso de apps en el dispositivo (en versiones anteriores de Chrome, «Acceso a la red local»). Luego recarga e intenta de nuevo. Si aparece como administrado por tu organización, tu empresa lo bloquea: en ese caso abre la página del motor, http://127.0.0.1:47613, y conecta ahí el motor a Google; procesará solo las capturas de Drive.',
   'engine.blocked':
     'El navegador bloqueó el acceso al motor. Haz clic en el icono a la izquierda de la dirección › Configuración del sitio y pon en «Permitir» el permiso de apps en el dispositivo (en versiones anteriores de Chrome, «Acceso a la red local»). Luego recarga.',
   'engine.toolsMissing': 'Faltan herramientas del motor: vuelve a ejecutar el instalador.',
@@ -726,7 +726,7 @@ const en: Record<MessageKey, string> = {
   'engine.connect.hint': 'The browser will ask whether the app may use programs on this computer: allow it.',
   'engine.connecting': 'Connecting to the engine… If the browser asks, allow access.',
   'engine.unreachable':
-    'Could not reach the engine. Check that the “Room Scanner engine” window is open. If you did not see the browser’s question, click the icon left of the address › Site settings and set “Apps on device” (“Local network access” in older Chrome) to Allow. Then reload and try again. If it shows as managed by your organization, your company blocks it.',
+    'Could not reach the engine. Check that the “Room Scanner engine” window is open. If you did not see the browser’s question, click the icon left of the address › Site settings and set “Apps on device” (“Local network access” in older Chrome) to Allow. Then reload and try again. If it shows as managed by your organization, your company blocks it: then open the engine page, http://127.0.0.1:47613, and connect the engine to Google there; it will process your Drive captures by itself.',
   'engine.blocked':
     'The browser blocked access to the engine. Click the icon left of the address › Site settings and set “Apps on device” (“Local network access” in older Chrome) to Allow. Then reload.',
   'engine.toolsMissing': 'Engine tools are missing: run the setup again.',

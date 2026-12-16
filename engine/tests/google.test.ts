@@ -12,8 +12,9 @@ import {
   type GrantStore,
   type StoredGrant,
 } from '../src/google-oauth';
-import { matchRoute } from '../src/http-policy';
-import { callbackPage, redirectUri } from '../src/server';
+import { checkRequest, isEngineOrigin, matchRoute } from '../src/http-policy';
+import { redirectUri } from '../src/server';
+import { PAGE_HEADERS, callbackHtml, pageHtml } from '../src/page';
 
 const CLIENT = { clientId: '123-abc.apps.googleusercontent.com', clientSecret: 'GOCSPX-test' };
 const REDIRECT = redirectUri(47613);
@@ -149,12 +150,13 @@ describe('Google sign-in for the engine', () => {
     expect(() => auth.start(REDIRECT)).toThrow(GoogleAuthError);
   });
 
-  it('routes the sign-in endpoints and shows a bilingual landing page', () => {
+  it('routes the sign-in endpoints and lands on a page in one language', () => {
     expect(matchRoute('/api/v1/google')).toEqual({ name: 'google' });
     expect(matchRoute('/api/v1/google/start')).toEqual({ name: 'googleStart' });
     expect(matchRoute('/api/v1/google/callback')).toEqual({ name: 'googleCallback' });
-    expect(callbackPage(true)).toContain('Ya puedes cerrar');
-    expect(callbackPage(false)).toContain('try again');
+    expect(callbackHtml('es', true)).toContain('Ya puedes cerrar');
+    expect(callbackHtml('es', true)).not.toContain('You can close');
+    expect(callbackHtml('en', false)).toContain('Try again');
   });
 });
 
@@ -242,5 +244,29 @@ describe('automatic Drive processing in the engine', () => {
     const { host, saved } = fakeHost([]);
     await new DriveSync(host).finished({ id: 'other', status: 'done' });
     expect(saved).toEqual([]);
+  });
+});
+
+describe('the engine page', () => {
+  it('is served at the root, in one language, with its texts as inert JSON', () => {
+    expect(matchRoute('/')).toEqual({ name: 'page' });
+    expect(matchRoute('/page.js')).toEqual({ name: 'pageScript' });
+    expect(matchRoute('/page.css')).toEqual({ name: 'pageStyle' });
+    const es = pageHtml('es');
+    expect(es).toContain('<html lang="es">');
+    expect(es).toContain('Conectar el motor a Google');
+    expect(es).not.toMatch(/Connect the engine|Engine page/);
+    expect(es).toMatch(/<script type="application\/json" id="texts">/);
+    expect(es).not.toMatch(/<script>(?!<)/); // no inline executable script
+    expect(PAGE_HEADERS['Content-Security-Policy']).toContain("script-src 'self'");
+    expect(PAGE_HEADERS['Content-Security-Policy']).toContain("frame-ancestors 'none'");
+  });
+
+  it('lets the page call the API from the engine origin only', () => {
+    expect(checkRequest('POST', '127.0.0.1:47613', 'http://127.0.0.1:47613', 47613).ok).toBe(true);
+    expect(checkRequest('POST', '127.0.0.1:47613', 'http://localhost:47613', 47613).ok).toBe(true);
+    expect(checkRequest('POST', '127.0.0.1:47613', 'http://127.0.0.1:8080', 47613).ok).toBe(false);
+    expect(checkRequest('POST', '127.0.0.1:47613', 'https://evil.example', 47613).ok).toBe(false);
+    expect(isEngineOrigin('http://127.0.0.1:47613', 47613)).toBe(true);
   });
 });

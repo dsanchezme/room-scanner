@@ -26,7 +26,7 @@ Room Scanner has to be safe to install on a managed work computer: it must not e
 - A standard Inno Setup installer, per user, no administrator rights, no services or drivers, no scripts; an entry in Settings › Apps with an uninstaller. See `docs/pc-engine.md`.
 - It runs in its own visible console window, titled in the user's language. Starting at sign-in is an opt-in, minimized, visible shortcut in the Startup folder.
 - Its downloads (COLMAP, OpenMVS) are pinned at build time to exact URLs, sizes and SHA-256 sums; Node.js is bundled and signed by the OpenJS Foundation.
-- Its HTTP API listens on `127.0.0.1` only, accepts only the production app's origin (and local development servers), and checks the `Host` header against DNS rebinding. Preview deployments are not trusted.
+- Its HTTP API listens on `127.0.0.1` only, accepts only the production app's origin, its own page at `http://127.0.0.1:47613/` (strict CSP, no inline script, no framing) and local development servers, and checks the `Host` header against DNS rebinding. Preview deployments are not trusted.
 - Its child processes (COLMAP, OpenMVS, `nvidia-smi`) share the engine's console: no hidden windows.
 - Each release on GitHub lists the setup's SHA-256 and every pinned download.
 

@@ -39,6 +39,7 @@ const es: Messages = {
     [
       `Motor de Room Scanner ${i.version}`,
       `Escuchando solo en este PC: http://127.0.0.1:${i.port}`,
+      `Página del motor (ábrela en el navegador): http://127.0.0.1:${i.port}/`,
       i.gpu ? `Procesa con la GPU ${i.gpu}.` : 'Procesa con el procesador (sin GPU NVIDIA).',
       `Carpeta de entrada: ${i.inbox}`,
       es.google(i.google, i.email),
@@ -48,7 +49,7 @@ const es: Messages = {
     state === 'connected'
       ? `Google Drive: conectado${email ? ` (${email})` : ''}; revisa las capturas nuevas cada 2 minutos.`
       : state === 'notConnected'
-        ? 'Google Drive: sin conectar. Conéctalo en la app: Ajustes › Motor del PC › Conectar el motor a Google.'
+        ? 'Google Drive: sin conectar. Conéctalo en la página del motor o en la app: Ajustes › Motor del PC › Conectar el motor a Google.'
         : 'Google Drive: no disponible en esta versión.',
   alreadyRunning: 'El motor de Room Scanner ya está abierto. Esta ventana se cerrará.',
   problem: (log) => `Hubo un problema. Los detalles están en ${log}`,
@@ -60,6 +61,7 @@ const en: Messages = {
     [
       `Room Scanner engine ${i.version}`,
       `Listening on this PC only: http://127.0.0.1:${i.port}`,
+      `Engine page (open it in your browser): http://127.0.0.1:${i.port}/`,
       i.gpu ? `Processing with the ${i.gpu} GPU.` : 'Processing with the processor (no NVIDIA GPU).',
       `Inbox folder: ${i.inbox}`,
       en.google(i.google, i.email),
@@ -69,7 +71,7 @@ const en: Messages = {
     state === 'connected'
       ? `Google Drive: connected${email ? ` (${email})` : ''}; checks for new captures every 2 minutes.`
       : state === 'notConnected'
-        ? 'Google Drive: not connected. Connect it in the app: Settings › PC engine › Connect the engine to Google.'
+        ? 'Google Drive: not connected. Connect it on the engine page or in the app: Settings › PC engine › Connect the engine to Google.'
         : 'Google Drive: not available in this build.',
   alreadyRunning: 'The Room Scanner engine is already open. This window will close.',
   problem: (log) => `Something went wrong. The details are in ${log}`,

@@ -32,6 +32,8 @@ Version 0.2.0 and earlier used `install.cmd` + PowerShell (`-ExecutionPolicy Byp
 
 **Automatic mode, engine**: when the engine is built with a Google OAuth client (see `docs/google-drive.md`), the PC screen offers **Connect the engine to Google**. After that one sign-in, the engine itself checks Drive every 2 minutes, processes new captures and uploads the models, whenever the PC is on, with the app closed. Otherwise the app's own automatic mode is used: it only runs while the app is open and holds a valid Google token, because browsers block sign-in popups that the user did not click, so after about an hour without a click it waits until the user presses **Refresh**.
 
+**Engine page**: the engine also serves its own page at `http://127.0.0.1:47613/` (`engine/src/page.ts`), in its language: version, tools, the engine's Google connection with **Connect the engine to Google**, and the latest jobs. It needs no browser permission, because it is not a public website reaching this computer. It is the way in when Chrome's "Apps on device" permission (Local Network Access) is blocked, for example by a company policy: connect the engine to Google there, and it processes Drive captures by itself.
+
 ## Pipeline
 
 `engine/src/pipeline.ts` builds the command lines; `process.ts` runs them one job at a time (`jobs.ts`), at below-normal priority so the PC stays usable.
@@ -48,7 +50,7 @@ Version 0.2.0 and earlier used `install.cmd` + PowerShell (`-ExecutionPolicy Byp
 
 ## Local API
 
-The engine listens on `http://127.0.0.1:47613` only. Requests must come from the app's origins (`room-scanner.pages.dev`, its previews, local dev servers) and name a loopback `Host` (blocks DNS rebinding); requests without an `Origin` may only read. See `engine/src/server.ts` for the endpoints.
+The engine listens on `http://127.0.0.1:47613` only. Requests must come from the app's origins (`room-scanner.pages.dev` and local dev servers; not previews) or from the engine's own page and name a loopback `Host` (blocks DNS rebinding); requests without an `Origin` may only read. See `engine/src/server.ts` for the endpoints.
 
 ## Files on the PC
 
