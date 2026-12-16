@@ -45,11 +45,15 @@ export async function probeEngine(timeoutMs?: number): Promise<EngineHealth | nu
 
 /** Chrome's permission for public sites to reach this computer, when the browser has one. */
 export async function loopbackPermission(): Promise<PermissionState | 'unsupported'> {
-  try {
-    return (await navigator.permissions.query({ name: 'loopback-network' as PermissionName })).state;
-  } catch {
-    return 'unsupported';
+  // Chrome 145+ names it `loopback-network` ("Apps on device"); 142-144 `local-network-access`.
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try {
+      return (await navigator.permissions.query({ name: name as PermissionName })).state;
+    } catch {
+      // Unknown in this browser: try the older name.
+    }
   }
+  return 'unsupported';
 }
 
 class RunError extends Error {
