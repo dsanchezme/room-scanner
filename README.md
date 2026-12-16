@@ -84,6 +84,17 @@ A second mode to scan a single object (e.g. a table seen in a store), then place
 
 No server of ours, no tracking: captures stay on the device unless you save them to your own Google Drive, and the PC engine works only on your computer. See [docs/security.md](docs/security.md) and the [privacy policy](https://room-scanner.pages.dev/privacy.html). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
+## Code signing policy
+
+Free code signing for the Windows engine setup is provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (application in progress; until it is approved, releases are unsigned).
+
+- Committers and reviewers: [dsanchezme](https://github.com/dsanchezme)
+- Approvers: [dsanchezme](https://github.com/dsanchezme)
+
+Only the setup built by GitHub Actions from this repository's `main` branch is signed, and each signing request is approved by hand. See [docs/code-signing.md](docs/code-signing.md).
+
+**Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The setup downloads COLMAP and OpenMVS from their official GitHub releases while installing; the engine talks to Google Drive only after the user connects it. See the [privacy policy](https://room-scanner.pages.dev/privacy.html).
+
 ## License
 
-[MIT](LICENSE). The engine downloads [COLMAP](https://github.com/colmap/colmap) and [OpenMVS](https://github.com/cdcseacave/openMVS) from their official releases; they keep their own licenses.
+Copyright (c) 2026 dsanchezme. Licensed under the [GNU General Public License v3.0](LICENSE): you may use, study, change and share this code, but any changed version you distribute must also be published under GPL-3.0 with its source. The engine downloads [COLMAP](https://github.com/colmap/colmap) and [OpenMVS](https://github.com/cdcseacave/openMVS) from their official releases; they keep their own licenses.

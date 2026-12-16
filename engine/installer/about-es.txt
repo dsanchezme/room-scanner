@@ -26,4 +26,5 @@ Qué hace el motor cuando está abierto
 Para quitarlo: Configuración > Aplicaciones > Motor de Room Scanner > Desinstalar. Tus capturas y
 modelos en Documentos\Room Scanner se conservan.
 
+Política de privacidad: https://room-scanner.pages.dev/privacy.html
 Más información, sumas de verificación y código fuente: https://room-scanner.pages.dev/engine.html
