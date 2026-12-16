@@ -53,6 +53,29 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 "$out\RoomScannerEngineSetup.exe").Hash.ToLowerInvariant()
           "$hash  RoomScannerEngineSetup.exe" | Out-File -Encoding ascii -NoNewline "$out\SHA256SUMS.txt"
           Get-Content "$out\SHA256SUMS.txt"
+      - name: Install the setup and check that the engine finds its tools
+        shell: pwsh
+        run: |
+          # A real, silent, per-user install on this runner: it downloads and unpacks COLMAP and
+          # OpenMVS exactly as on a user's PC, then the engine must report both tools present.
+          $setup = 'engine\installer\build\output\RoomScannerEngineSetup.exe'
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "Setup failed ($($p.ExitCode))" }
+          $app = "$env:LOCALAPPDATA\Programs\RoomScanner"
+          Get-ChildItem "$app\tools" -Depth 1 | Select-Object FullName
+          $engine = Start-Process "$app\node\node.exe" -ArgumentList "`"$app\engine.mjs`"", '--lang=en' -WorkingDirectory $app -PassThru
+          Start-Sleep -Seconds 5
+          $health = Invoke-RestMethod http://127.0.0.1:47613/api/v1/health
+          Stop-Process -Id $engine.Id
+          $health | ConvertTo-Json -Depth 4
+          if (-not $health.tools.colmap -or -not $health.tools.openmvs) { throw 'The installed engine cannot find COLMAP or OpenMVS' }
+          $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstall failed ($($u.ExitCode))" }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-log
+          path: install.log
       - uses: actions/upload-artifact@v4
         with:
           name: engine-setup

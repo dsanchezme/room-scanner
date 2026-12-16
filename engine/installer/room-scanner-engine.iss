@@ -120,8 +120,8 @@ Name: "{autoprograms}\{cm:AppName}"; Filename: "{#NodeExe}"; Parameters: "{#Engi
 Name: "{autostartup}\{cm:AppName}"; Filename: "{#NodeExe}"; Parameters: "{#EngineArgs}"; WorkingDir: "{app}"; Comment: "{cm:Comment}"; Flags: runminimized; Tasks: autostart
 
 [Run]
-Filename: "{#NodeExe}"; Parameters: "{#EngineArgs}"; WorkingDir: "{app}"; Description: "{cm:StartNow}"; Flags: postinstall nowait runminimized
-Filename: "https://room-scanner.pages.dev/#/pc"; Description: "{cm:OpenApp}"; Flags: postinstall shellexec nowait
+Filename: "{#NodeExe}"; Parameters: "{#EngineArgs}"; WorkingDir: "{app}"; Description: "{cm:StartNow}"; Flags: postinstall nowait runminimized skipifsilent
+Filename: "https://room-scanner.pages.dev/#/pc"; Description: "{cm:OpenApp}"; Flags: postinstall shellexec nowait skipifsilent
 
 [UninstallDelete]
 ; Unpacked archives and the settings file are not tracked file by file.

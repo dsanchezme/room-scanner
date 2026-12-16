@@ -103,7 +103,9 @@ export function filesSection(downloads: readonly PinnedDownload[]): string {
       `DestDir: ${iss(`{app}\\tools\\${d.tool.dir}`)}`,
       `ExternalSize: ${d.size}`,
       `Hash: ${iss(d.sha256)}`,
-      'Flags: external download extractarchive ignoreversion',
+      // Without recursesubdirs + createallsubdirs, Inno Setup unpacks only the archive's top-level
+      // files: COLMAP's colmap.exe (bin\) and OpenMVS's programs (vc17\x64\Release\) were lost.
+      'Flags: external download extractarchive recursesubdirs createallsubdirs ignoreversion',
     ];
     if (d.tool.task) fields.push(`Tasks: ${d.tool.task}`);
     lines.push(fields.join('; '));
