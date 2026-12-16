@@ -7,6 +7,8 @@ import { formatBytes } from '../format';
 import { needsDriveOrganizing, organizeDrive } from './upload-status';
 import { ensureSync, syncState } from './sync-runner';
 import { formatDateTime } from './common';
+import { renderEngineGoogle } from './engine-google';
+import { engineKnown, probeEngine } from './pc-runner';
 
 /** Settings tab: language, Google Drive connection, storage used. Plus the two planned tabs. */
 
@@ -37,6 +39,7 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
       </section>
       <section class="group">
         <h2 class="section-label">${t('settings.engine')}</h2>
+        <div data-role="engine-google"></div>
         <a class="card send-card" href="${href({ name: 'pc' })}">${icons.pc()}<strong class="grow">${t('engine.open')}</strong>${icons.chevron()}</a>
       </section>
       <section class="group">
@@ -94,6 +97,19 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
     }
   });
   void showStorage($(app, '[data-role=storage]'));
+  void showEngineGoogle($(app, '[data-role=engine-google]'));
+}
+
+/**
+ * On a PC whose engine this browser has reached before: the engine's own Google connection,
+ * next to the app's, so the two sign-ins are not confused. Silent elsewhere (phones never
+ * contact the engine).
+ */
+async function showEngineGoogle(slot: HTMLElement) {
+  if (!engineKnown()) return;
+  const health = await probeEngine();
+  if (!slot.isConnected || !health?.google?.configured) return;
+  renderEngineGoogle(slot, health);
 }
 
 function syncFailure() {

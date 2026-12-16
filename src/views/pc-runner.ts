@@ -26,10 +26,16 @@ export const engine = new EngineClient();
 /** The engine answered on this browser before: contacting it again shows no surprise prompt. */
 export const engineKnown = () => localStorage.getItem(KNOWN_KEY) === '1';
 
-/** Asks the engine for its state; null if it is not running here (or the browser blocks it). */
-export async function probeEngine(): Promise<EngineHealth | null> {
+/** Time to answer Chrome's permission prompt after clicking "Connect to the engine". */
+export const CONNECT_TIMEOUT_MS = 2 * 60 * 1000;
+
+/**
+ * Asks the engine for its state; null if it is not running here (or the browser blocks it).
+ * `timeoutMs` is longer when the user asked to connect (see `EngineClient.health`).
+ */
+export async function probeEngine(timeoutMs?: number): Promise<EngineHealth | null> {
   try {
-    const health = await engine.health();
+    const health = await engine.health(timeoutMs);
     localStorage.setItem(KNOWN_KEY, '1');
     return health;
   } catch {

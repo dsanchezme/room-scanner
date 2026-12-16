@@ -18,7 +18,7 @@ import { createWork } from './process';
 import { startServer } from './server';
 import { FileFailureStore, FileGrantStore, FileJobStore } from './store';
 import { ENGINE_VERSION } from './version';
-import { MESSAGES, langOf, type EngineLang, type Messages } from './messages';
+import { MESSAGES, langOf, type EngineLang, type GoogleState, type Messages } from './messages';
 
 /**
  * Room Scanner PC engine. Runs in its own console window, titled in the user's language (started
@@ -229,6 +229,7 @@ async function main() {
       gpuName,
       google,
       sync: { lastError: () => sync.lastError, kick: look },
+      onGoogleChange: () => say(messages.google(googleState(google), google.status().email)),
     });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
@@ -240,19 +241,23 @@ async function main() {
   }
   watchInbox(config, queue, store);
   look();
-  const googleState = google.connected ? 'connected' : google.configured ? 'notConnected' : 'notConfigured';
   say(
     messages.ready({
       version: ENGINE_VERSION,
       port: config.port,
       gpu: gpuName,
       inbox: config.inboxDir,
-      google: googleState,
+      google: googleState(google),
+      email: google.status().email,
     }),
   );
   console.warn(
     `Room Scanner engine ${ENGINE_VERSION} on http://127.0.0.1:${config.port} (${gpuName ? `GPU: ${gpuName}` : 'CPU'}); inbox: ${config.inboxDir}; Google: ${google.connected ? 'connected' : google.configured ? 'not connected' : 'not configured'}`,
   );
+}
+
+function googleState(google: GoogleAuth): GoogleState {
+  return google.connected ? 'connected' : google.configured ? 'notConnected' : 'notConfigured';
 }
 
 main().catch((error) => {

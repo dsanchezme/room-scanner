@@ -128,9 +128,13 @@ export class EngineClient {
     return res;
   }
 
-  /** The engine's state, or throws EngineError(status 0) if it is not running on this PC. */
-  async health(): Promise<EngineHealth> {
-    const body = (await (await this.request('/health', {}, 3000)).json()) as EngineHealth;
+  /**
+   * The engine's state, or throws EngineError(status 0) if it is not running on this PC. The
+   * short default timeout is for background checks; when the user clicks "Connect", pass a long
+   * one, because the request waits while Chrome asks for Local Network Access permission.
+   */
+  async health(timeoutMs = 3000): Promise<EngineHealth> {
+    const body = (await (await this.request('/health', {}, timeoutMs)).json()) as EngineHealth;
     if (body.app !== 'room-scanner-engine') throw new EngineError('Not a Room Scanner engine', 0);
     return body;
   }

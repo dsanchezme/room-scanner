@@ -237,14 +237,14 @@ const es = {
 
   'settings.title': 'Ajustes',
   'settings.language': 'Idioma',
-  'settings.drive': 'Cuenta de Google',
+  'settings.drive': 'Cuenta de Google de la app',
   'settings.drive.connected': 'Conectado',
   'settings.drive.notConnected': 'No conectado',
   'settings.drive.hint':
     'Guarda capturas en tu Drive y mantiene tus proyectos iguales en todos tus dispositivos. La app solo ve los archivos que ella misma crea.',
   'settings.drive.connect': 'Conectar',
   'settings.drive.disconnect': 'Desconectar',
-  'settings.drive.disconnected': 'Google desconectado de este teléfono.',
+  'settings.drive.disconnected': 'Google desconectado de este dispositivo.',
   'settings.drive.unavailable': 'No disponible en esta versión de la app.',
   'settings.organize': 'Ordenar Drive por proyecto',
   'settings.organize.hint': 'Mueve los .zip subidos antes a la carpeta de su proyecto. Se hace una vez.',
@@ -274,7 +274,7 @@ const es = {
     'Toca para sincronizar con tu cuenta de Google. Las fotos siguen en el .zip de cada espacio en Drive.',
   'sync.card.signInTitle': '¿Ya usaste la app en otro dispositivo?',
   'sync.card.signInHint': 'Conecta la misma cuenta de Google para ver aquí tus proyectos y espacios.',
-  'settings.storage': 'Almacenamiento en este teléfono',
+  'settings.storage': 'Almacenamiento en este dispositivo',
   'settings.storage.used': '{used} usados de {quota} disponibles para la app',
   'settings.storage.unknown': 'Este navegador no informa el espacio usado.',
   'settings.storage.hint': 'Fotos y medidas se guardan aquí hasta que las borres.',
@@ -311,6 +311,9 @@ const es = {
   'engine.about': 'Qué instala y cómo verificarlo',
   'engine.connect': 'Conectar con el motor',
   'engine.connect.hint': 'El navegador preguntará si la app puede usar programas de este equipo: acepta.',
+  'engine.connecting': 'Conectando con el motor… Si el navegador pregunta, permite el acceso.',
+  'engine.unreachable':
+    'No se pudo conectar con el motor. Revisa que la ventana «Motor de Room Scanner» esté abierta. Si cerraste la pregunta del navegador, haz clic en el icono a la izquierda de la dirección › Configuración del sitio › Acceso a la red local › Permitir, y vuelve a intentar.',
   'engine.blocked':
     'El navegador bloqueó el acceso al motor. Permítelo en la configuración del sitio (acceso a la red local) y vuelve a intentar.',
   'engine.toolsMissing': 'Faltan herramientas del motor: vuelve a ejecutar el instalador.',
@@ -326,6 +329,10 @@ const es = {
   'pc.engineAuto.hint':
     'El motor de este PC revisa tu Drive cada 2 minutos, procesa las capturas nuevas y sube el modelo, siempre que el PC esté encendido. Solo se conecta una vez.',
   'pc.engineAuto.connect': 'Conectar el motor a Google',
+  'pc.engineAuto.separate':
+    'El motor usa su propia conexión con Google, aparte de la de la app, para seguir trabajando con la app cerrada.',
+  'pc.engineAuto.chipOn': 'ACTIVO',
+  'pc.engineAuto.chipOff': 'SIN CONECTAR',
   'pc.engineAuto.waiting': 'Termina de conectar en la pestaña de Google…',
   'pc.engineAuto.on': 'Activo: el motor procesa solo cada captura nueva de Drive ({email}).',
   'pc.engineAuto.onNoEmail': 'Activo: el motor procesa solo cada captura nueva de Drive.',
@@ -646,14 +653,14 @@ const en: Record<MessageKey, string> = {
 
   'settings.title': 'Settings',
   'settings.language': 'Language',
-  'settings.drive': 'Google account',
+  'settings.drive': 'The app’s Google account',
   'settings.drive.connected': 'Connected',
   'settings.drive.notConnected': 'Not connected',
   'settings.drive.hint':
     'Saves captures to your Drive and keeps your projects the same on all your devices. The app can only see the files it creates.',
   'settings.drive.connect': 'Connect',
   'settings.drive.disconnect': 'Disconnect',
-  'settings.drive.disconnected': 'Google disconnected from this phone.',
+  'settings.drive.disconnected': 'Google disconnected from this device.',
   'settings.drive.unavailable': 'Not available in this version of the app.',
   'settings.organize': 'Organize Drive by project',
   'settings.organize.hint': 'Moves .zip files uploaded earlier into their project folder. Done once.',
@@ -681,7 +688,7 @@ const en: Record<MessageKey, string> = {
   'sync.card.hint': "Tap to sync with your Google account. Photos stay in each space's .zip in Drive.",
   'sync.card.signInTitle': 'Used the app on another device already?',
   'sync.card.signInHint': 'Connect the same Google account to see your projects and spaces here.',
-  'settings.storage': 'Storage on this phone',
+  'settings.storage': 'Storage on this device',
   'settings.storage.used': '{used} used of {quota} available to the app',
   'settings.storage.unknown': 'This browser does not report the space used.',
   'settings.storage.hint': 'Photos and measurements stay here until you delete them.',
@@ -717,6 +724,9 @@ const en: Record<MessageKey, string> = {
   'engine.about': 'What it installs and how to verify it',
   'engine.connect': 'Connect to the engine',
   'engine.connect.hint': 'The browser will ask whether the app may use programs on this computer: allow it.',
+  'engine.connecting': 'Connecting to the engine… If the browser asks, allow access.',
+  'engine.unreachable':
+    'Could not reach the engine. Check that the “Room Scanner engine” window is open. If you closed the browser’s question, click the icon left of the address › Site settings › Local network access › Allow, and try again.',
   'engine.blocked':
     'The browser blocked access to the engine. Allow it in the site settings (local network access) and try again.',
   'engine.toolsMissing': 'Engine tools are missing: run the setup again.',
@@ -732,6 +742,10 @@ const en: Record<MessageKey, string> = {
   'pc.engineAuto.hint':
     'The engine on this PC checks your Drive every 2 minutes, processes new captures and uploads the model, whenever the PC is on. You connect it only once.',
   'pc.engineAuto.connect': 'Connect the engine to Google',
+  'pc.engineAuto.separate':
+    'The engine has its own Google connection, separate from the app’s, so it keeps working with the app closed.',
+  'pc.engineAuto.chipOn': 'ON',
+  'pc.engineAuto.chipOff': 'NOT CONNECTED',
   'pc.engineAuto.waiting': 'Finish connecting in the Google tab…',
   'pc.engineAuto.on': 'On: the engine processes every new Drive capture by itself ({email}).',
   'pc.engineAuto.onNoEmail': 'On: the engine processes every new Drive capture by itself.',
