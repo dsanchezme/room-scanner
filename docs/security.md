@@ -32,4 +32,8 @@ Room Scanner has to be safe to install on a managed work computer: it must not e
 
 ## Still open
 
-- The setup is not code-signed, so Windows shows "Unknown publisher" and new releases have no reputation. Free signing (SignPath Foundation) needs a public open-source repository.
+- The setup is not code-signed, so Windows shows "Unknown publisher" and new releases have no reputation. The repository is now public under the MIT license, so it can apply for free signing from the SignPath Foundation.
+
+## Reporting a problem
+
+See [SECURITY.md](../SECURITY.md) to report a vulnerability privately.
