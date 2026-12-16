@@ -130,4 +130,11 @@ describe('console messages', () => {
     expect(en).not.toMatch(/\b(el|motor|ventana|cierra)\b/i);
     expect(MESSAGES.es.title).toBe('Motor de Room Scanner');
   });
+
+  it('tells where to connect Google, with the names the app shows', () => {
+    expect(MESSAGES.es.google('notConnected')).toMatch(/Ajustes › Motor del PC › Conectar el motor a Google/);
+    expect(MESSAGES.en.google('notConnected')).toMatch(/Settings › PC engine › Connect the engine to Google/);
+    expect(MESSAGES.en.google('connected', 'ana@example.com')).toMatch(/connected \(ana@example\.com\)/);
+    expect(MESSAGES.en.google('connected', null)).not.toMatch(/\(/);
+  });
 });

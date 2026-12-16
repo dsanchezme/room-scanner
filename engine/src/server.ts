@@ -39,6 +39,8 @@ export interface ServerContext {
   google: GoogleAuth;
   /** Automatic Drive processing: its last error, and a nudge to look in Drive right away. */
   sync: { lastError(): string | null; kick(): void };
+  /** Called after the engine connects to or disconnects from Google, to tell the user. */
+  onGoogleChange?(): void;
 }
 
 export interface EngineGoogleStatus extends GoogleStatus {
@@ -158,6 +160,7 @@ async function handle(ctx: ServerContext, req: IncomingMessage, res: ServerRespo
       if (method === 'GET') return send(res, 200, headers, googleStatus(ctx));
       if (method === 'DELETE') {
         await ctx.google.disconnect();
+        ctx.onGoogleChange?.();
         return send(res, 204, headers);
       }
       break;
@@ -171,6 +174,7 @@ async function handle(ctx: ServerContext, req: IncomingMessage, res: ServerRespo
       try {
         await ctx.google.finish(new URL(req.url ?? '/', 'http://127.0.0.1').searchParams);
         ctx.sync.kick();
+        ctx.onGoogleChange?.();
       } catch (error) {
         ok = false;
         if (!(error instanceof GoogleAuthError) || error.code !== 'denied')

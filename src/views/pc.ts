@@ -10,11 +10,12 @@ import { capturesToProcess, isRunActive, pcRuns, type PcRun } from '../pc-queue'
 import { href } from '../router';
 import { frame, icons, toast, topBar } from '../ui';
 import { formatDate, runText } from './common';
+import { renderEngineGoogle } from './engine-google';
 import {
   autoEnabled,
-  engine,
   engineKnown,
   forgetFailure,
+  CONNECT_TIMEOUT_MS,
   loopbackPermission,
   probeEngine,
   processDrive,
@@ -62,13 +63,18 @@ export async function showPc(app: HTMLElement) {
   addEventListener('hashchange', stop, { once: true });
 
   if (engineKnown()) await connect(app);
-  else renderEngine(app, null, false);
+  else renderEngine(app, null, 'notFound');
 }
 
-async function connect(app: HTMLElement) {
-  const health = await probeEngine();
+/** `asked`: the user clicked "Connect", so wait for Chrome's permission prompt and say if it failed. */
+async function connect(app: HTMLElement, asked = false) {
+  if (asked) {
+    $(app, '[data-role=engine]').innerHTML = `<p class="small">${t('engine.connecting')}</p>
+      <p class="muted small">${t('engine.connect.hint')}</p>`;
+  }
+  const health = await probeEngine(asked ? CONNECT_TIMEOUT_MS : undefined);
   const blocked = !health && (await loopbackPermission()) === 'denied';
-  renderEngine(app, health, blocked);
+  renderEngine(app, health, blocked ? 'blocked' : asked ? 'unreachable' : 'notFound');
   if (health) {
     $(app, '[data-role=drive-section]').hidden = false;
     renderAuto(app, health);
@@ -76,7 +82,9 @@ async function connect(app: HTMLElement) {
   }
 }
 
-function renderEngine(app: HTMLElement, health: EngineHealth | null, blocked: boolean) {
+type EngineProblem = 'notFound' | 'blocked' | 'unreachable';
+
+function renderEngine(app: HTMLElement, health: EngineHealth | null, problem: EngineProblem) {
   const card = $(app, '[data-role=engine]');
   if (health) {
     const missing = !health.tools.colmap || !health.tools.openmvs;
@@ -86,12 +94,12 @@ function renderEngine(app: HTMLElement, health: EngineHealth | null, blocked: bo
       <p class="muted small">${escapeHtml(t('pc.inbox', engineFolders(health)))}</p>`;
     return;
   }
-  card.innerHTML = `<p class="small">${t(blocked ? 'engine.blocked' : 'engine.notFound')}</p>
+  card.innerHTML = `<p class="small${problem === 'notFound' ? '' : ' warning-text'}">${t(`engine.${problem}`)}</p>
     <a class="primary" href="${ENGINE_DOWNLOAD}" rel="noopener">${icons.download()} ${t('engine.install')}</a>
     <p class="muted small">${t('engine.install.hint')} <a href="${ENGINE_ABOUT}" target="_blank" rel="noopener">${t('engine.about')}</a></p>
     <button class="secondary" data-act="connect">${t('engine.connect')}</button>
     <p class="muted small">${t('engine.connect.hint')}</p>`;
-  $(card, '[data-act=connect]').addEventListener('click', () => void connect(app));
+  $(card, '[data-act=connect]').addEventListener('click', () => void connect(app, true));
 }
 
 /**
@@ -109,58 +117,7 @@ function renderAuto(app: HTMLElement, health: EngineHealth) {
     $<HTMLInputElement>(box, '[data-act=auto]').addEventListener('change', (e) => void toggleAppAuto(app, e));
     return;
   }
-  if (google.connected) {
-    const on = google.email ? t('pc.engineAuto.on', { email: google.email }) : t('pc.engineAuto.onNoEmail');
-    box.innerHTML = `<div class="card"><span class="option-head"><strong class="grow">${t('pc.engineAuto')}</strong><span class="chip chip-measured">ON</span></span>
-      <span class="muted small">${escapeHtml(on)}</span>
-      ${google.syncError ? `<p class="warning-text small">${t('pc.engineAuto.syncError')}</p>` : ''}
-      <button class="ghost" data-act="engine-google-off">${t('pc.engineAuto.off')}</button></div>`;
-    $(box, '[data-act=engine-google-off]').addEventListener('click', async () => {
-      try {
-        await engine.googleDisconnect();
-      } catch {
-        toast(t('pc.engineAuto.failed'), true);
-      }
-      const fresh = await probeEngine();
-      if (fresh) renderAuto(app, fresh);
-    });
-    return;
-  }
-  box.innerHTML = `<div class="card"><strong>${t('pc.engineAuto')}</strong>
-    <span class="muted small">${t('pc.engineAuto.hint')}</span>
-    ${google.problem === 'revoked' ? `<p class="warning-text small">${t('pc.engineAuto.revoked')}</p>` : ''}
-    <button class="primary" data-act="engine-google">${t('pc.engineAuto.connect')}</button>
-    <p class="muted small" data-role="engine-google-wait" hidden>${t('pc.engineAuto.waiting')}</p></div>`;
-  $(box, '[data-act=engine-google]').addEventListener('click', () => void connectEngineGoogle(app, box));
-}
-
-/** Opens Google's sign-in for the engine in a new tab and waits for the engine to report it. */
-async function connectEngineGoogle(app: HTMLElement, box: HTMLElement) {
-  const tab = window.open('', '_blank'); // now, while the click allows a new tab
-  try {
-    const url = await engine.googleStart();
-    if (tab) {
-      tab.opener = null;
-      tab.location.href = url;
-    } else {
-      location.href = url; // tabs blocked: go there in this one; Google comes back to the engine
-    }
-  } catch {
-    tab?.close();
-    toast(t('pc.engineAuto.failed'), true);
-    return;
-  }
-  $(box, '[data-role=engine-google-wait]').hidden = false;
-  const until = Date.now() + 5 * 60 * 1000;
-  while (Date.now() < until && box.isConnected) {
-    await new Promise((r) => setTimeout(r, 3000));
-    const health = await probeEngine();
-    if (health?.google?.connected) {
-      setAuto(false); // the engine does it now; the app need not
-      renderAuto(app, health);
-      return;
-    }
-  }
+  renderEngineGoogle(box, health);
 }
 
 /** The app's own automatic mode (no engine sign-in available). */
