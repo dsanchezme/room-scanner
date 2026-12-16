@@ -1,0 +1,96 @@
+/**
+ * Hash routes of the app. Pure: parsing and building only, so it is easy to test.
+ *
+ *   #/                        projects (home tab)
+ *   #/project/<id>            spaces of a project, by floor
+ *   #/space/<id>              the space's four steps
+ *   #/space/<id>/measures/<n> tape measurements, one at a time (n = index, optional)
+ *   #/space/<id>/process      where to process: this phone or a PC
+ *   #/space/<id>/view         the processed 3D model (also for models of spaces not on this device)
+ *   #/pc                      process captures on this PC (engine, Drive, models)
+ *   #/capture/<id>            guided capture (full screen)
+ *   #/objects  #/measure  #/settings   the other tabs
+ *
+ * `#/room/<id>` is still accepted for links saved before the redesign.
+ */
+
+export type Route =
+  | { name: 'projects' }
+  | { name: 'project'; id: string }
+  | { name: 'space'; id: string }
+  | { name: 'measures'; id: string; index: number }
+  | { name: 'process'; id: string }
+  | { name: 'view'; id: string }
+  | { name: 'pc' }
+  | { name: 'capture'; id: string }
+  | { name: 'objects' }
+  | { name: 'measure' }
+  | { name: 'settings' };
+
+export type Tab = 'projects' | 'objects' | 'measure' | 'settings';
+
+export function parseRoute(hash: string): Route {
+  const [, view = '', id = '', sub = '', arg = ''] = hash.replace(/^#/, '').split('/').map(decodeURIComponent);
+  switch (view) {
+    case 'project':
+      if (id) return { name: 'project', id };
+      break;
+    case 'room':
+    case 'space':
+      if (!id) break;
+      if (sub === 'measures') {
+        const index = Number.parseInt(arg, 10);
+        return { name: 'measures', id, index: Number.isFinite(index) && index >= 0 ? index : 0 };
+      }
+      if (sub === 'process') return { name: 'process', id };
+      if (sub === 'view') return { name: 'view', id };
+      return { name: 'space', id };
+    case 'capture':
+      if (id) return { name: 'capture', id };
+      break;
+    case 'objects':
+    case 'measure':
+    case 'settings':
+    case 'pc':
+      return { name: view };
+  }
+  return { name: 'projects' };
+}
+
+export function href(route: Route): string {
+  const e = encodeURIComponent;
+  switch (route.name) {
+    case 'projects':
+      return '#/';
+    case 'project':
+      return `#/project/${e(route.id)}`;
+    case 'space':
+      return `#/space/${e(route.id)}`;
+    case 'measures':
+      return `#/space/${e(route.id)}/measures/${route.index}`;
+    case 'process':
+      return `#/space/${e(route.id)}/process`;
+    case 'view':
+      return `#/space/${e(route.id)}/view`;
+    case 'capture':
+      return `#/capture/${e(route.id)}`;
+    default:
+      return `#/${route.name}`;
+  }
+}
+
+/** The tab a route belongs to; full-screen routes (capture) have none. */
+export function tabOf(route: Route): Tab | null {
+  switch (route.name) {
+    case 'capture':
+      return null;
+    case 'objects':
+    case 'measure':
+    case 'settings':
+      return route.name;
+    case 'pc':
+      return 'settings';
+    default:
+      return 'projects';
+  }
+}

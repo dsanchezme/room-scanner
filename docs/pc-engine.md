@@ -1,0 +1,72 @@
+# PC processing engine
+
+The engine turns a capture (`.zip` with `manifest.json` and photos) into a scaled, textured 3D model of the space with its large furniture as boxes. It runs on the user's own Windows PC, uses free, open-source tools only, and needs no account or cloud service.
+
+## Install (once)
+
+1. In the app on the PC: **Settings → Process captures on this PC → Download the installer**. It downloads `RoomScannerEngineSetup.exe` from the latest GitHub release (`engine-v<version>`, with `SHA256SUMS.txt`). [`/engine.html`](../public/engine.html) explains what it installs, for users and their IT teams.
+2. Run it. It is a standard Inno Setup wizard (`engine/installer/room-scanner-engine.iss`), per user, with no administrator rights and no scripts. It:
+   - installs `engine.mjs` and Node.js 22's `node.exe` (signed by the OpenJS Foundation) in `%LOCALAPPDATA%\Programs\RoomScanner`;
+   - downloads COLMAP 4.1.1 and OpenMVS 2.4.0 from their official GitHub releases into `tools\`, each pinned at build time to an exact URL, size and SHA-256; a mismatch stops the setup;
+   - offers **Use my NVIDIA graphics card** when `nvidia-smi` is present (CUDA builds of COLMAP and OpenMVS) and writes `config.json` with `device` `auto` or `cpu`;
+   - adds **Room Scanner engine** (in Spanish, **Motor de Room Scanner**) to the Start menu, and to Startup (minimized) only if the user ticks that option, which is off by default;
+   - passes the wizard's language to the engine (`--lang=en|es`), so the folders in `Documents\Room Scanner` are `Inbox`/`Models` in English and `Entrada`/`Modelos` in Spanish, and the engine window speaks the same language;
+   - registers an uninstaller in **Settings → Apps**, and removes the files of the old script installer (before 0.3.0), keeping its data.
+3. Start **Room Scanner engine** (the setup offers to). It runs in its own console window, which shows a short status in the setup's language (`engine/src/messages.ts`; technical messages go to `engine.log` in English); closing it stops the engine.
+4. In the app, press **Connect to the engine**. Chrome asks once whether the site may use programs on this computer (Local Network Access); allow it.
+
+Run a newer setup to update. Uninstalling removes the engine and its data folder (`%LOCALAPPDATA%\RoomScanner`, including the Google sign-in) and keeps `Documents\Room Scanner`.
+
+### Why a setup and not a script
+
+Version 0.2.0 and earlier used `install.cmd` + PowerShell (`-ExecutionPolicy Bypass`), a hidden `wscript` launcher and a Startup shortcut. Endpoint protection classified that as malware: every one of those is a pattern malware uses. The setup avoids them all: no script hosts, nothing hidden, autostart opt-in and visible, every download pinned. It is not code-signed yet, so Windows SmartScreen shows "Unknown publisher" and new files have no reputation; signing needs a certificate (free for open-source projects through SignPath Foundation).
+
+## How captures get to it (no manual steps)
+
+| Path                     | What the user does                                                                                                  | What happens                                                                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Drive, automatic**     | On the phone: save the capture to Drive. On the PC: leave the app open with **Process automatically** on            | Every 2 minutes the app lists the captures in Drive, sends any without an up-to-date model to the engine, and uploads the model (`.glb`) next to the capture. The phone downloads it from **View 3D model**. |
+| **Drive, one at a time** | On the PC: **Process** next to a capture                                                                            | Same, for that capture.                                                                                                                                                                                      |
+| **Same device**          | Captured on this PC (or a tablet with the engine): **Process → Process now**                                        | The app sends the capture straight to the engine.                                                                                                                                                            |
+| **Folder**               | Copy the `.zip` into `Documents\Room Scanner\Inbox` (`Entrada` in Spanish; or point Google Drive for desktop there) | The engine picks it up once its size stops changing and writes `Documents\Room Scanner\Models\<name>.glb` (`Modelos` in Spanish), which **Open a .glb file** shows in the app.                               |
+
+**Automatic mode, engine**: when the engine is built with a Google OAuth client (see `docs/google-drive.md`), the PC screen offers **Connect the engine to Google**. After that one sign-in, the engine itself checks Drive every 2 minutes, processes new captures and uploads the models, whenever the PC is on, with the app closed. Otherwise the app's own automatic mode is used: it only runs while the app is open and holds a valid Google token, because browsers block sign-in popups that the user did not click, so after about an hour without a click it waits until the user presses **Refresh**.
+
+## Pipeline
+
+`engine/src/pipeline.ts` builds the command lines; `process.ts` runs them one job at a time (`jobs.ts`), at below-normal priority so the PC stays usable.
+
+1. **COLMAP** `feature_extractor` (SIFT, GPU when present; one shared camera when all photos have the same size), `exhaustive_matcher` (or `sequential_matcher` for stairs, facades and captures over 400 photos), `mapper`, `image_undistorter`, `model_converter` (text model for the analysis).
+2. **OpenMVS** `InterfaceCOLMAP`, `DensifyPointCloud` (with looser view pairing, `DENSIFY_CONFIG`: photos taken from one place share no baseline, and the default pairing left a third of them unused), `ReconstructMesh` (decimated by half), `TextureMesh` (GLB, textures up to 4096 px, seam leveling off because it painted texture patches black). The texture atlases OpenMVS writes next to the GLB are packed into it (`embedResources` in `src/glb.ts`). With a GPU the CUDA build runs first; if it fails to start, the CPU build runs the same step. No device flag is passed: the CPU build has no GPU options.
+3. **Analysis** (`analysis.ts`, pure and unit-tested with synthetic rooms):
+   - _Up direction_: people hold the phone upright, so each photo's "right" axis is level. Up is the direction most perpendicular to all of them, signed by the photos' own "up". If all photos face one way (a facade), their average "up" is used.
+   - _Walls_: the turn around the vertical whose robust (2–98 %) bounding rectangle of the floor plan is smallest; X becomes the long side.
+   - _Scale_: each tape value is paired with the matching length of the reconstruction (length and width by size, plus ceiling height and the optional diagonal for rooms; the facade width for facades). The scale is their median; their spread is reported and a warning shown above 10 %. Without tape values the scale is `PENDING` and no metric sizes are shown. Stairs have no automatic rule yet.
+   - _Dimensions_: taped values stay `MEASURED`; the rest are `ESTIMATED` from the scaled model, or `PENDING`.
+   - _Furniture_: points from 10 cm up to 90 % of the ceiling height, away from the walls, binned on a 5 cm floor grid; connected areas become boxes (`ESTIMATED`) if at least 0.08 m² and 30 cm high. Furniture against a wall is often seen only from the front (a wardrobe's doors), so a box is stretched to a wall when the gap is under 10 cm, or under 1 m with no floor seen in it (the object hides that floor).
+4. **Result**: the OpenMVS GLB with one new root node holding the transform (meters, Y up, floor at 0, centered) and the `ModelResult` (`src/model-format.ts`) in the glTF root `extras.roomScanner`. One file carries the model and everything known about it.
+
+## Local API
+
+The engine listens on `http://127.0.0.1:47613` only. Requests must come from the app's origins (`room-scanner.pages.dev`, its previews, local dev servers) and name a loopback `Host` (blocks DNS rebinding); requests without an `Origin` may only read. See `engine/src/server.ts` for the endpoints.
+
+## Files on the PC
+
+| Path                                         | Content                                                                                                              |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `%LOCALAPPDATA%\Programs\RoomScanner`        | `engine.mjs` (the whole engine, one file), `node\node.exe`, `tools\` (COLMAP, OpenMVS) and `config.json`             |
+| `%LOCALAPPDATA%\RoomScanner\data\jobs`       | One folder per job: `job.json`, `engine.log`, `model.glb`. Photos and work files are deleted after a successful job. |
+| `%LOCALAPPDATA%\RoomScanner\data\engine.log` | Engine messages (kept under 5 MB)                                                                                    |
+
+## Development
+
+`npm run build` builds the app and then the engine (`engine/vite.config.ts`), which bundles `engine/src/main.ts` into `engine/installer/build/engine.mjs` (not published on the site). `npm run engine:setup` also runs `engine/installer/prepare.ts`, which fetches `node.exe` (checked against nodejs.org's SHA256SUMS) and pins the tool downloads into `build/downloads.iss`; `iscc engine\installer\room-scanner-engine.iss` then builds the setup on Windows. GitHub Actions does all of it (`.github/workflows/engine-setup.yml`) and, on `main`, publishes a release per version. The engine finds the tools in its `tools\` folder (`findTools` in `engine/src/config.ts`); a `config.json` next to it can override any path. To run it elsewhere: `node engine.mjs` with a `config.json` that points to COLMAP and OpenMVS. Set `"keepWork": true` in `config.json` to keep each job's photos and sparse/dense models in its job folder for troubleshooting (they are deleted by default).
+
+Tested end to end on Linux with COLMAP 4.1.1 (conda-forge, CPU) and OpenMVS 2.4.0 (Ubuntu release) on a synthetic textured 4 × 3 × 2.5 m room rendered like a real capture (88 photos from 4 places, about 12 minutes on 4 CPU cores):
+
+- 83 to 88 of 88 photos placed; camera positions within 1 cm of the truth once scaled; scale within 0.1 % of the truth, tape values agreeing within 2–6 %.
+- The wardrobe against a wall is found with the right footprint (about 20 cm too wide where it stood 20 cm from a side wall, and 10–15 cm short).
+- **Known gap**: the floor, the ceiling and a low box in the middle of the room are mostly missing from the dense model, because they are only seen by the tilted photo rows from places far apart. Real photos (sharper, more detail) may do better; if not, the capture needs extra floor-level photos. The first real capture will tell.
+- COLMAP is not deterministic: one run placed a few photos wrongly and produced a model whose tape values disagreed by 80 % (the app then shows the `scaleDisagrees` warning).
+
+The setup is built and compiled by CI on Windows but has not been run on a real PC yet; the first install on the target laptop is the remaining check.

@@ -1,0 +1,123 @@
+import { zip, type Zippable } from 'fflate';
+import { listShots, type Room, type Shot } from './db';
+import { KIND_PROFILES, kindOf, type KindProfile, type SpaceKind } from './kinds';
+
+/**
+ * Packs a room into a .zip: the original photos plus a manifest.json with the measurements and
+ * per-photo sensor data. This archive is the input of the PC processing engine.
+ */
+
+/** v3 adds the kind of space, its capture pattern and processing hints. */
+export const MANIFEST_VERSION = 3;
+
+export interface ManifestShot {
+  file: string;
+  takenAt: string;
+  width: number;
+  height: number;
+  headingDeg: number | null;
+  pitchDeg: number | null;
+  /** Place index (sphere pattern) or pass index (path pattern), 0-based. */
+  spot: number;
+  sharpness: number;
+  stepsSinceLast: number;
+  auto: boolean;
+}
+
+export interface Manifest {
+  version: number;
+  app: 'room-scanner';
+  exportedAt: string;
+  device: string;
+  room: { id: string; name: string; floor: string; kind: SpaceKind };
+  /** How the photos were taken and how the engine should match them. */
+  capture: { pattern: KindProfile['pattern'] } & KindProfile['processing'];
+  /** Only values typed by the user. Empty ones are explicitly marked PENDING. */
+  measures: { key: string; required: boolean; valueCm: number | null; status: 'MEASURED' | 'PENDING' }[];
+  shots: ManifestShot[];
+}
+
+export function photoFileName(index: number, total: number) {
+  return `photos/${String(index + 1).padStart(Math.max(3, String(total).length), '0')}.jpg`;
+}
+
+/** Builds the manifest. Pure, so the archive format is covered by unit tests. */
+export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Date, device: string): Manifest {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return {
+    version: MANIFEST_VERSION,
+    app: 'room-scanner',
+    exportedAt: exportedAt.toISOString(),
+    device,
+    room: { id: room.id, name: room.name, floor: room.floor, kind: kindOf(room) },
+    capture: { pattern: KIND_PROFILES[kindOf(room)].pattern, ...KIND_PROFILES[kindOf(room)].processing },
+    measures: room.measures.map((m) => ({
+      key: m.key,
+      required: m.required,
+      valueCm: m.valueCm,
+      status: m.valueCm == null ? 'PENDING' : 'MEASURED',
+    })),
+    shots: shots.map((s, i) => ({
+      file: photoFileName(i, shots.length),
+      takenAt: new Date(s.takenAt).toISOString(),
+      width: s.width,
+      height: s.height,
+      headingDeg: s.headingDeg,
+      pitchDeg: s.pitchDeg,
+      spot: s.spot,
+      sharpness: round(s.sharpness),
+      stepsSinceLast: s.stepsSinceLast,
+      auto: s.auto,
+    })),
+  };
+}
+
+/** File-system friendly archive name, e.g. `capture-2-Bedroom_3.zip`. */
+export function archiveName(room: Pick<Room, 'name' | 'floor'>) {
+  const clean = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/[^\w-]+/g, '_')
+      .replace(/^[_-]+|[_-]+$/g, '');
+  const safe = [room.floor, room.name].map(clean).filter(Boolean).join('-');
+  return `capture-${safe || 'room'}.zip`;
+}
+
+export async function buildRoomZip(room: Room): Promise<File> {
+  const shots = await listShots(room.id);
+  const files: Zippable = {};
+  for (let i = 0; i < shots.length; i++) {
+    // JPEGs are already compressed: store them as-is (level 0).
+    files[photoFileName(i, shots.length)] = [new Uint8Array(await shots[i].blob.arrayBuffer()), { level: 0 }];
+  }
+  const manifest = buildManifest(room, shots, new Date(), navigator.userAgent);
+  files['manifest.json'] = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
+  const data = await new Promise<Uint8Array>((resolve, reject) =>
+    zip(files, (err, out) => (err ? reject(err) : resolve(out))),
+  );
+  return new File([data as BlobPart], archiveName(room), { type: 'application/zip' });
+}
+
+/**
+ * On phones, opens the share sheet (Drive, email, nearby share…); otherwise downloads the file.
+ * Resolves to false if the user cancelled the share sheet.
+ */
+export async function shareOrDownload(file: File): Promise<boolean> {
+  const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
+  if (nav.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      return true;
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return false; // user cancelled
+      console.warn('Share failed, downloading instead', error);
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  return true;
+}

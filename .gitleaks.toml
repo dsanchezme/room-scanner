@@ -1,0 +1,7 @@
+# gitleaks configuration: the default rules, plus the test fixtures that look like secrets.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials in tests"
+paths = ['''^engine/tests/''', '''^tests/''']

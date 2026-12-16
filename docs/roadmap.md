@@ -1,0 +1,107 @@
+# Roadmap
+
+The app becomes a general scanner with two modes. **Space** is the current focus.
+
+## 1. Space scanner (current focus)
+
+Capture a whole room with its large objects (appliances, tables, chairs, furniture), reconstruct it on the PC, scale it with tape measurements, and get floor plans plus movable furniture blocks for remodeling proposals.
+
+1. Photosphere-style guided capture from several places — done
+2. Processing, where the user chooses (see below): reconstruction, scaling, floor plans
+
+3. Large-object detection as editable boxes
+4. Viewer on phone and PC; DXF/glTF export
+
+### Kinds of space (done)
+
+A space has a kind only where it changes capture, measurements or processing (`src/kinds.ts`):
+
+| Kind                         | Capture                                                                                  | Tape measurements (required)  | Processing hints (in the export)             |
+| ---------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------- |
+| Indoor room                  | Photosphere at 4 places                                                                  | length, width, ceiling height | exhaustive matching                          |
+| Open outdoor (garden, patio) | Photosphere at 6 places; overcast, windless day advised                                  | length, width (no ceiling)    | exhaustive matching, mask the sky            |
+| Stairs                       | Walking path: one photo per step going up, then a second pass going down                 | step rise, step tread, width  | sequential matching (photos form a sequence) |
+| Facade                       | Walking path along the sidewalk: straight on, then turned ~35° left and right (3 passes) | facade width                  | sequential matching, mask the sky            |
+
+Stairs and facades cannot be captured with the photosphere: on a stair there is no room to turn around, and a facade is only seen from one side. Planned processing follow-ups: link a stairs space to the floors it connects, and mask moving vegetation and people outdoors.
+
+### Where processing runs: the user decides
+
+Not every user has a computer, so processing can run in either place, chosen per capture:
+
+| Option            | Runs on                                                                           | Speed                                                                                 | Result                                                                             |
+| ----------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **On this phone** | The PWA itself (WebAssembly, WebGPU when available), in the background, resumable | Slow: minutes to tens of minutes per room [ESTIMATED, to be measured on a Galaxy A22] | Scaled floor plan, wall heights, openings and large-object boxes; lighter 3D model |
+| **On a PC**       | Local engine installed once (NVIDIA GPU if present, CPU otherwise)                | Faster                                                                                | Same, plus a dense, detailed 3D mesh                                               |
+
+Phone processing leans on what the capture already knows: photos are grouped by place, and each place's orientation comes from the sensors, which shrinks the search the reconstruction has to do. It works on downscaled photos and keeps memory bounded so it fits a mid-range phone. Cloud processing was considered and rejected (2026-12-14): free tiers shrink without notice (Oracle halved its Always Free Arm allowance in 2026) and photos of a home's interior would leave the user's devices. Both options read the same capture format and produce the same project format, so a room processed on the phone can later be refined on a PC.
+
+### Color
+
+Models keep the real colors from the photos (textures stored in the GLB):
+
+- **PC:** dense mesh with photo textures (e.g. OpenMVS texturing), close to how the room looks.
+- **Phone:** lighter model with lower-resolution color.
+- **Large objects:** shown as simple boxes for planning, with the option to show the scanned, colored piece instead.
+- **Viewer:** toggle between real colors and a flat, clean view that is easier to read for plans and measurements.
+
+Quality depends on the capture: even light gives even colors; lamps and windows in the frame cause bright patches.
+
+### File formats
+
+Standard, open formats only, so models from other apps can come in and ours can go out.
+
+| Use                                    | Format                                          | Notes                                                                                                                                                                                                  |
+| -------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 3D models (rooms and objects), primary | **glTF 2.0 / GLB**                              | Open Khronos standard; works in web viewers and in Android AR (WebXR, Scene Viewer). Units are meters by spec. Our metadata (measurement status, object labels) goes in glTF `extras`.                 |
+| Import of models from other apps       | GLB/glTF, OBJ, PLY, STL; USDZ where feasible    | Covers photogrammetry apps (Polycam, KIRI, Scaniverse exports), COLMAP/OpenMVS output and 3D catalogs. Files with unknown or wrong scale ask the user for one real dimension; sizes are never assumed. |
+| Export to other tools                  | GLB, OBJ, USDZ (for iPhone AR Quick Look)       |                                                                                                                                                                                                        |
+| 2D floor plans                         | DXF (CAD) and SVG                               |                                                                                                                                                                                                        |
+| Point clouds                           | PLY                                             | Raw reconstruction output                                                                                                                                                                              |
+| Project                                | `.zip` with `project.json` + GLB files + photos | Same idea as the capture archive (`manifest.json`)                                                                                                                                                     |
+
+### Quick measuring tool (planned)
+
+A way to measure without a tape, for quick checks and to give a capture a scale when tape measurements are missing. Results are always labelled `ESTIMATED`; tape values stay `MEASURED` and always win when both exist.
+
+- **AR ruler (camera only):** WebXR `immersive-ar` with the `hit-test` feature in Chrome on Android, backed by ARCore (the Galaxy A22 is on Google's ARCore list, without the Depth API). The user taps two points on a detected surface and the app shows the distance. ARCore gets real-world scale from the motion sensors, so no reference object is needed. Accuracy is best on well-lit, textured surfaces at short range and degrades with distance and on blank walls or glass; the expected error is a few centimeters, to be measured in a pilot against the tape before the UI promises any figure. Not available on iPhone Safari or on desktop.
+- **Reference object in the photo:** the user picks a calibrated object that lies flat in the same plane as what is measured: a bank card (ID-1, 85.60 × 53.98 mm), a letter (215.9 × 279.4 mm) or A4 (210 × 297 mm) sheet, or a printed marker. The app finds its corners, corrects perspective and scales the plane. This works on any device, including from a single photo, but only for things in that plane.
+- **The user's hand is not a good reference:** it is not flat or rigid and its apparent size changes with pose. It can be offered as a rough "about one hand span" hint only, never to scale a model.
+- **Scaling captures:** an AR-ruler distance or a reference object in the photos can scale a reconstruction when no tape value was entered; the model is then marked `ESTIMATED` scale. A later option is to record ARCore camera poses during capture (WebXR raw camera access) so the reconstruction gets metric scale directly.
+
+## 2. Object scanner (planned)
+
+Scan a single object, for example a table in a store, and generate a scaled 3D model of it.
+
+- **Capture:** the inverse of the space flow. Instead of standing in the middle and looking out, the user walks around the object; target dots sit on a sphere _around the object_ (orbit capture). One tape measurement (or a known size) sets the scale.
+- **Processing:** same PC engine, object-centric settings; background removed so only the object remains.
+- **Independent of projects:** an object needs no project and no space. Scanned (or photo-generated) objects live in their own object library on the device, so the user can scan a table in a store and only later, optionally, place it in any space of any project.
+- **Use in a space:** import the object into a scanned space to see its dimensions, the floor area it takes, clearances to walls and other furniture, and whether it fits — to decide before buying.
+
+### Object from a single photo (planned, after the object scanner)
+
+For furniture the user does not have in front of them (for example a table seen online), generate an approximate 3D model from one photo and place it in a scanned space.
+
+- **How:** an open image-to-3D model runs in the PC engine. It reconstructs the visible side from the photo and _invents_ the hidden sides. The result is a plausible shape, not a measurement.
+- **Scale:** the photo carries no scale. The app asks for at least one real dimension (from the seller's listing or a tape) and scales the model to it. Every other size of the model is labelled `ESTIMATED`; only the entered value is `MEASURED` (or `PENDING` if missing, in which case the model is not placed).
+- **Honesty in the UI:** the model is marked "approximate, generated from a photo" wherever it appears, and fit checks against walls and furniture use the entered dimensions, not the generated geometry alone.
+- **Runs on:** PC only. These models need a GPU; the phone path is not planned.
+
+Candidate models, checked on 2026-12-14 against their own repositories:
+
+| Model                         | License                                                                                                                          | GPU memory (per its README)                   | Fits a 6 GB GPU?                |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------- |
+| TripoSR (VAST / Stability AI) | MIT                                                                                                                              | ~6 GB for one image; also runs on CPU, slowly | Yes, at the limit; CPU fallback |
+| Stable Fast 3D (Stability AI) | Stability AI Community License: free for research, personal use, and businesses under US $1M revenue; revocable, not open source | ~6 GB                                         | Yes, at the limit               |
+| Hunyuan3D 2 mini (Tencent)    | Tencent Hunyuan 3D community license: excludes the EU, UK and South Korea; extra terms above 1M monthly users                    | ~6 GB shape only; ~16 GB with texture         | Shape only                      |
+| Hunyuan3D 2.1 (Tencent)       | Same Tencent terms                                                                                                               | 10 GB shape, 29 GB shape + texture            | No                              |
+| TRELLIS (Microsoft)           | MIT (some CUDA submodules have their own licenses)                                                                               | 16 GB minimum                                 | No                              |
+| TRELLIS.2 (Microsoft)         | MIT (depends on nvdiffrast, NVIDIA license)                                                                                      | 24 GB minimum                                 | No                              |
+
+**Decision:** default to **TripoSR** (MIT, fits 6 GB, CPU fallback), so the feature works for every user and stays free with no license risk. Stable Fast 3D can be an optional engine for better textures. Larger models (TRELLIS, Hunyuan3D 2.1) are only an opt-in for users with 16 GB+ GPUs, never a dependency. Re-check licenses and memory figures before implementation; this field changes fast.
+
+## 3. Augmented reality preview (planned)
+
+Show a scanned object in the real room through the phone camera, at true scale. Chrome on Android supports WebXR with plane detection and hit-testing on ARCore devices (the Galaxy A22 is ARCore certified), so this can stay a free web feature with no native app or paid service.
+
+All modes must remain free: static web app, processing on the user's own PC, open-source tools only.

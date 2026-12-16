@@ -1,0 +1,99 @@
+import './style.css';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/space-grotesk/latin-600.css';
+import '@fontsource/space-grotesk/latin-700.css';
+import { registerSW } from 'virtual:pwa-register';
+import { getRoom } from './db';
+import { openCapture } from './capture';
+import { getLocale } from './i18n';
+import { $ } from './html';
+import { href, parseRoute } from './router';
+import { showProjects } from './views/projects';
+import { showProject } from './views/project';
+import { showSpace } from './views/space';
+import { showMeasures } from './views/measures';
+import { showProcess } from './views/process';
+import { showComingSoon, showSettings } from './views/settings';
+import { mountUploadStatus } from './views/upload-status';
+import { showViewer } from './views/viewer';
+import { showPc } from './views/pc';
+import { startAutoMode } from './views/pc-runner';
+import { pcRuns } from './pc-queue';
+import { uploads } from './uploads';
+import { startAutoSync, subscribeSync } from './views/sync-runner';
+
+/**
+ * App shell: a hash router (`router.ts`) that hands each route to its screen in `views/`.
+ * Screens render into `#app`; capture takes the whole screen.
+ */
+
+// A new version reloads the page, which would cut a running upload: wait until none runs.
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh: () =>
+    void uploads
+      .whenIdle()
+      .then(waitForRuns)
+      .then(() => updateSW(true)),
+});
+mountUploadStatus();
+startAutoMode();
+startAutoSync();
+
+/** Resolves once no processing run is waiting on the engine (a reload would lose track of it). */
+function waitForRuns(): Promise<void> {
+  if (!pcRuns.active().length) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = pcRuns.subscribe(() => {
+      if (pcRuns.active().length) return;
+      stop();
+      resolve();
+    });
+  });
+}
+document.documentElement.lang = getLocale();
+
+const app = $<HTMLElement>(document, '#app');
+
+async function route() {
+  const current = parseRoute(location.hash);
+  window.scrollTo(0, 0);
+  switch (current.name) {
+    case 'project':
+      return showProject(app, current.id);
+    case 'space':
+      return showSpace(app, current.id);
+    case 'measures':
+      return showMeasures(app, current.id, current.index);
+    case 'process':
+      return showProcess(app, current.id);
+    case 'view':
+      return showViewer(app, current.id);
+    case 'pc':
+      return showPc(app);
+    case 'capture': {
+      const room = await getRoom(current.id);
+      if (room) return openCapture(app, room, () => (location.hash = href({ name: 'space', id: current.id })));
+      location.hash = href({ name: 'projects' });
+      return;
+    }
+    case 'objects':
+    case 'measure':
+      return showComingSoon(app, current.name);
+    case 'settings':
+      return showSettings(app, () => void route());
+    default:
+      return showProjects(app);
+  }
+}
+
+/** Screens that only list or show records: safe to redraw when a sync brings changes. */
+const REDRAW_ON_SYNC = new Set(['projects', 'project', 'space', 'settings']);
+subscribeSync((_state, outcome) => {
+  if (outcome?.changedLocal && REDRAW_ON_SYNC.has(parseRoute(location.hash).name)) void route();
+});
+
+addEventListener('hashchange', () => void route());
+void route();

@@ -1,0 +1,81 @@
+# Architecture
+
+## Goal
+
+Capture a room with an ordinary phone (no LiDAR), reconstruct it in 3D on the user's PC, scale it with a few tape measurements, and extract floor plans and large furniture for remodeling proposals. Everything must be free and keep working without paid services.
+
+## Components
+
+```
+Phone (PWA)                         PC
+┌───────────────────────┐           ┌──────────────────────────────┐
+│ Guided capture        │  .zip     │ Processing engine            │
+│ Measurements          │ ───────▶  │  COLMAP / learned models     │
+│ Local storage (IDB)   │           │  scale, floor plans, objects │
+└───────────────────────┘           └──────────────┬───────────────┘
+            ▲                                       │ results
+            └──────────── Viewer (PWA, phone + PC) ◀┘
+```
+
+## Projects and spaces
+
+Spaces (rooms) are grouped in **projects**, for example a whole house. Data lives in IndexedDB (`src/db.ts`, schema v4: `projects`, `rooms` indexed by `projectId`, `shots` indexed by `roomId`, `models`, and `tombstones` of deleted projects and spaces). With Google connected, projects and spaces are kept in step across the user's devices through one JSON file in their Drive (`src/sync.ts`, see [google-drive.md](google-drive.md#projects-on-every-device-srcsyncts)). Upgrading from v1 moves existing spaces into one unnamed project that the user can rename.
+
+A project may store the place where it was created (browser Geolocation API, only with the user's permission; `src/geo.ts`). **New space here** reads the current position and `suggestProject` (`src/projects.ts`, pure) picks the closest project within 100 m plus the accuracy of both fixes; fixes worse than 500 m are ignored. If permission is denied or there is no fix, the location stays unset and everything works manually. Location never leaves the device: it is not in the export, the Drive backup or the synced project list.
+
+## Screens and navigation
+
+The app has four tabs: Projects, Objects, Measure and Settings. Phones show them as a bottom bar; from 900 px wide they become a side rail. Every space follows the same four steps (capture, measure, process, view), and its screen always offers one main button for the next step. Creation happens in bottom sheets; rename, location and delete live in a "⋯" menu. Language and Google Drive are in Settings.
+
+- `router.ts` parses and builds hash routes; `#/room/:id` stays as an alias of `#/space/:id`.
+- `status.ts` derives a space's status and next step from its photos and measures, so every screen agrees.
+- `src/views/` holds one thin module per screen; shared parts (tab bar, sheets, menus, chips) are in `ui.ts`.
+- Drive archives go in `Room Scanner/<project name>/`, one zip per space. Folders and files are matched by `appProperties` (`projectId`, `roomId`), so renaming a project renames its folder, and a re-upload replaces the space's zip. Zips saved by older versions straight in `Room Scanner/` are moved into their project folders by `organizeCaptures` (before every upload, after connecting Google, and once from a button in Settings); zips of spaces this phone no longer has stay where they are.
+- Drive uploads run in the background, not in the screen that started them. `uploads.ts` (pure) holds their state, so a status pill follows the user on every screen (`views/upload-status.ts`), the Process screen shows live progress when reopened, and a second upload of the same space is refused while one runs. While an upload runs the app keeps the screen awake (Screen Wake Lock), warns before closing, and holds back its own update reload (`registerType: 'prompt'`, applied by `main.ts` once uploads are idle). When it ends, `markDriveSaved` re-reads the space so edits made meanwhile are kept.
+- Measures are entered one at a time beside a drawing (`diagrams.ts`) and saved as the user types.
+- Fonts (Inter, Space Grotesk) are bundled with the app, so it works offline and loads nothing from third parties.
+
+## Kinds of space and capture patterns
+
+Each space has a kind (`src/kinds.ts`): indoor room, open outdoor, stairs or facade. The kind picks the capture pattern (photosphere `sphere`, guided by `guidance.ts`; or walking `path`, guided by `path.ts`), the tape measurements asked for, and processing hints written to the export manifest (v3: `room.kind` and `capture.{pattern, matcher, maskSky}`). In the path pattern a photo is taken after each detected step, or after a turn of 20° or more, when the phone is steady and the frame sharp; facade passes also keep the phone facing a fixed direction relative to the first photo. `spot` in the manifest is the place index (sphere) or the pass index (path).
+
+## Processing location: user's choice
+
+Processing can run on the phone (slower, lighter result, no computer needed) or on a PC (faster, dense mesh). See [roadmap](roadmap.md#where-processing-runs-the-user-decides).
+
+## PC processing engine: GPU optional
+
+A Node.js program in `engine/`, installed once with a standard Windows setup (`engine/installer/`, built by CI) and run in its own visible window. It uses an NVIDIA GPU (CUDA builds of COLMAP and OpenMVS) when one is present and the CPU otherwise; the result is the same, only slower. The app talks to it over a local API on `127.0.0.1`, so the browser on the PC does the Google Drive work and the engine never needs an account. Details: [pc-engine.md](pc-engine.md).
+
+Pure, unit-tested parts: `analysis.ts` (vertical, wall alignment, scale, furniture boxes), `pipeline.ts` (command lines, progress), `manifest.ts` and `archive.ts` (untrusted input), `http-policy.ts` (who may call the API), `jobs.ts` (queue), `inbox.ts`, `config.ts`, `gpu.ts`, `colmap.ts`, `ply.ts`. Thin: `process.ts`, `runner.ts`, `server.ts`, `store.ts`, `main.ts`.
+
+## Processed models and the viewer
+
+The engine writes one GLB per space: the textured mesh under a root node that places it in room coordinates (meters, Y up, floor at 0), and the `ModelResult` (`src/model-format.ts`) in the glTF root `extras`. The app keeps models in IndexedDB (schema v3, store `models`, keyed by space id, with the user's furniture layout) and in Drive next to the capture (`appProperties.captureModifiedTime` says which upload it came from, so a new upload is processed again). The viewer (`views/viewer.ts`, `viewer3d.ts`) loads three.js only when a model is shown.
+
+## Capture guidance (photosphere style)
+
+Capture should feel like taking a panorama. At each **place** the screen shows a sphere of white target dots around the user (3 rows: 6 dots at +45°, 10 on the horizon, 6 at −45°, defined in `src/spots.ts`). The user turns and tilts the phone to put the central reticle on a dot; the app shoots automatically and the dot turns green.
+
+A sphere from a single place has no parallax, so it cannot recover depth (the main failure of the first pilot). After a place is done the app asks the user to walk 1–2 m to another area and tap **Next place**; 4 places per room are recommended (e.g. near each corner). The parallax between places is what the reconstruction needs.
+
+The camera direction comes from `cameraDirection()` (`src/sensors.ts`), which applies the full W3C rotation `Rz(alpha)·Rx(beta)·Ry(gamma)` to the camera axis, so it stays correct with the phone upright.
+
+Every 150 ms `decide()` (`src/guidance.ts`) applies these rules in order:
+
+1. No orientation sensors → manual shutter only.
+2. Place complete → move to the next place (or finish after the recommended count).
+3. Reticle more than 7° from the nearest pending dot → arrow towards it.
+4. Rotating at 15°/s or faster → hold still.
+5. Frame below the absolute sharpness floor → wait.
+6. Otherwise shoot (at most every 400 ms). Glare or blank surfaces only add a hint; they never block a photo.
+
+## Export format (`manifest.json`, version 2)
+
+- `room`: id, name, floor
+- `measures[]`: `key`, `required`, `valueCm`, `status` (`MEASURED` | `PENDING`)
+- `shots[]`: `file`, `takenAt`, `width`, `height`, `headingDeg`, `pitchDeg`, `spot` (capture place), `sharpness`, `stepsSinceLast`, `auto`
+
+## Pilot findings (2026-12-14)
+
+12 photos of a small office: classic structure-from-motion registered only 4. Causes: few photos, turning on the spot, blank walls and frosted glass (1,100–1,800 features per photo vs. 6,000+ with furniture), slow shutter (1/24–1/60 s). The first capture UI (automatic shots based on image novelty) felt unintuitive in testing and took too few photos; it was replaced by the photosphere-style flow above.

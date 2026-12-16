@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { archiveName, buildManifest, MANIFEST_VERSION, photoFileName } from '../src/export';
+import { newRoom, type Shot } from '../src/db';
+
+describe('photoFileName', () => {
+  it('zero-pads to at least three digits', () => {
+    expect(photoFileName(0, 12)).toBe('photos/001.jpg');
+    expect(photoFileName(1233, 1500)).toBe('photos/1234.jpg');
+  });
+});
+
+describe('archiveName', () => {
+  it('strips accents and unsafe characters', () => {
+    expect(archiveName({ floor: '2', name: 'Café / Crème brûlée' })).toBe('capture-2-Cafe_Creme_brulee.zip');
+  });
+  it('never returns an empty name', () => {
+    expect(archiveName({ floor: '', name: '???' })).toBe('capture-room.zip');
+  });
+});
+
+describe('buildManifest', () => {
+  const room = newRoom('project-1', 'Office', '1');
+  room.measures[1].valueCm = 215;
+  const shots: Shot[] = [
+    {
+      id: 's1',
+      roomId: room.id,
+      blob: new Blob(),
+      width: 3000,
+      height: 4000,
+      takenAt: Date.UTC(2026, 11, 14, 19, 0),
+      headingDeg: 12.5,
+      pitchDeg: -3,
+      spot: 1,
+      sharpness: 41.23456,
+      stepsSinceLast: 0,
+      auto: true,
+    },
+  ];
+  const manifest = buildManifest(room, shots, new Date(Date.UTC(2026, 11, 14, 20, 0)), 'test-device');
+
+  it('records the format version and room', () => {
+    expect(manifest.version).toBe(MANIFEST_VERSION);
+    expect(manifest.room).toEqual({ id: room.id, name: 'Office', floor: '1', kind: 'room' });
+    expect(manifest.capture).toEqual({ pattern: 'sphere', matcher: 'exhaustive', maskSky: false });
+    expect(manifest.exportedAt).toBe('2026-12-14T20:00:00.000Z');
+  });
+
+  it('tells the engine how stairs were captured', () => {
+    const stairs = newRoom('project-1', 'Stairs', '1-2', 'stairs');
+    expect(buildManifest(stairs, [], new Date(0), 'd').capture).toEqual({
+      pattern: 'path',
+      matcher: 'sequential',
+      maskSky: false,
+    });
+  });
+
+  it('treats spaces saved before kinds existed as rooms', () => {
+    const legacy = { ...room, kind: undefined };
+    expect(buildManifest(legacy, [], new Date(0), 'd').room.kind).toBe('room');
+  });
+
+  it('marks typed measurements as MEASURED and empty ones as PENDING', () => {
+    const byKey = Object.fromEntries(manifest.measures.map((m) => [m.key, m]));
+    expect(byKey.width).toEqual({ key: 'width', required: true, valueCm: 215, status: 'MEASURED' });
+    expect(byKey.length.status).toBe('PENDING');
+    expect(byKey.length.valueCm).toBeNull();
+  });
+
+  it('lists every photo with its sensor data', () => {
+    expect(manifest.shots).toEqual([
+      {
+        file: 'photos/001.jpg',
+        takenAt: '2026-12-14T19:00:00.000Z',
+        width: 3000,
+        height: 4000,
+        headingDeg: 12.5,
+        pitchDeg: -3,
+        spot: 1,
+        sharpness: 41.235,
+        stepsSinceLast: 0,
+        auto: true,
+      },
+    ]);
+  });
+});

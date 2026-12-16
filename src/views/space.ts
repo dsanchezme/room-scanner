@@ -1,0 +1,176 @@
+import { unzip } from 'fflate';
+import { addShots, countShots, deleteRoom, getProject, getRoom, listShots, saveRoom, uid, type Room } from '../db';
+import { shotsFromArchive } from '../archive-import';
+import { DriveClient } from '../drive';
+import { getAccessToken, isGoogleConfigured } from '../google-auth';
+import { KIND_PROFILES, kindOf } from '../kinds';
+import { captureProgress, firstPendingIndex, nextStep, stepStates, STEPS, type Step, type StepState } from '../status';
+import { t, tn, type MessageKey } from '../i18n';
+import { escapeHtml } from '../html';
+import { href } from '../router';
+import { askText, bindMenu, frame, icons, measureChip, toast, topBar } from '../ui';
+import { formatDate, loadFacts, projectName } from './common';
+
+/** A space: its four steps, what each holds, and one main button for the next step. */
+
+export async function showSpace(app: HTMLElement, id: string) {
+  const room = await getRoom(id);
+  if (!room) {
+    location.hash = href({ name: 'projects' });
+    return;
+  }
+  const project = await getProject(room.projectId);
+  const facts = await loadFacts(room);
+  const states = stepStates(facts);
+  const next = nextStep(facts);
+  const progress = captureProgress(facts.kind, facts.shotsPerSpot);
+  const shots = progress.shots ? await listShots(id) : [];
+  const thumbs = shots.slice(-5).map((s) => URL.createObjectURL(s.blob));
+  addEventListener('hashchange', () => thumbs.forEach((u) => URL.revokeObjectURL(u)), { once: true });
+  const kind = kindOf(room);
+
+  const body: Record<Step, string> = {
+    capture: captureBody(room, progress, thumbs),
+    measure: measureBody(room),
+    process: '',
+    view: '',
+  };
+  const subtitle: Record<Step, string> = {
+    capture: !progress.shots
+      ? t('space.capture.none')
+      : t(KIND_PROFILES[kind].pattern === 'path' ? 'space.capture.passes' : 'space.capture.places', {
+          shots: progress.shots,
+          done: progress.done,
+          total: progress.total,
+        }),
+    measure: t('space.measure.summary', {
+      done: room.measures.filter((m) => m.required && m.valueCm != null).length,
+      total: room.measures.filter((m) => m.required).length,
+    }),
+    process: facts.sentAt ? t('space.process.sent', { date: formatDate(facts.sentAt) }) : t('space.process.todo'),
+    view: facts.hasModel ? t('space.view.ready') : t('space.view.later'),
+  };
+  const targets: Partial<Record<Step, string>> = {
+    capture: href({ name: 'capture', id }),
+    measure: href({ name: 'measures', id, index: firstPendingIndex(room.measures) }),
+    process: href({ name: 'process', id }),
+    view: href({ name: 'view', id }),
+  };
+  const cta = ctaFor(next, progress.shots > 0);
+  const ctaHref = targets[next] ?? targets.process!;
+  const showSkip = next === 'measure' && states.capture === 'done';
+
+  app.innerHTML = frame(
+    'projects',
+    `${topBar({ back: { href: href({ name: 'project', id: room.projectId }), label: project ? projectName(project) : t('common.back') }, menu: true })}
+    <header class="page-head inline"><h1>${escapeHtml(room.name)}</h1><span class="muted">${t(`kind.${kind}` as MessageKey)} · ${escapeHtml(t('project.floor', { floor: room.floor }))}</span></header>
+    <main class="content">
+      <ol class="steps">${STEPS.map((step, i) => stepCard(step, i, states[step], subtitle[step], body[step], targets[step])).join('')}</ol>
+    </main>
+    <div class="bottom-action">
+      <a class="primary" href="${ctaHref}">${cta}</a>
+      ${showSkip ? `<a class="link-button" href="${href({ name: 'process', id })}">${t('space.skipMeasures')}</a>` : ''}
+    </div>`,
+  );
+
+  app.querySelector<HTMLButtonElement>('[data-act=fetch-photos]')?.addEventListener('click', async (e) => {
+    const button = e.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    button.textContent = t('space.photos.fetching');
+    try {
+      await getAccessToken(); // may open Google's popup: needs this click
+      const count = await fetchPhotos(id);
+      toast(count ? tn('space.photos.fetched', count) : t('space.photos.none'), !count);
+      void showSpace(app, id);
+    } catch (error) {
+      console.error('Downloading photos from Drive failed', error);
+      toast(t('space.photos.failed'), true);
+      button.disabled = false;
+      button.textContent = t('space.photos.fetch');
+    }
+  });
+
+  bindMenu(app, [
+    {
+      label: t('space.rename'),
+      run: async () => {
+        const name = await askText(t('space.rename'), t('newSpace.name'), room.name);
+        if (!name) return;
+        room.name = name;
+        await saveRoom(room);
+        toast(t('space.renamed'));
+        void showSpace(app, id);
+      },
+    },
+    {
+      label: t('space.delete'),
+      danger: true,
+      run: async () => {
+        if (!confirm(t('space.confirmDelete', { name: room.name, count: progress.shots }))) return;
+        await deleteRoom(id);
+        location.hash = href({ name: 'project', id: room.projectId });
+      },
+    },
+  ]);
+}
+
+/** Downloads the space's capture archive from Drive and stores its photos here; returns how many. */
+async function fetchPhotos(roomId: string): Promise<number> {
+  const drive = new DriveClient(getAccessToken);
+  const capture = await drive.findCapture(roomId);
+  if (!capture) return 0;
+  const archive = new Uint8Array(await (await drive.download(capture.id)).arrayBuffer());
+  const files = await new Promise<Record<string, Uint8Array>>((resolve, reject) =>
+    unzip(archive, (err, out) => (err ? reject(err) : resolve(out))),
+  );
+  const shots = shotsFromArchive(files, roomId, uid);
+  // Another tap may have finished first: never store the same photos twice.
+  if (await countShots(roomId)) return 0;
+  await addShots(shots);
+  return shots.length;
+}
+
+function ctaFor(step: Step, hasPhotos: boolean): string {
+  if (step === 'capture') return t(hasPhotos ? 'space.cta.continue' : 'space.cta.capture');
+  if (step === 'measure') return t('space.cta.measure');
+  if (step === 'process') return t('space.cta.process');
+  return t('space.cta.view');
+}
+
+function stepCard(step: Step, index: number, state: StepState, subtitle: string, body: string, target?: string) {
+  const marker = state === 'done' ? icons.check() : String(index + 1);
+  const title = t(`space.step.${step}` as MessageKey);
+  const heading = target && state !== 'current' ? `<a href="${target}">${title}</a>` : title;
+  return `<li class="step step-${state}">
+      <div class="step-head">
+        <span class="step-marker" aria-hidden="true">${marker}</span>
+        <span class="grow"><strong>${heading}</strong><span class="muted small">${escapeHtml(subtitle)}</span></span>
+      </div>
+      ${body}
+    </li>`;
+}
+
+function captureBody(room: Room, progress: { shots: number }, thumbs: string[]) {
+  if (!progress.shots) {
+    // A space synced from another device: its photos are in the .zip it saved to Drive.
+    if (!room.driveSavedAt || !isGoogleConfigured()) return '';
+    return `<p class="muted small indent">${t('space.photos.elsewhere')}</p>
+      <button class="chip-button indent" data-act="fetch-photos">${t('space.photos.fetch')}</button>`;
+  }
+  const more = progress.shots - thumbs.length;
+  return `<div class="thumbs indent" aria-hidden="true">${thumbs.map((u) => `<img src="${u}" alt="">`).join('')}${
+    more > 0 ? `<span class="more">+${more}</span>` : ''
+  }</div>
+  <a class="chip-button indent" href="${href({ name: 'capture', id: room.id })}">${t('space.capture.add')}</a>`;
+}
+
+function measureBody(room: Room) {
+  return `<ul class="measure-list indent">${room.measures
+    .map(
+      (m, i) => `<li><a href="${href({ name: 'measures', id: room.id, index: i })}">
+        <span>${t(`measure.${m.key}` as MessageKey)}${m.required ? '' : ` <span class="muted small">${t('measures.optionalSuffix')}</span>`}</span>
+        ${measureChip(m.valueCm)}
+      </a></li>`,
+    )
+    .join('')}</ul>`;
+}

@@ -1,0 +1,29 @@
+﻿Room Scanner engine
+===================
+
+Room Scanner is a free app for scanning rooms with a phone. This engine turns the photos into
+3D models on this PC, so nothing is processed in the cloud.
+
+What this setup does
+- Installs for your Windows user only, in %LOCALAPPDATA%\Programs\RoomScanner.
+  No administrator rights, no services, no drivers, no scripts.
+- Installs Node.js 22 (node.exe, signed by the OpenJS Foundation), which runs the engine.
+- Downloads two free, open-source tools from their official GitHub releases. Each download is
+  checked against a SHA-256 checksum fixed when this setup was built:
+    COLMAP 4.1.1    https://github.com/colmap/colmap
+    OpenMVS 2.4.0   https://github.com/cdcseacave/openMVS
+- Adds "Room Scanner engine" to the Start menu. Starting it at sign-in is optional and off
+  unless you tick it on the next page.
+- Creates Documents\Room Scanner\Inbox and Models.
+
+What the engine does when it runs
+- It runs in its own window titled "Room Scanner engine". Close the window to stop it.
+- It listens only on this PC (127.0.0.1, port 47613). Only the Room Scanner web app at
+  https://room-scanner.pages.dev may call it.
+- If you connect it to Google, it reads and writes only the Room Scanner files in your Google
+  Drive (scope drive.file) and keeps the sign-in in %LOCALAPPDATA%\RoomScanner\data.
+
+Removing it: Settings > Apps > Room Scanner engine > Uninstall. Your captures and models in
+Documents\Room Scanner are kept.
+
+More information, checksums and source code: https://room-scanner.pages.dev/engine.html

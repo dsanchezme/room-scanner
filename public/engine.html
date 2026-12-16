@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Motor de Room Scanner</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background: #0f1115;
+        color: #e8eaed;
+        max-width: 42rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+        line-height: 1.6;
+      }
+      h1 {
+        font-size: 1.5rem;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin-top: 2rem;
+      }
+      a {
+        color: #4da3ff;
+      }
+      code,
+      pre {
+        background: #1a1e25;
+        border-radius: 4px;
+        padding: 0.1rem 0.3rem;
+      }
+      pre {
+        padding: 0.75rem;
+        overflow-x: auto;
+      }
+      section + section {
+        border-top: 1px solid #2a2f37;
+        margin-top: 2.5rem;
+      }
+      section[hidden] + section {
+        border-top: 0;
+        margin-top: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <section lang="es" id="es">
+      <p><a href="#en" data-lang="en">English</a></p>
+      <h1>Motor de Room Scanner</h1>
+      <p>
+        Room Scanner es una app gratuita para escanear espacios con el celular. El motor convierte las fotos en modelos
+        3D en tu propio PC con Windows; nada se procesa en la nube.
+      </p>
+      <p>
+        <a href="https://github.com/dsanchezme/room-scanner/releases/latest/download/RoomScannerEngineSetup.exe"
+          >Descargar RoomScannerEngineSetup.exe</a
+        >
+        · <a href="https://github.com/dsanchezme/room-scanner/releases/latest">página de la versión y SHA-256</a>
+      </p>
+      <h2>Qué instala</h2>
+      <ul>
+        <li>
+          Un instalador estándar de Windows (Inno Setup), solo para tu usuario, en
+          <code>%LOCALAPPDATA%\Programs\RoomScanner</code>. Sin permisos de administrador, sin servicios, sin
+          controladores y sin scripts (ni PowerShell, ni .cmd, ni .vbs).
+        </li>
+        <li>Node.js 22 (<code>node.exe</code>, firmado por la OpenJS Foundation), que ejecuta el motor.</li>
+        <li>
+          COLMAP 4.1.1 y OpenMVS 2.4.0, herramientas libres, descargadas de sus publicaciones oficiales en GitHub (<a
+            href="https://github.com/colmap/colmap"
+            >colmap/colmap</a
+          >, <a href="https://github.com/cdcseacave/openMVS">cdcseacave/openMVS</a>). Cada URL y su SHA-256 quedan fijos
+          al construir el instalador; si un archivo no coincide, la instalación se detiene. La lista está en las notas
+          de cada versión.
+        </li>
+        <li>Un acceso en el menú Inicio. Iniciarlo al iniciar sesión es una opción, apagada por defecto.</li>
+      </ul>
+      <h2>Qué hace al ejecutarse</h2>
+      <ul>
+        <li>Corre en su propia ventana, titulada «Motor de Room Scanner». Al cerrarla, se detiene.</li>
+        <li>
+          Solo escucha en <code>127.0.0.1:47613</code> (este PC) y solo acepta llamadas de la app en
+          <code>https://room-scanner.pages.dev</code>.
+        </li>
+        <li>
+          Se conecta solo a Google (si lo conectas a tu Drive, con el permiso <code>drive.file</code>: solo los archivos
+          de Room Scanner).
+        </li>
+        <li>Guarda trabajos y registros en <code>%LOCALAPPDATA%\RoomScanner\data</code>.</li>
+      </ul>
+      <h2>Para el equipo de seguridad</h2>
+      <p>
+        Verifica el instalador con <code>Get-FileHash -Algorithm SHA256 RoomScannerEngineSetup.exe</code> y compáralo
+        con <code>SHA256SUMS.txt</code> de la versión. Para quitarlo: Configuración › Aplicaciones › Motor de Room
+        Scanner › Desinstalar.
+      </p>
+    </section>
+    <section lang="en" id="en">
+      <p><a href="#es" data-lang="es">Español</a></p>
+      <h1>Room Scanner engine</h1>
+      <p>
+        Room Scanner is a free app for scanning rooms with a phone. The engine turns the photos into 3D models on your
+        own Windows PC; nothing is processed in the cloud.
+      </p>
+      <p>
+        <a href="https://github.com/dsanchezme/room-scanner/releases/latest/download/RoomScannerEngineSetup.exe"
+          >Download RoomScannerEngineSetup.exe</a
+        >
+        · <a href="https://github.com/dsanchezme/room-scanner/releases/latest">release page and SHA-256</a>
+      </p>
+      <h2>What it installs</h2>
+      <ul>
+        <li>
+          A standard Windows setup (Inno Setup), for your user only, in
+          <code>%LOCALAPPDATA%\Programs\RoomScanner</code>. No administrator rights, no services, no drivers and no
+          scripts (no PowerShell, .cmd or .vbs).
+        </li>
+        <li>Node.js 22 (<code>node.exe</code>, signed by the OpenJS Foundation), which runs the engine.</li>
+        <li>
+          COLMAP 4.1.1 and OpenMVS 2.4.0, open-source tools, downloaded from their official GitHub releases (<a
+            href="https://github.com/colmap/colmap"
+            >colmap/colmap</a
+          >, <a href="https://github.com/cdcseacave/openMVS">cdcseacave/openMVS</a>). Each URL and its SHA-256 are fixed
+          when the setup is built; if a file does not match, setup stops. The list is in each release's notes.
+        </li>
+        <li>A Start menu entry. Starting it at sign-in is an option, off by default.</li>
+      </ul>
+      <h2>What it does when running</h2>
+      <ul>
+        <li>It runs in its own window titled “Room Scanner engine”. Closing the window stops it.</li>
+        <li>
+          It listens only on <code>127.0.0.1:47613</code> (this PC) and only accepts calls from the app at
+          <code>https://room-scanner.pages.dev</code>.
+        </li>
+        <li>
+          Its only outside connection is Google (if you connect it to your Drive, with the <code>drive.file</code>
+          scope: only Room Scanner's own files).
+        </li>
+        <li>It keeps jobs and logs in <code>%LOCALAPPDATA%\RoomScanner\data</code>.</li>
+      </ul>
+      <h2>For security teams</h2>
+      <p>
+        Check the setup with <code>Get-FileHash -Algorithm SHA256 RoomScannerEngineSetup.exe</code> and compare it with
+        the release's <code>SHA256SUMS.txt</code>. To remove it: Settings › Apps › Room Scanner engine › Uninstall.
+      </p>
+    </section>
+    <script src="engine-page.js"></script>
+  </body>
+</html>

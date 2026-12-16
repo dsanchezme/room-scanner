@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { href, parseRoute, tabOf, type Route } from '../src/router';
+
+describe('router', () => {
+  it.each<[string, Route]>([
+    ['', { name: 'projects' }],
+    ['#/', { name: 'projects' }],
+    ['#/project/p1', { name: 'project', id: 'p1' }],
+    ['#/space/s1', { name: 'space', id: 's1' }],
+    ['#/room/s1', { name: 'space', id: 's1' }],
+    ['#/space/s1/measures/2', { name: 'measures', id: 's1', index: 2 }],
+    ['#/space/s1/measures', { name: 'measures', id: 's1', index: 0 }],
+    ['#/space/s1/measures/-3', { name: 'measures', id: 's1', index: 0 }],
+    ['#/space/s1/process', { name: 'process', id: 's1' }],
+    ['#/space/s1/view', { name: 'view', id: 's1' }],
+    ['#/pc', { name: 'pc' }],
+    ['#/capture/s1', { name: 'capture', id: 's1' }],
+    ['#/settings', { name: 'settings' }],
+    ['#/objects', { name: 'objects' }],
+    ['#/measure', { name: 'measure' }],
+    ['#/project', { name: 'projects' }],
+    ['#/nonsense/x', { name: 'projects' }],
+  ])('parses %s', (hash, route) => {
+    expect(parseRoute(hash)).toEqual(route);
+  });
+
+  it('builds links that parse back to the same route', () => {
+    const routes: Route[] = [
+      { name: 'projects' },
+      { name: 'project', id: 'a b' },
+      { name: 'space', id: 'x' },
+      { name: 'measures', id: 'x', index: 4 },
+      { name: 'process', id: 'x' },
+      { name: 'capture', id: 'x' },
+      { name: 'view', id: 'file-1' },
+      { name: 'pc' },
+      { name: 'settings' },
+    ];
+    for (const route of routes) expect(parseRoute(href(route))).toEqual(route);
+  });
+
+  it('knows which tab a route belongs to', () => {
+    expect(tabOf({ name: 'measures', id: 'x', index: 0 })).toBe('projects');
+    expect(tabOf({ name: 'settings' })).toBe('settings');
+    expect(tabOf({ name: 'capture', id: 'x' })).toBeNull();
+    expect(tabOf({ name: 'pc' })).toBe('settings');
+    expect(tabOf({ name: 'view', id: 'x' })).toBe('projects');
+  });
+});

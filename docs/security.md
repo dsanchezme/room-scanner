@@ -1,0 +1,35 @@
+# Security and privacy
+
+Room Scanner has to be safe to install on a managed work computer: it must not expose personal data or keys, and nothing it does may look like malware. This page lists how each part meets that, so a change can be checked against it.
+
+## Personal data
+
+- Photos, measurements and the project's location stay on the device (IndexedDB). The location is never exported, synced or uploaded.
+- With Google sign-in, the app and the engine use only the `drive.file` scope: they see the files Room Scanner created, nothing else in the user's Drive.
+- There is no server of ours. The site is static (Cloudflare Pages); processing runs on the user's PC.
+- The repository holds no real personal data: tests and examples use made-up values and public landmarks.
+
+## Keys
+
+- Committed: only public identifiers (the two Google OAuth client IDs).
+- The engine's Google client secret is a GitHub Actions secret, injected when the setup is built. Google requires it for a desktop sign-in even with PKCE, so it ends up inside the installed engine, as with any desktop app; the sign-in's protections are PKCE, a one-time `state`, the loopback redirect and the narrow scope.
+- The engine's Google refresh token is stored in the user's own profile folder (`%LOCALAPPDATA%\RoomScanner\data\google.json`), like Google's `gcloud` CLI does. It is not wrapped with DPAPI from a script, because that is what password stealers do.
+- CI runs gitleaks on every pull request and push to `main` (`.github/workflows/secrets.yml`).
+
+## The web app
+
+- `public/_headers` sets a strict Content Security Policy: scripts only from the app itself and Google's sign-in library; network only to the app, Google's Drive API and sign-in, and the engine on `127.0.0.1:47613`; no framing. Camera, location and motion sensors are allowed for the app itself only; microphone, payments and USB are off.
+- No inline scripts in any page.
+
+## The PC engine
+
+- A standard Inno Setup installer, per user, no administrator rights, no services or drivers, no scripts; an entry in Settings › Apps with an uninstaller. See `docs/pc-engine.md`.
+- It runs in its own visible console window, titled in the user's language. Starting at sign-in is an opt-in, minimized, visible shortcut in the Startup folder.
+- Its downloads (COLMAP, OpenMVS) are pinned at build time to exact URLs, sizes and SHA-256 sums; Node.js is bundled and signed by the OpenJS Foundation.
+- Its HTTP API listens on `127.0.0.1` only, accepts only the production app's origin (and local development servers), and checks the `Host` header against DNS rebinding. Preview deployments are not trusted.
+- Its child processes (COLMAP, OpenMVS, `nvidia-smi`) share the engine's console: no hidden windows.
+- Each release on GitHub lists the setup's SHA-256 and every pinned download.
+
+## Still open
+
+- The setup is not code-signed, so Windows shows "Unknown publisher" and new releases have no reputation. Free signing (SignPath Foundation) needs a public open-source repository.

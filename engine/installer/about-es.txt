@@ -1,0 +1,29 @@
+﻿Motor de Room Scanner
+=====================
+
+Room Scanner es una app gratuita para escanear espacios con el celular. Este motor convierte
+las fotos en modelos 3D en este PC; nada se procesa en la nube.
+
+Qué hace esta instalación
+- Se instala solo para tu usuario de Windows, en %LOCALAPPDATA%\Programs\RoomScanner.
+  Sin permisos de administrador, sin servicios, sin controladores, sin scripts.
+- Instala Node.js 22 (node.exe, firmado por la OpenJS Foundation), que ejecuta el motor.
+- Descarga dos herramientas libres y gratuitas desde sus publicaciones oficiales en GitHub. Cada
+  descarga se comprueba con una suma SHA-256 fijada al construir este instalador:
+    COLMAP 4.1.1    https://github.com/colmap/colmap
+    OpenMVS 2.4.0   https://github.com/cdcseacave/openMVS
+- Agrega "Motor de Room Scanner" al menú Inicio. Iniciarlo al iniciar sesión es opcional y queda
+  apagado salvo que lo marques en la página siguiente.
+- Crea Documentos\Room Scanner\Entrada y Modelos.
+
+Qué hace el motor cuando está abierto
+- Se ejecuta en su propia ventana, titulada "Motor de Room Scanner". Ciérrala para detenerlo.
+- Solo escucha en este PC (127.0.0.1, puerto 47613). Solo la app web de Room Scanner en
+  https://room-scanner.pages.dev puede usarlo.
+- Si lo conectas a Google, solo lee y escribe los archivos de Room Scanner en tu Google Drive
+  (permiso drive.file) y guarda el inicio de sesión en %LOCALAPPDATA%\RoomScanner\data.
+
+Para quitarlo: Configuración > Aplicaciones > Motor de Room Scanner > Desinstalar. Tus capturas y
+modelos en Documentos\Room Scanner se conservan.
+
+Más información, sumas de verificación y código fuente: https://room-scanner.pages.dev/engine.html

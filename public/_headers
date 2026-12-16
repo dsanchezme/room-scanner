@@ -1,0 +1,10 @@
+# Security headers for every page of the app (Cloudflare Pages reads this file).
+# The content policy allows only the app itself, Google's sign-in and Drive APIs, and the PC
+# engine on this computer (127.0.0.1:47613). See docs/security.md.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; font-src 'self'; connect-src 'self' data: blob: https://www.googleapis.com https://accounts.google.com/gsi/ http://127.0.0.1:47613; frame-src https://accounts.google.com/gsi/; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Permissions-Policy: camera=(self), geolocation=(self), accelerometer=(self), gyroscope=(self), magnetometer=(self), xr-spatial-tracking=(self), microphone=(), payment=(), usb=(), serial=(), hid=(), bluetooth=()

@@ -1,0 +1,89 @@
+# room-scanner
+
+Installable web app (PWA) to scan rooms with a phone camera and turn them into 3D models, floor plans and movable blocks for large furniture, so remodeling ideas can be explored on real data.
+
+Live app: https://room-scanner.pages.dev (deployed automatically from `main` by Cloudflare Pages).
+
+Everything is free: the app is a static site with no server, photos stay on the phone, and processing runs on the user's own PC with open-source tools.
+
+## How it works
+
+1. **Guided capture (phone).** Like a photosphere: aim the reticle at each dot and the photo is taken automatically; repeat from a few places in the room. See [docs/architecture.md](docs/architecture.md).
+2. **Guided measurements.** Per space: length, width and ceiling height (required), door width and floor diagonal (optional). Anything not measured is exported as `PENDING`; measurements are never invented.
+3. **Export.** A `.zip` with `photos/` and `manifest.json` (measurements and per-photo sensor data), shared to the PC.
+4. **Processing on a PC**: a free engine installed once with a double-click (COLMAP + OpenMVS; NVIDIA GPU when present, CPU otherwise). It reconstructs the space, scales it with the tape measurements and finds large furniture as boxes. With the app open on the PC it processes new captures from Google Drive on its own and puts the model back in Drive for the phone. See [docs/pc-engine.md](docs/pc-engine.md). Processing on the phone is planned.
+5. **Viewer** on phone and PC: the textured 3D model or a clean grey view, a plan view cut at 1.2 m, dimensions marked MEASURED / ESTIMATED / PENDING, and furniture boxes to move, turn, rename, add or remove. It also opens `.glb` files from other apps.
+
+The UI is available in Spanish and English.
+
+**Optional Google account:** sign in with Google to see the same projects and spaces on all your devices, and to save a capture to your own Drive (folder `Room Scanner`) and open it from a PC. The shared project list is a file in your own Drive, not a server. Only the app's own files are visible to it (`drive.file` scope). See [docs/google-drive.md](docs/google-drive.md).
+
+## Development
+
+Requires Node.js 22 (see `.node-version`).
+
+```bash
+npm install
+npm run dev          # local dev server (the phone camera needs HTTPS: use the deployed preview)
+npm test             # unit tests (Vitest)
+npm run lint         # ESLint
+npm run format       # Prettier
+npm run check        # everything CI runs: lint, format check, tests, build
+```
+
+Project layout:
+
+| Path                      | Purpose                                                     |
+| ------------------------- | ----------------------------------------------------------- |
+| `src/main.ts`             | App shell: fonts, service worker, route switch              |
+| `src/router.ts`           | Pure hash routes (`#/`, `#/project/:id`, `#/space/:id`, …)  |
+| `src/status.ts`           | Pure space status: capture progress, steps, next step       |
+| `src/ui.ts`               | Shared UI parts: tab bar, top bar, chips, sheets, menus     |
+| `src/views/`              | One module per screen (projects, project, space, …)         |
+| `src/diagrams.ts`         | Pure SVG drawings that show what each measure is            |
+| `src/format.ts`           | Pure number formatting (bytes)                              |
+| `src/kinds.ts`            | Space kinds and how each one is captured                    |
+| `src/capture.ts`          | Capture screen: camera, sensors, auto shutter               |
+| `src/guidance.ts`         | Pure capture rules: when to shoot and what to tell the user |
+| `src/spots.ts`            | Capture places and their sphere of target dots              |
+| `src/overlay.ts`          | AR-style overlay: dots and reticle over the camera preview  |
+| `src/quality.ts`          | Sharpness, texture, glare and novelty metrics               |
+| `src/sensors.ts`          | Compass, tilt, rotation speed and step detection            |
+| `src/db.ts`               | IndexedDB persistence (projects, spaces, measures, photos)  |
+| `src/export.ts`           | Archive format (`manifest.json` + photos)                   |
+| `src/drive.ts`            | Google Drive client: resumable, chunked upload with retry   |
+| `src/sync.ts`             | Merge rules that keep projects in step across devices       |
+| `src/archive-import.ts`   | Reads photos back out of a capture .zip                     |
+| `src/google-auth.ts`      | Optional Google sign-in (Identity Services, `drive.file`)   |
+| `src/i18n.ts`             | All UI strings in Spanish and English                       |
+| `src/model-format.ts`     | Pure processed-model format shared by engine and viewer     |
+| `src/glb.ts`              | Pure GLB container reading and writing                      |
+| `src/furniture.ts`        | Pure furniture-box rules (move, turn, keep inside the room) |
+| `src/viewer3d.ts`         | three.js 3D view (lazy-loaded)                              |
+| `src/engine-client.ts`    | Client for the PC engine's local API                        |
+| `src/pc-queue.ts`         | Pure: captures to process, state of processing runs         |
+| `engine/`                 | PC engine (Node.js) and its Windows setup (Inno Setup)      |
+| `tests/`, `engine/tests/` | Unit tests                                                  |
+
+## Roadmap
+
+- [x] Installable PWA, guided capture, offline storage, measurements, `.zip` export
+- [ ] Calibrate guidance thresholds with real captures from an ARCore phone
+- [ ] WebXR/ARCore pose to measure real movement between photos
+- [x] Windows processing engine (COLMAP + OpenMVS, scaling from tape measurements)
+- [x] Large-furniture detection (boxes)
+- [x] 3D viewer with plan view and movable furniture; `.glb` download
+- [ ] First run of the engine on a real Windows PC with a real capture
+- [ ] 2D plan export (DXF/SVG), sky masking outdoors, automatic scale for stairs
+
+### Later: object scanner
+
+A second mode to scan a single object (e.g. a table seen in a store), then place it in a scanned space to check its size, clearance and fit before buying. See [docs/roadmap.md](docs/roadmap.md).
+
+## Security and privacy
+
+No server of ours, no tracking: captures stay on the device unless you save them to your own Google Drive, and the PC engine works only on your computer. See [docs/security.md](docs/security.md) and the [privacy policy](https://room-scanner.pages.dev/privacy.html).
+
+## License
+
+[MIT](LICENSE). The engine downloads [COLMAP](https://github.com/colmap/colmap) and [OpenMVS](https://github.com/cdcseacave/openMVS) from their official releases; they keep their own licenses.

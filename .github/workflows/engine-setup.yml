@@ -1,0 +1,106 @@
+name: Engine setup
+
+# Builds the Windows setup of the PC engine (Inno Setup) and, on main, publishes it as a GitHub
+# release `engine-v<version>` with its SHA-256, once per version in package.json.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'src/drive.ts'
+      - 'src/pc-queue.ts'
+      - 'src/glb.ts'
+      - 'src/model-format.ts'
+      - 'package.json'
+      - '.github/workflows/engine-setup.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Build the engine
+        run: npm run build:engine
+        env:
+          # The engine's Google OAuth client secret: a repository secret, never committed.
+          ENGINE_GOOGLE_CLIENT_SECRET: ${{ secrets.ENGINE_GOOGLE_CLIENT_SECRET }}
+      - name: Pin downloads and fetch node.exe
+        run: node engine/installer/prepare.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build the setup
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          & $iscc.FullName engine\installer\room-scanner-engine.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          $out = 'engine\installer\build\output'
+          $hash = (Get-FileHash -Algorithm SHA256 "$out\RoomScannerEngineSetup.exe").Hash.ToLowerInvariant()
+          "$hash  RoomScannerEngineSetup.exe" | Out-File -Encoding ascii -NoNewline "$out\SHA256SUMS.txt"
+          Get-Content "$out\SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-setup
+          path: |
+            engine/installer/build/output/RoomScannerEngineSetup.exe
+            engine/installer/build/output/SHA256SUMS.txt
+            engine/installer/build/downloads.iss
+
+  release:
+    needs: setup
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-setup
+          path: setup
+      - name: Publish the release (once per version)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_GOOGLE_SECRET: ${{ secrets.ENGINE_GOOGLE_CLIENT_SECRET != '' }}
+        run: |
+          if [ "$HAS_GOOGLE_SECRET" != "true" ]; then
+            echo "::warning::ENGINE_GOOGLE_CLIENT_SECRET is not set: not publishing an engine without Google sign-in"
+            exit 0
+          fi
+          version=$(node -p "require('./package.json').version")
+          tag="engine-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already published"
+            exit 0
+          fi
+          {
+            echo "Room Scanner engine $version for Windows 10/11 (x64)."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat setup/output/SHA256SUMS.txt
+            echo
+            echo '```'
+            echo
+            echo "The setup downloads these official files and checks their SHA-256:"
+            echo '```'
+            grep '^Source' setup/downloads.iss | sed -E 's/^Source: "([^"]+)".*Hash: "([0-9a-f]+)".*/\2  \1/'
+            echo '```'
+          } > notes.md
+          gh release create "$tag" setup/output/RoomScannerEngineSetup.exe setup/output/SHA256SUMS.txt \
+            --title "Room Scanner engine $version" --notes-file notes.md --target "$GITHUB_SHA"
