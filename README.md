@@ -97,4 +97,4 @@ Only the setup built by GitHub Actions from this repository's `main` branch is s
 
 ## License
 
-[MIT](LICENSE). The engine downloads [COLMAP](https://github.com/colmap/colmap) and [OpenMVS](https://github.com/cdcseacave/openMVS) from their official releases; they keep their own licenses.
+Copyright (c) 2026 dsanchezme. Licensed under the [GNU General Public License v3.0](LICENSE): you may use, study, change and share this code, but any changed version you distribute must also be published under GPL-3.0 with its source. The engine downloads [COLMAP](https://github.com/colmap/colmap) and [OpenMVS](https://github.com/cdcseacave/openMVS) from their official releases; they keep their own licenses.

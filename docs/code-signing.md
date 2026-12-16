@@ -24,7 +24,7 @@ Every account with one of these roles uses multi-factor authentication on GitHub
 
 ## Requirements this project meets
 
-- MIT license, no proprietary components; the source of everything signed is in this repository.
+- GPL-3.0 license, no proprietary components; the source of everything signed is in this repository.
 - The setup shows what it does and the privacy policy before installing, asks before any change, installs per user without administrator rights, and has an uninstaller (Settings › Apps).
 - Product name, version and copyright are set in the setup's file properties.
 - See [security.md](security.md) for how the app and engine avoid anything that looks like malware.
