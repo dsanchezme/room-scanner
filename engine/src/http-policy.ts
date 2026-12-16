@@ -17,9 +17,15 @@ export const DEFAULT_ORIGINS = [
   /^http:\/\/(localhost|127\.0\.0\.1):(5173|4173)$/,
 ];
 
-export function isAllowedOrigin(origin: string | undefined, extra: readonly string[] = []): boolean {
+export function isAllowedOrigin(origin: string | undefined, extra: readonly string[] = [], port?: number): boolean {
   if (!origin) return false;
+  if (port !== undefined && isEngineOrigin(origin, port)) return true;
   return extra.includes(origin) || DEFAULT_ORIGINS.some((re) => re.test(origin));
+}
+
+/** The engine's own page (`page.ts`), served from the engine's address. */
+export function isEngineOrigin(origin: string, port: number): boolean {
+  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
 }
 
 export function isAllowedHost(host: string | undefined, port: number): boolean {
@@ -47,7 +53,7 @@ export function checkRequest(
   if (origin === undefined) {
     return method === 'GET' ? { ok: true, headers: {} } : { ok: false, status: 403, headers: {} };
   }
-  if (!isAllowedOrigin(origin, extraOrigins)) return { ok: false, status: 403, headers: {} };
+  if (!isAllowedOrigin(origin, extraOrigins, port)) return { ok: false, status: 403, headers: {} };
   return {
     ok: true,
     headers: {
@@ -70,11 +76,17 @@ export type ApiRoute =
   | { name: 'google' }
   | { name: 'googleStart' }
   | { name: 'googleCallback' }
+  | { name: 'page' }
+  | { name: 'pageScript' }
+  | { name: 'pageStyle' }
   | { name: 'notFound' };
 
 const JOB_ID = /^[a-z0-9-]{8,64}$/;
 
 export function matchRoute(pathname: string): ApiRoute {
+  if (pathname === '/') return { name: 'page' };
+  if (pathname === '/page.js') return { name: 'pageScript' };
+  if (pathname === '/page.css') return { name: 'pageStyle' };
   const parts = pathname.replace(/\/+$/, '').split('/').slice(1);
   if (parts[0] !== 'api' || parts[1] !== 'v1') return { name: 'notFound' };
   if (parts.length === 3 && parts[2] === 'health') return { name: 'health' };

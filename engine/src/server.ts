@@ -10,6 +10,8 @@ import { newJob, type JobQueue } from './jobs';
 import { ManifestError } from './manifest';
 import { GoogleAuthError, type GoogleAuth, type GoogleStatus } from './google-oauth';
 import { checkRequest, matchRoute } from './http-policy';
+import type { EngineLang } from './messages';
+import { PAGE_CSS, PAGE_HEADERS, PAGE_SCRIPT, callbackHtml, pageHtml } from './page';
 import type { FileJobStore } from './store';
 import { ENGINE_VERSION } from './version';
 
@@ -39,6 +41,8 @@ export interface ServerContext {
   google: GoogleAuth;
   /** Automatic Drive processing: its last error, and a nudge to look in Drive right away. */
   sync: { lastError(): string | null; kick(): void };
+  /** The user's language, for the engine's own pages. */
+  lang: EngineLang;
   /** Called after the engine connects to or disconnects from Google, to tell the user. */
   onGoogleChange?(): void;
 }
@@ -82,20 +86,6 @@ export function health(ctx: ServerContext): Health {
     google: googleStatus(ctx),
     folders: { inbox: lastPart(config.inboxDir), models: lastPart(config.modelsDir) },
   };
-}
-
-/** The page Google's sign-in lands on, in the user's tab. Plain and bilingual (es / en). */
-export function callbackPage(ok: boolean): string {
-  const [es, en] = ok
-    ? [
-        'Listo: el motor de Room Scanner quedó conectado a Google Drive. Ya puedes cerrar esta pestaña.',
-        'Done: the Room Scanner engine is connected to Google Drive. You can close this tab.',
-      ]
-    : [
-        'No se pudo conectar el motor a Google. Vuelve a la app e inténtalo de nuevo.',
-        'The engine could not connect to Google. Go back to the app and try again.',
-      ];
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Room Scanner</title></head><body style="font-family:system-ui,sans-serif;background:#0f1115;color:#e8eaed;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5"><h1 style="font-size:1.3rem">Room Scanner</h1><p>${es}</p><p lang="en" style="color:#9aa0a6">${en}</p></body></html>`;
 }
 
 /** Where Google sends the browser back after the engine's sign-in. */
@@ -180,8 +170,22 @@ async function handle(ctx: ServerContext, req: IncomingMessage, res: ServerRespo
         if (!(error instanceof GoogleAuthError) || error.code !== 'denied')
           console.error('Google sign-in failed', error);
       }
-      res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(callbackPage(ok));
+      res.writeHead(ok ? 200 : 400, { ...PAGE_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(callbackHtml(ctx.lang, ok));
+      return;
+    }
+    case 'page':
+    case 'pageScript':
+    case 'pageStyle': {
+      if (method !== 'GET') break;
+      const [type, body] =
+        route.name === 'page'
+          ? ['text/html; charset=utf-8', pageHtml(ctx.lang)]
+          : route.name === 'pageScript'
+            ? ['text/javascript; charset=utf-8', PAGE_SCRIPT]
+            : ['text/css; charset=utf-8', PAGE_CSS];
+      res.writeHead(200, { ...PAGE_HEADERS, 'Content-Type': type });
+      res.end(body);
       return;
     }
     default:
