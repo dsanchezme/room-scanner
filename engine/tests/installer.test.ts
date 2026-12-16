@@ -53,7 +53,7 @@ describe('setup build plan', () => {
     const lines = text.trim().split('\r\n');
     expect(lines[1]).toBe('[Files]');
     expect(lines[2]).toBe(
-      `Source: "https://github.com/colmap/colmap/releases/download/4.1.1/c.zip"; DestName: "c.zip"; DestDir: "{app}\\tools\\colmap"; ExternalSize: 10; Hash: "${HASH}"; Flags: external download extractarchive ignoreversion; Tasks: not gpu`,
+      `Source: "https://github.com/colmap/colmap/releases/download/4.1.1/c.zip"; DestName: "c.zip"; DestDir: "{app}\\tools\\colmap"; ExternalSize: 10; Hash: "${HASH}"; Flags: external download extractarchive recursesubdirs createallsubdirs ignoreversion; Tasks: not gpu`,
     );
     expect(lines[3]).not.toContain('Tasks:');
     expect(() => filesSection([{ tool, name: 'c', url: 'u', size: 1, sha256: 'nope' }])).toThrow(/SHA-256/);
