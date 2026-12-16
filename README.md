@@ -82,7 +82,7 @@ A second mode to scan a single object (e.g. a table seen in a store), then place
 
 ## Security and privacy
 
-No server of ours, no tracking: captures stay on the device unless you save them to your own Google Drive, and the PC engine works only on your computer. See [docs/security.md](docs/security.md) and the [privacy policy](https://room-scanner.pages.dev/privacy.html).
+No server of ours, no tracking: captures stay on the device unless you save them to your own Google Drive, and the PC engine works only on your computer. See [docs/security.md](docs/security.md) and the [privacy policy](https://room-scanner.pages.dev/privacy.html). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
