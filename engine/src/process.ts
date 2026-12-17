@@ -2,17 +2,18 @@ import { createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { analyze, type Analysis } from './analysis';
-import { analyzeObject, insideCrop, type ObjectCrop } from './object-analysis';
+import { analyzeHandObject, analyzeObject, insideCrop, type ObjectCrop } from './object-analysis';
 import { openCapture } from './archive';
 import { parseImagesTxt, type CameraPose } from './colmap';
 import type { EngineConfig } from './config';
 import { cropTriangles, embedResources, placeModel, readGlb, writeGlb } from '../../src/glb';
 import { JobError, type Work } from './jobs';
 import { ManifestError } from './manifest';
-import { DENSIFY_CONFIG, overallProgress, parseProgress, planSteps, workspace } from './pipeline';
+import { DENSIFY_CONFIG, overallProgress, parseProgress, planSteps, usesMasks, workspace } from './pipeline';
 import { parsePly } from './ply';
 import { parseCamerasTxt, SilhouetteFilter, targetDirection, type SilhouetteView } from './silhouette';
-import { decodeMaskPng } from '../../src/png';
+import { decodeMaskPng, encodeMaskPng } from '../../src/png';
+import { resizeMask } from '../../src/segment';
 import type { Capture } from './manifest';
 import { candidates, runProgram } from './runner';
 import type { FileJobStore } from './store';
@@ -49,6 +50,12 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
       const ws = workspace(dir);
       await mkdir(ws.images, { recursive: true });
       for (const [name, bytes] of photos) await writeFile(join(ws.images, name), bytes);
+      if (usesMasks(capture)) {
+        await mkdir(ws.masks, { recursive: true });
+        const written = await writeColmapMasks(capture, masks, (name, png) => writeFile(join(ws.masks, name), png));
+        say(`Object turned in the hand: ${written} of ${capture.photos.length} photos have the object's outline`);
+        if (written < 3) throw new JobError('badArchive', "Too few photos with the object's outline");
+      }
       await mkdir(ws.sparse, { recursive: true });
       await mkdir(ws.sparseText, { recursive: true });
       await writeFile(ws.denseConfig, DENSIFY_CONFIG);
@@ -102,12 +109,20 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
         );
         if (chosen.views.length) say(`Using the chosen object's outline in ${chosen.views.length} photos`);
         silhouette = chosen.views.length >= 3 ? new SilhouetteFilter(chosen.views) : null;
-        const object = analyzeObject({
-          points: cloud.positions,
-          cameras,
-          measures: capture.measures,
-          targets: chosen.targets,
-        });
+        const object = usesMasks(capture)
+          ? analyzeHandObject({
+              // Only the object turned with the cameras; the rest of the cloud is the still background.
+              points: silhouette ? keepPoints(cloud.positions, (p) => silhouette!.keeps(p)) : cloud.positions,
+              cameras,
+              measures: capture.measures,
+              uprightCameras: firstTurn(capture, cameras),
+            })
+          : analyzeObject({
+              points: cloud.positions,
+              cameras,
+              measures: capture.measures,
+              targets: chosen.targets,
+            });
         crop = object.crop;
         analysis = object;
       } else {
@@ -189,4 +204,47 @@ export function chosenObject(
     return photo.target ? targetDirection(pose, cam, photo.target) : null;
   });
   return { targets, views };
+}
+
+/**
+ * Writes COLMAP's masks for an object turned in the hand: for each photo with an outline, a PNG
+ * named `<photo name>.png` at the photo's own size (COLMAP ignores black pixels). Returns how
+ * many were written; photos without a readable outline get none.
+ */
+export async function writeColmapMasks(
+  capture: Capture,
+  masks: ReadonlyMap<string, Uint8Array>,
+  write: (name: string, png: Uint8Array) => Promise<void>,
+): Promise<number> {
+  let written = 0;
+  for (const photo of capture.photos) {
+    const name = photo.file.slice('photos/'.length);
+    const bytes = masks.get(name);
+    if (!bytes || !photo.width || !photo.height) continue;
+    let mask;
+    try {
+      mask = decodeMaskPng(bytes);
+    } catch {
+      continue;
+    }
+    await write(`${name}.png`, encodeMaskPng(resizeMask(mask, photo.width, photo.height)));
+    written++;
+  }
+  return written;
+}
+
+/** The cameras of the photos of the first turn (`spot` 0). */
+export function firstTurn(capture: Capture, cameras: readonly CameraPose[]): CameraPose[] {
+  const first = new Set(capture.photos.filter((p) => (p.spot ?? 0) === 0).map((p) => p.file.slice('photos/'.length)));
+  return cameras.filter((c) => first.has(c.name));
+}
+
+/** The points (x, y, z triples) that pass `keep`. */
+export function keepPoints(points: Float32Array, keep: (p: [number, number, number]) => boolean): Float32Array {
+  const out: number[] = [];
+  for (let i = 0; i + 2 < points.length; i += 3) {
+    const p: [number, number, number] = [points[i], points[i + 1], points[i + 2]];
+    if (keep(p)) out.push(...p);
+  }
+  return Float32Array.from(out);
 }

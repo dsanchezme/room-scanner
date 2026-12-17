@@ -13,7 +13,9 @@ import type { MeasureKey } from './db';
  * | object  | orbit: walk around it, 3 rings of heights | longest side (+ others) | exhaustive, crop object   |
  *
  * An `object` is not a space: it is a single thing (a table, a chair) scanned on its own, kept
- * in the object library rather than in a project (see `objects.ts`).
+ * in the object library rather than in a project (see `objects.ts`). A small object can instead
+ * be scanned in the hand (`ObjectMode` 'hand', `HAND_PROFILE`): the phone stays still and the
+ * user turns the object in front of it.
  */
 export const SPACE_KINDS = ['room', 'outdoor', 'stairs', 'facade'] as const;
 export type SpaceKind = (typeof SPACE_KINDS)[number];
@@ -22,7 +24,7 @@ export type SpaceKind = (typeof SPACE_KINDS)[number];
 export const CAPTURE_KINDS = [...SPACE_KINDS, 'object'] as const;
 export type CaptureKind = (typeof CAPTURE_KINDS)[number];
 
-export type CapturePattern = 'sphere' | 'path' | 'orbit';
+export type CapturePattern = 'sphere' | 'path' | 'orbit' | 'hand';
 
 /** One walk of a path capture. `facingOffsetDeg` is relative to the heading at the start of the first pass. */
 export interface PathPass {
@@ -51,6 +53,16 @@ export interface OrbitRing {
   minShots: number;
 }
 
+/**
+ * One turn of the hand pattern: the user holds the object one way up and turns it slowly all the
+ * way round in front of the still phone.
+ */
+export interface HandTurn {
+  id: 'upright' | 'side' | 'flipped';
+  /** Photos after which the turn counts as complete (the user may keep going). */
+  minShots: number;
+}
+
 export interface KindProfile {
   pattern: CapturePattern;
   /** Places for the photosphere pattern. */
@@ -59,6 +71,8 @@ export interface KindProfile {
   passes: readonly PathPass[];
   /** Rings for the orbit pattern. */
   rings: readonly OrbitRing[];
+  /** Turns for the hand pattern. */
+  turns: readonly HandTurn[];
   measures: readonly { key: MeasureKey; required: boolean }[];
   /** Written to the export so the PC engine can pick its settings. */
   processing: { matcher: 'exhaustive' | 'sequential'; maskSky: boolean };
@@ -70,6 +84,7 @@ export const KIND_PROFILES: Record<CaptureKind, KindProfile> = {
     recommendedSpots: 4,
     passes: [],
     rings: [],
+    turns: [],
     measures: [
       { key: 'length', required: true },
       { key: 'width', required: true },
@@ -84,6 +99,7 @@ export const KIND_PROFILES: Record<CaptureKind, KindProfile> = {
     recommendedSpots: 6,
     passes: [],
     rings: [],
+    turns: [],
     measures: [
       { key: 'length', required: true },
       { key: 'width', required: true },
@@ -99,6 +115,7 @@ export const KIND_PROFILES: Record<CaptureKind, KindProfile> = {
       { id: 'down', facingOffsetDeg: null, minShots: 15 },
     ],
     rings: [],
+    turns: [],
     measures: [
       { key: 'stepRise', required: true },
       { key: 'stepRun', required: true },
@@ -115,6 +132,7 @@ export const KIND_PROFILES: Record<CaptureKind, KindProfile> = {
       { id: 'right', facingOffsetDeg: 35, minShots: 8 },
     ],
     rings: [],
+    turns: [],
     measures: [
       { key: 'facadeWidth', required: true },
       { key: 'door', required: false },
@@ -140,8 +158,36 @@ export const KIND_PROFILES: Record<CaptureKind, KindProfile> = {
       { key: 'objectHeight', required: false },
     ],
     processing: { matcher: 'exhaustive', maskSky: false },
+    turns: [],
   },
 };
+
+/** How a scanned object is captured: walking around it, or turning it in the hand. */
+export type ObjectMode = 'orbit' | 'hand';
+
+/**
+ * A small object turned in the hand in front of a still phone. The sensors cannot say how far
+ * the object turned, so photos are taken when the image of the object has changed enough
+ * (`hand.ts`), and the engine places them from the object's own texture, with everything but the
+ * object masked out (the background stands still, so it would say the camera never moved).
+ * About 15° between photos when upright, coarser on its side and upside down: ~44 photos.
+ */
+export const HAND_PROFILE: KindProfile = {
+  ...KIND_PROFILES.object,
+  pattern: 'hand',
+  rings: [],
+  turns: [
+    { id: 'upright', minShots: 20 },
+    { id: 'side', minShots: 14 },
+    { id: 'flipped', minShots: 10 },
+  ],
+};
+
+/** The capture plan of a space or object, taking an object's mode into account. */
+export function profileOf(space: { kind?: CaptureKind; objectMode?: ObjectMode }): KindProfile {
+  const kind = kindOf(space);
+  return kind === 'object' && space.objectMode === 'hand' ? HAND_PROFILE : KIND_PROFILES[kind];
+}
 
 /** Spaces saved before kinds existed are rooms. */
 export function kindOf(space: { kind?: CaptureKind }): CaptureKind {

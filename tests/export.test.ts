@@ -131,5 +131,6 @@ describe('buildManifest for an object chosen by tapping it', () => {
     expect(buildManifest(object, shots, new Date(0), 'd').version).toBe(MANIFEST_VERSION);
     expect(plain.target).toBeNull();
     expect(plain.mask).toBeNull();
+    expect(buildManifest(newObject('Mug', 0, 'hand'), [], new Date(0), 'd').capture.pattern).toBe('hand');
   });
 });

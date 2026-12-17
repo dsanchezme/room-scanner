@@ -78,6 +78,7 @@ Scan a single object, for example a table in a store, and generate a scaled 3D m
 - **Independent of projects (done):** an object needs no project and no space. Scanned objects live in their own object library (the Objects tab), synced like spaces, so the user can scan a table in a store and only later, optionally, place it in any space of any project.
 - **Use in a space (done):** place the object in a processed space: it shows at its real size, with its own model, as a box the user can drag and turn, to see whether it fits before buying. Planned next: clearances to walls and other furniture shown as numbers.
 - **Choose the object by tapping it (done):** the user taps the object in the live camera; a model on the phone outlines it and the app follows it through the capture, keeping its outline with every photo, so processing (phone or PC) knows exactly which object was meant. See [Choosing the object](architecture.md#choosing-the-object-orbit-pattern).
+- **Small objects turned in the hand (done, PC processing only):** the phone stays still and the user turns the object in three turns; photos are taken when the object has turned enough, and the engine places them from the object's texture with everything else masked out. See [Turning a small object in the hand](architecture.md#turning-a-small-object-in-the-hand-hand-pattern).
 - **Processing on the phone (done, first version):** no PC needed and the photos never leave the device. See [Processing an object on the phone](#processing-an-object-on-the-phone) below.
 
 ### Processing an object on the phone

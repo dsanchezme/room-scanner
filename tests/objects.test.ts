@@ -35,6 +35,8 @@ describe('object library', () => {
 
   it('tells objects from spaces', () => {
     expect(isObjectScan(newObject('Chair'))).toBe(true);
+    expect(newObject('Mug', 0, 'hand').objectMode).toBe('hand');
+    expect(newObject('Chair').objectMode).toBeUndefined();
     expect(isObjectScan(newRoom('p1', 'Kitchen', '1'))).toBe(false);
   });
 });

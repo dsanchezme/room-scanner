@@ -1,3 +1,4 @@
+import { profileOf } from '../kinds';
 import { getRoom, saveRoom, type Room } from '../db';
 import { buildRoomZip, shareOrDownload } from '../export';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
@@ -30,7 +31,7 @@ export async function showProcess(app: HTMLElement, id: string) {
     return;
   }
   const facts = await loadFacts(room);
-  const { shots } = captureProgress(facts.kind, facts.shotsPerSpot);
+  const { shots } = captureProgress(facts, facts.shotsPerSpot);
   const required = room.measures.filter((m) => m.required);
   const measured = required.filter((m) => m.valueCm != null).length;
   const drive = isGoogleConfigured();
@@ -199,19 +200,27 @@ async function showThisPc(app: HTMLElement, room: Room, hasPhotos: boolean) {
 function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
   const slot = app.querySelector<HTMLElement>('[data-role=this-phone]');
   if (!slot) return;
+  // The visual hull needs each photo's direction, which only walking around the object gives.
+  const inHand = profileOf(room).pattern === 'hand';
   const render = (run: PcRun | undefined) => {
     const active = isRunActive(run);
     const status = run ? runText(run) : '';
     slot.innerHTML = `<div class="card send-card">
       <span class="grow"><span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong></span>
-      <span class="muted small">${t('process.phone.object.hint')}</span>
-      <span class="muted small">${t('process.phone.firstTime')}</span>
+      ${
+        inHand
+          ? `<span class="muted small">${t('process.phone.handNeedsPc')}</span>`
+          : `<span class="muted small">${t('process.phone.object.hint')}</span>
+      <span class="muted small">${t('process.phone.firstTime')}</span>`
+      }
       ${status ? `<span class="small" role="status">${escapeHtml(status)}</span>` : ''}
       ${active ? `<progress max="1" value="${run!.progress}"></progress>` : ''}</span>
       ${
         run?.phase === 'done'
           ? `<a class="primary" href="${href({ name: 'view', id: room.id })}">${t('space.cta.view')}</a>`
-          : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`
+          : inHand
+            ? ''
+            : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`
       }
     </div>`;
     slot.querySelector('[data-act=this-phone]')?.addEventListener('click', () => void processOnPhone(room));

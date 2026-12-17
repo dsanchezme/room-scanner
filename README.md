@@ -63,6 +63,7 @@ Project layout:
 | `src/orbit.ts`            | Pure guidance for scanning an object (walking around it)    |
 | `src/selection.ts`        | Pure: choosing the object by tapping it, following it       |
 | `src/png.ts`              | Pure: object outlines as PNG files (app and engine)         |
+| `src/hand.ts`             | Pure guidance for scanning a small object in the hand       |
 | `src/viewer3d.ts`         | three.js 3D view (lazy-loaded)                              |
 | `src/engine-client.ts`    | Client for the PC engine's local API                        |
 | `src/pc-queue.ts`         | Pure: captures to process, state of processing runs         |

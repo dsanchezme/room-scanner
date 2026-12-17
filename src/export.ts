@@ -1,6 +1,6 @@
 import { zip, type Zippable } from 'fflate';
 import { listShots, type Room, type Shot } from './db';
-import { KIND_PROFILES, kindOf, type CaptureKind, type KindProfile } from './kinds';
+import { kindOf, profileOf, type CaptureKind, type KindProfile } from './kinds';
 
 /**
  * Packs a room into a .zip: the original photos plus a manifest.json with the measurements and
@@ -23,7 +23,7 @@ export interface ManifestShot {
   height: number;
   headingDeg: number | null;
   pitchDeg: number | null;
-  /** Place index (sphere pattern) or pass index (path pattern), 0-based. */
+  /** Place (sphere), pass (path), ring (orbit) or turn (hand) index, 0-based. */
   spot: number;
   sharpness: number;
   stepsSinceLast: number;
@@ -66,7 +66,7 @@ export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Da
     exportedAt: exportedAt.toISOString(),
     device,
     room: { id: room.id, name: room.name, floor: room.floor, kind: kindOf(room) },
-    capture: { pattern: KIND_PROFILES[kindOf(room)].pattern, ...KIND_PROFILES[kindOf(room)].processing },
+    capture: { pattern: profileOf(room).pattern, ...profileOf(room).processing },
     measures: room.measures.map((m) => ({
       key: m.key,
       required: m.required,

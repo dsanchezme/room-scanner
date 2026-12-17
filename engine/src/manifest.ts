@@ -14,6 +14,11 @@ export interface Capture {
   floor: string;
   kind: string;
   matcher: 'exhaustive' | 'sequential';
+  /**
+   * How the photos were taken (v3): `hand` means a small object turned in front of a still
+   * phone, so only the object (its masks) may be used to place the photos.
+   */
+  pattern: string;
   measures: { key: string; valueCm: number | null }[];
   /**
    * Photo files inside the archive, e.g. `photos/001.jpg`, in capture order. From v4, a photo of
@@ -24,6 +29,8 @@ export interface Capture {
     file: string;
     width: number;
     height: number;
+    /** Capture place, pass, ring or turn (0-based). */
+    spot?: number;
     target?: { x: number; y: number } | null;
     mask?: string | null;
   }[];
@@ -59,7 +66,14 @@ export function parseManifest(raw: unknown): Capture {
   const room = (m.room ?? {}) as Record<string, unknown>;
   if (typeof room.id !== 'string' || !room.id) throw new ManifestError('The capture has no space id');
   if (!Array.isArray(m.shots) || !m.shots.length) throw new ManifestError('The capture has no photos');
-  type RawShot = { file?: unknown; width?: unknown; height?: unknown; target?: unknown; mask?: unknown };
+  type RawShot = {
+    file?: unknown;
+    width?: unknown;
+    height?: unknown;
+    spot?: unknown;
+    target?: unknown;
+    mask?: unknown;
+  };
   const photos = (m.shots as RawShot[]).map((s, i) => {
     if (typeof s?.file !== 'string' || !PHOTO_PATH.test(s.file)) {
       throw new ManifestError(`Invalid photo name at position ${i + 1}`);
@@ -71,6 +85,7 @@ export function parseManifest(raw: unknown): Capture {
       file: s.file,
       width: Number(s.width) || 0,
       height: Number(s.height) || 0,
+      spot: Number.isInteger(s.spot) && (s.spot as number) >= 0 ? (s.spot as number) : 0,
       target: parseTarget(s.target),
       mask: typeof s.mask === 'string' ? s.mask : null,
     };
@@ -92,6 +107,7 @@ export function parseManifest(raw: unknown): Capture {
     floor: typeof room.floor === 'string' ? room.floor : '',
     kind: typeof room.kind === 'string' ? room.kind : 'room', // v2 had no kinds: all rooms
     matcher: capture.matcher === 'sequential' ? 'sequential' : 'exhaustive',
+    pattern: typeof capture.pattern === 'string' ? capture.pattern : 'sphere',
     measures,
     photos,
   };

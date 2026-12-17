@@ -18,6 +18,7 @@ const capture = (over: Partial<Capture> = {}): Capture => ({
   floor: '1',
   kind: 'room',
   matcher: 'exhaustive',
+  pattern: 'sphere',
   measures: [],
   photos: Array.from({ length: 80 }, (_, i) => ({ file: `photos/${i}.jpg`, width: 3000, height: 4000 })),
   ...over,

@@ -1,5 +1,5 @@
 import type { Room } from '../db';
-import { KIND_PROFILES, kindOf } from '../kinds';
+import { kindOf, profileOf } from '../kinds';
 import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href } from '../router';
@@ -12,8 +12,8 @@ import { icons } from '../ui';
  */
 export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown): Promise<void> {
   const kind = kindOf(room);
-  const profile = KIND_PROFILES[kind];
-  const steps = (pattern: 'sphere' | 'orbit') =>
+  const profile = profileOf(room);
+  const steps = (pattern: 'sphere' | 'orbit' | 'hand') =>
     `<ol class="coach-steps">${[1, 2, 3]
       .map(
         (n) =>
@@ -26,14 +26,22 @@ export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown)
          ${kind === 'outdoor' ? `<p class="muted">${t('capture.intro.outdoor')}</p>` : ''}`
       : profile.pattern === 'orbit'
         ? `${orbitPlan()}${steps('orbit')}`
-        : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
+        : profile.pattern === 'hand'
+          ? steps('hand')
+          : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
   const tips =
-    kind === 'object' ? t('coach.tips.object') : kind === 'facade' || kind === 'outdoor' ? '' : t('coach.tips');
+    profile.pattern === 'hand'
+      ? t('coach.tips.hand')
+      : kind === 'object'
+        ? t('coach.tips.object')
+        : kind === 'facade' || kind === 'outdoor'
+          ? ''
+          : t('coach.tips');
 
   root.innerHTML = `<div class="coach">
       <div class="topbar"><a class="icon-button" href="${href({ name: 'space', id: room.id })}" aria-label="${t('common.close')}">${icons.close()}</a><span class="muted">${escapeHtml(room.name)}</span></div>
       <main class="content">
-        <h1>${t(`coach.title.${kind}` as MessageKey)}</h1>
+        <h1>${t(profile.pattern === 'hand' ? 'coach.title.hand' : (`coach.title.${kind}` as MessageKey))}</h1>
         ${body}
       </main>
       <div class="bottom-action">

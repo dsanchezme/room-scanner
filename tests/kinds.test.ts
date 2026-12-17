@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAPTURE_KINDS, KIND_PROFILES, SPACE_KINDS, kindOf } from '../src/kinds';
+import { CAPTURE_KINDS, HAND_PROFILE, KIND_PROFILES, SPACE_KINDS, kindOf, profileOf } from '../src/kinds';
 import { measuresFor, MEASURE_KEYS } from '../src/db';
 
 describe('space kinds', () => {
@@ -60,5 +60,20 @@ describe('space kinds', () => {
   it('treats a space without kind as a room', () => {
     expect(kindOf({})).toBe('room');
     expect(kindOf({ kind: 'facade' })).toBe('facade');
+  });
+});
+
+describe('profileOf', () => {
+  it('scans an object in the hand with its own plan, and everything else by kind', () => {
+    expect(profileOf({ kind: 'object', objectMode: 'hand' })).toBe(HAND_PROFILE);
+    expect(profileOf({ kind: 'object' })).toBe(KIND_PROFILES.object);
+    expect(profileOf({ kind: 'room', objectMode: 'hand' })).toBe(KIND_PROFILES.room);
+    expect(profileOf({})).toBe(KIND_PROFILES.room);
+  });
+
+  it('turns the object three ways and asks for the same tape values as walking around it', () => {
+    expect(HAND_PROFILE.pattern).toBe('hand');
+    expect(HAND_PROFILE.turns.map((t) => t.id)).toEqual(['upright', 'side', 'flipped']);
+    expect(HAND_PROFILE.measures).toEqual(KIND_PROFILES.object.measures);
   });
 });

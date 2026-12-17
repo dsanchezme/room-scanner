@@ -28,6 +28,7 @@ export function driveFolderOf(room: Room, project: Project | undefined): DrivePr
 export async function loadFacts(room: Room): Promise<SpaceFacts> {
   return {
     kind: kindOf(room),
+    objectMode: room.objectMode,
     shotsPerSpot: await shotsPerSpot(room.id),
     pendingRequired: pendingRequiredCount(room),
     sentAt: lastSentAt(room),
