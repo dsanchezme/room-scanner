@@ -8,7 +8,7 @@ import { captureProgress, firstPendingIndex, nextStep, stepStates, STEPS, type S
 import { t, tn, type MessageKey } from '../i18n';
 import { escapeHtml } from '../html';
 import { href } from '../router';
-import { askText, bindMenu, frame, icons, measureChip, toast, topBar } from '../ui';
+import { askText, bindMenu, frame, icons, measureChip, toast, topBar, withBusy, withBusyToast } from '../ui';
 import { formatDate, loadFacts, projectName, tabOfCapture } from './common';
 import { isObjectScan } from '../objects';
 
@@ -98,18 +98,16 @@ export async function showSpace(app: HTMLElement, id: string) {
 
   app.querySelector<HTMLButtonElement>('[data-act=fetch-photos]')?.addEventListener('click', async (e) => {
     const button = e.currentTarget as HTMLButtonElement;
-    button.disabled = true;
-    button.textContent = t('space.photos.fetching');
     try {
-      await getAccessToken(); // may open Google's popup: needs this click
-      const count = await fetchPhotos(id);
+      const count = await withBusy(button, t('space.photos.fetching'), async () => {
+        await getAccessToken(); // may open Google's popup: needs this click
+        return fetchPhotos(id);
+      });
       toast(count ? tn('space.photos.fetched', count) : t('space.photos.none'), !count);
       void showSpace(app, id);
     } catch (error) {
       console.error('Downloading photos from Drive failed', error);
       toast(t('space.photos.failed'), true);
-      button.disabled = false;
-      button.textContent = t('space.photos.fetch');
     }
   });
 
@@ -130,7 +128,7 @@ export async function showSpace(app: HTMLElement, id: string) {
       danger: true,
       run: async () => {
         if (!confirm(t('space.confirmDelete', { name: room.name, count: progress.shots }))) return;
-        await deleteRoom(id);
+        await withBusyToast(t('common.deleting'), () => deleteRoom(id));
         location.hash = backTo.href;
       },
     },

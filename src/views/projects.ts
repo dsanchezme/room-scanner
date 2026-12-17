@@ -6,7 +6,7 @@ import { resumeCandidate, statusCounts, groupByFloor, type SpaceStatus } from '.
 import { t, tn } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href } from '../router';
-import { frame, icons, openSheet, toast } from '../ui';
+import { frame, icons, openSheet, toast, withBusy } from '../ui';
 import { formatDate, loadFacts, projectName, spaceStatus } from './common';
 import { getAccessToken, hasToken, isGoogleConfigured, wantsGoogle } from '../google-auth';
 import { ensureSync, syncState } from './sync-runner';
@@ -71,16 +71,16 @@ function syncCard(projectCount: number) {
 }
 
 async function syncFromClick(button: HTMLButtonElement) {
-  button.disabled = true;
   try {
-    await getAccessToken(); // may open Google's popup: needs this click
+    await withBusy(button, t('sync.running'), async () => {
+      await getAccessToken(); // may open Google's popup: needs this click
+      await ensureSync();
+    });
   } catch (error) {
     console.error('Google sign-in failed', error);
     toast(t('sync.failed.drive'), true);
-    button.disabled = false;
     return;
   }
-  await ensureSync();
   const { phase, error } = syncState();
   if (phase === 'failed') toast(t(error === 'newerApp' ? 'sync.failed.newerApp' : 'sync.failed.drive'), true);
   else toast(t('sync.done'));
@@ -181,11 +181,18 @@ function openNewProject() {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     const data = new FormData(form);
-    $<HTMLButtonElement>(form, 'button.primary').disabled = true;
-    // Location is optional: without permission or a fix the project simply has none.
-    const here = data.get('remember') ? await currentPosition() : null;
-    const project = newProject(String(data.get('name')), here ?? undefined);
-    await saveProject(project);
+    const remember = !!data.get('remember');
+    const project = await withBusy(
+      $<HTMLButtonElement>(form, 'button.primary'),
+      t(remember ? 'project.locating' : 'common.saving'),
+      async () => {
+        // Location is optional: without permission or a fix the project simply has none.
+        const here = remember ? await currentPosition() : null;
+        const created = newProject(String(data.get('name')), here ?? undefined);
+        await saveProject(created);
+        return created;
+      },
+    );
     location.hash = href({ name: 'project', id: project.id });
   });
 }

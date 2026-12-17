@@ -7,7 +7,19 @@ import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { resultFromGlbJson, type ModelBox, type ModelResult } from '../model-format';
 import { href } from '../router';
-import { askText, bindMenu, dimensionChip, frame, icons, openSheet, toast, topBar, type MenuItem } from '../ui';
+import {
+  askText,
+  bindMenu,
+  dimensionChip,
+  frame,
+  icons,
+  loadingLine,
+  openSheet,
+  toast,
+  topBar,
+  withBusyToast,
+  type MenuItem,
+} from '../ui';
 import type { ColorMode, RoomViewer, ViewMode } from '../viewer3d';
 import { isObjectScan } from '../objects';
 import type { Tab } from '../router';
@@ -74,7 +86,7 @@ export async function showViewer(app: HTMLElement, id: string) {
         </div>`
         }
       </div>
-      <div class="viewer-canvas" data-role="canvas"><p class="muted small viewer-loading">${t('viewer.loading')}</p></div>
+      <div class="viewer-canvas" data-role="canvas">${loadingLine(t('viewer.loading'), 'muted viewer-loading')}</div>
       ${isObject ? placeSection(result) : furnitureSection(result)}
     </main>`,
   );
@@ -85,7 +97,7 @@ export async function showViewer(app: HTMLElement, id: string) {
       label: t('viewer.delete'),
       danger: true,
       run: async () => {
-        await deleteModel(id);
+        await withBusyToast(t('common.deleting'), () => deleteModel(id));
         toast(t('viewer.deleted'));
         location.hash = back.href;
       },
@@ -170,12 +182,13 @@ async function showObjectModel(app: HTMLElement, canvas: HTMLElement, model: Sto
     canvas.innerHTML = `<p class="empty">${t('viewer.webgl')}</p>`;
     return;
   }
-  canvas.innerHTML = '';
+  // The "Loading the model…" line stays over the canvas until the model is in.
   const viewer = new RoomViewer(canvas, { onSelect: () => {}, onDrag: () => {}, onDragEnd: () => {} });
   addEventListener('hashchange', () => viewer.dispose(), { once: true });
   bindColorToggle(app, viewer);
   try {
     await viewer.load(model.glb);
+    canvas.querySelector('.viewer-loading')?.remove();
   } catch (error) {
     console.error('Could not load the model', error);
     canvas.innerHTML = `<p class="empty">${t('pc.openFile.failed')}</p>`;
@@ -199,7 +212,7 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
     canvas.innerHTML = `<p class="empty">${t('viewer.webgl')}</p>`;
     return;
   }
-  canvas.innerHTML = '';
+  // The "Loading the model…" line stays over the canvas until the model is in.
   let boxes: ModelBox[] = model.objects;
   let selected: string | null = null;
   const viewer: RoomViewer = new RoomViewer(canvas, {
@@ -268,6 +281,7 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
 
   try {
     await viewer.load(model.glb);
+    canvas.querySelector('.viewer-loading')?.remove();
   } catch (error) {
     console.error('Could not load the model', error);
     canvas.innerHTML = `<p class="empty">${t('pc.openFile.failed')}</p>`;
@@ -340,7 +354,7 @@ function download(model: StoredModel) {
 async function fetchFromDrive(app: HTMLElement, id: string, button: HTMLButtonElement) {
   const status = $<HTMLElement>(app, '[data-role=drive-status]');
   button.disabled = true;
-  status.textContent = t('viewer.checkingDrive');
+  status.innerHTML = loadingLine(t('viewer.checkingDrive'));
   try {
     await getAccessToken(); // consent popup: needs this click
     const drive = new DriveClient(getAccessToken);
@@ -350,6 +364,7 @@ async function fetchFromDrive(app: HTMLElement, id: string, button: HTMLButtonEl
       button.disabled = false;
       return;
     }
+    status.innerHTML = loadingLine(t('viewer.downloading'));
     const glb = await drive.download(found.id);
     const { json } = readGlb(new Uint8Array(await glb.arrayBuffer()));
     const result = resultFromGlbJson(json, id, found.name);

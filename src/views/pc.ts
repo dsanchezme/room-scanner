@@ -8,7 +8,7 @@ import { escapeHtml, $ } from '../html';
 import { resultFromGlbJson } from '../model-format';
 import { capturesToProcess, isRunActive, pcRuns, type PcRun } from '../pc-queue';
 import { href } from '../router';
-import { frame, icons, toast, topBar } from '../ui';
+import { frame, icons, loadingLine, spinner, toast, topBar, withBusy, withBusyToast } from '../ui';
 import { formatDate, runText } from './common';
 import { renderEngineGoogle } from './engine-google';
 import {
@@ -36,7 +36,7 @@ export async function showPc(app: HTMLElement) {
     <main class="content">
       <section class="group">
         <h2 class="section-label">${t('engine.title')}</h2>
-        <div class="card" data-role="engine"><span class="muted small">${t('engine.checking')}</span></div>
+        <div class="card" data-role="engine">${loadingLine(t('engine.checking'), 'muted')}</div>
       </section>
       <section class="group" data-role="drive-section" hidden>
         <h2 class="section-label">${t('pc.drive')}</h2>
@@ -69,7 +69,7 @@ export async function showPc(app: HTMLElement) {
 /** `asked`: the user clicked "Connect", so wait for Chrome's permission prompt and say if it failed. */
 async function connect(app: HTMLElement, asked = false) {
   if (asked) {
-    $(app, '[data-role=engine]').innerHTML = `<p class="small">${t('engine.connecting')}</p>
+    $(app, '[data-role=engine]').innerHTML = `${loadingLine(t('engine.connecting'))}
       <p class="muted small">${t('engine.connect.hint')}</p>`;
   }
   const health = await probeEngine(asked ? CONNECT_TIMEOUT_MS : undefined);
@@ -150,9 +150,9 @@ async function renderCaptures(app: HTMLElement, fetch = true) {
   if (!wantsGoogle() || (!hasToken() && fetch && !last)) {
     box.innerHTML = `<div class="card send-card"><span class="grow muted small">${t('pc.drive.signIn')}</span>
       <button class="primary" data-act="drive-in">${t(wantsGoogle() ? 'pc.refresh' : 'pc.drive.connect')}</button></div>`;
-    $(box, '[data-act=drive-in]').addEventListener('click', async () => {
+    $<HTMLButtonElement>(box, '[data-act=drive-in]').addEventListener('click', async (e) => {
       try {
-        await getAccessToken();
+        await withBusy(e.currentTarget as HTMLButtonElement, t('settings.drive.connecting'), getAccessToken);
         await renderCaptures(app);
       } catch {
         toast(t('drive.failed'), true);
@@ -161,6 +161,13 @@ async function renderCaptures(app: HTMLElement, fetch = true) {
     return;
   }
   if (fetch || !last) {
+    if (!last) box.innerHTML = loadingLine(t('pc.drive.loading'), 'muted');
+    const refresh = box.querySelector<HTMLButtonElement>('[data-act=refresh]');
+    if (refresh) {
+      refresh.disabled = true;
+      refresh.classList.add('busy');
+      refresh.innerHTML = `${spinner()}<span>${t('pc.drive.loading')}</span>`;
+    }
     try {
       const drive = new DriveClient(getAccessToken);
       const [captures, models] = await Promise.all([drive.listCaptures(), drive.listModels()]);
@@ -168,6 +175,8 @@ async function renderCaptures(app: HTMLElement, fetch = true) {
     } catch (error) {
       console.error('Could not list Drive captures', error);
       toast(t('drive.failed'), true);
+      if (!last) box.innerHTML = '';
+      else void renderCaptures(app, false);
       return;
     }
   }
@@ -200,7 +209,7 @@ function captureRow(capture: DriveCapture, pending: boolean, run: PcRun | undefi
       ? `<button class="secondary" data-process="${escapeHtml(capture.id)}">${t(run?.phase === 'failed' ? 'pc.retry' : 'pc.process')}</button>`
       : `<a class="chip-button" href="${href({ name: 'view', id: capture.roomId })}">${t('pc.view')}</a>`;
   return `<li class="card send-card"><span class="grow"><strong>${escapeHtml(captureName(capture))}</strong>
-    <span class="muted small">${escapeHtml(formatDate(Date.parse(capture.modifiedTime)))}${state ? ` · ${escapeHtml(state)}` : ''}</span></span>
+    <span class="muted small${active ? ' loading-line' : ''}">${active ? spinner() : ''}<span>${escapeHtml(formatDate(Date.parse(capture.modifiedTime)))}${state ? ` · ${escapeHtml(state)}` : ''}</span></span></span>
     ${action}</li>`;
 }
 
@@ -226,16 +235,19 @@ async function openFile(event: Event) {
   input.value = '';
   if (!file) return;
   try {
-    const { json } = readGlb(new Uint8Array(await file.arrayBuffer()));
-    const result = resultFromGlbJson(json, `file-${uid()}`, file.name.replace(/\.glb$/i, ''));
-    const glb = new Blob([file], { type: 'model/gltf-binary' });
-    await saveModel({
-      roomId: result.roomId,
-      glb,
-      result,
-      objects: result.objects,
-      receivedAt: Date.now(),
-      source: 'file',
+    const result = await withBusyToast(t('pc.openFile.opening'), async () => {
+      const { json } = readGlb(new Uint8Array(await file.arrayBuffer()));
+      const read = resultFromGlbJson(json, `file-${uid()}`, file.name.replace(/\.glb$/i, ''));
+      const glb = new Blob([file], { type: 'model/gltf-binary' });
+      await saveModel({
+        roomId: read.roomId,
+        glb,
+        result: read,
+        objects: read.objects,
+        receivedAt: Date.now(),
+        source: 'file',
+      });
+      return read;
     });
     location.hash = href({ name: 'view', id: result.roomId });
   } catch (error) {

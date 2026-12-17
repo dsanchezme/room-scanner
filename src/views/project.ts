@@ -5,7 +5,7 @@ import { groupByFloor } from '../status';
 import { t, tn, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href } from '../router';
-import { askText, bindMenu, frame, icons, openSheet, toast, topBar } from '../ui';
+import { askText, bindMenu, frame, icons, openSheet, toast, topBar, withBusy, withBusyToast } from '../ui';
 import { loadFacts, projectName, spaceStatus, statusLine } from './common';
 
 /** A project: its spaces grouped by floor, with each space's status. Admin actions live in "⋯". */
@@ -66,8 +66,7 @@ export async function showProject(app: HTMLElement, id: string) {
     {
       label: t('project.updateLocation'),
       run: async () => {
-        toast(t('project.locating'));
-        const here = await currentPosition();
+        const here = await withBusyToast(t('project.locating'), currentPosition);
         if (!here) return toast(t('project.locationFailed'), true);
         project.location = here;
         await saveProject(project);
@@ -80,7 +79,7 @@ export async function showProject(app: HTMLElement, id: string) {
       danger: true,
       run: async () => {
         if (!confirm(t('project.confirmDelete', { name: projectName(project), spaces: rooms.length }))) return;
-        await deleteProject(id);
+        await withBusyToast(t('common.deleting'), () => deleteProject(id));
         location.hash = href({ name: 'projects' });
       },
     },
@@ -116,10 +115,11 @@ function openNewSpace(projectId: string, suggestedFloor: string) {
   );
   sheet.querySelector('form')!.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const data = new FormData(e.target as HTMLFormElement);
+    const form = e.target as HTMLFormElement;
+    const data = new FormData(form);
     const kind = String(data.get('kind')) as SpaceKind;
     const room = newRoom(projectId, String(data.get('name')), String(data.get('floor')), kind);
-    await saveRoom(room);
+    await withBusy($<HTMLButtonElement>(form, 'button.primary'), t('common.saving'), () => saveRoom(room));
     location.hash = href({ name: 'space', id: room.id });
   });
 }
