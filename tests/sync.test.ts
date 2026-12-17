@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, Room } from '../src/db';
+import { OBJECT_LIBRARY_ID } from '../src/objects';
 import {
   emptyLibrary,
   isEmptyPlan,
@@ -82,6 +83,27 @@ describe('parseLibrary', () => {
 });
 
 describe('mergeLibraries', () => {
+  it('keeps scanned objects, which belong to the object library and no project', () => {
+    const merged = mergeLibraries(lib({ rooms: [room('table', OBJECT_LIBRARY_ID, 1)] }), emptyLibrary());
+    expect(ids(merged.rooms)).toEqual(['table']);
+    expect(merged.projects).toEqual([]);
+    expect(planLocal({ projects: [], rooms: [room('table', OBJECT_LIBRARY_ID, 1)], deleted: [] }, merged)).toEqual({
+      putProjects: [],
+      putRooms: [],
+      deleteProjects: [],
+      deleteRooms: [],
+      deleted: [],
+    });
+  });
+
+  it('deletes a scanned object everywhere once it is deleted on one device', () => {
+    const merged = mergeLibraries(
+      lib({ rooms: [room('table', OBJECT_LIBRARY_ID, 1)] }),
+      lib({ deleted: [gone('table', 'room', 5)] }),
+    );
+    expect(merged.rooms).toEqual([]);
+  });
+
   it('keeps records from both sides', () => {
     const merged = mergeLibraries(
       lib({ projects: [project('a', 1)], rooms: [room('ra', 'a', 1)] }),

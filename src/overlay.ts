@@ -1,9 +1,12 @@
 import type { Spot } from './spots';
+import type { OrbitRingProgress } from './orbit';
 import { signedTurn } from './sensors';
 
 /**
  * AR-style overlay drawn over the camera preview: the target dots of the current place, placed
- * where they are relative to the camera, and a reticle in the middle of the screen.
+ * where they are relative to the camera, and a reticle in the middle of the screen. When scanning
+ * an object (orbit pattern) it draws instead a map of the walk around the object: a ring of
+ * segments, one per photo position, with the user's place at the bottom.
  */
 
 /**
@@ -36,11 +39,52 @@ export function toScreen(
   };
 }
 
+/**
+ * Angle on the screen (radians, canvas convention: 0 = right, clockwise) of an orbit slot in the
+ * walk map. The map is drawn from above with the user always at the bottom (π/2): positions they
+ * reach by walking right appear to their right. Walking right turns the camera heading down
+ * (see `walkArrow` in `orbit.ts`), so a negative turn moves a slot towards 0 (the right side).
+ */
+export function orbitMapAngle(cameraHeadingDeg: number, slotHeadingDeg: number): number {
+  return ((90 + signedTurn(cameraHeadingDeg, slotHeadingDeg)) * Math.PI) / 180;
+}
+
+function drawOrbitMap(
+  ctx: CanvasRenderingContext2D,
+  ring: OrbitRingProgress,
+  headingDeg: number,
+  width: number,
+  height: number,
+) {
+  // Top right, like a map, below the guidance message and clear of the bottom controls.
+  const radius = Math.min(width, height) * 0.13;
+  const cx = width - radius - 28;
+  const cy = Math.min(height * 0.5, 150 + radius);
+  const half = Math.PI / ring.slots.length;
+  ctx.lineWidth = Math.max(6, radius * 0.22);
+  ctx.lineCap = 'butt';
+  for (const slot of ring.slots) {
+    const angle = orbitMapAngle(headingDeg, slot.headingDeg);
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, angle - half * 0.8, angle + half * 0.8);
+    ctx.strokeStyle = ring.isDone(slot) ? 'rgba(34,197,94,0.95)' : 'rgba(255,255,255,0.55)';
+    ctx.stroke();
+  }
+  // The object in the middle, the user at the bottom.
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(cx - radius * 0.22, cy - radius * 0.22, radius * 0.44, radius * 0.44);
+  ctx.beginPath();
+  ctx.arc(cx, cy + radius, radius * 0.18, 0, Math.PI * 2);
+  ctx.fillStyle = '#4da3ff';
+  ctx.fill();
+}
+
 export function drawOverlay(
   canvas: HTMLCanvasElement,
   spot: Spot | null,
   camera: { headingDeg: number | null; pitchDeg: number | null },
   aligned: boolean,
+  ring: OrbitRingProgress | null = null,
 ) {
   const ratio = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
@@ -74,6 +118,8 @@ export function drawOverlay(
       }
     }
   }
+
+  if (ring && camera.headingDeg != null) drawOrbitMap(ctx, ring, camera.headingDeg, width, height);
 
   // Reticle.
   ctx.beginPath();

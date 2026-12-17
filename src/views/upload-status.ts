@@ -6,7 +6,7 @@ import { t, tn } from '../i18n';
 import { escapeHtml } from '../html';
 import { href, parseRoute } from '../router';
 import { toast } from '../ui';
-import { projectName } from './common';
+import { driveFolderOf } from './common';
 import { uploads, type UploadState } from '../uploads';
 
 /**
@@ -22,8 +22,7 @@ import { uploads, type UploadState } from '../uploads';
 export function startDriveUpload(room: Room): Promise<boolean> | false {
   return uploads.start(room.id, room.name, async (report) => {
     await organizeDrive().catch((error) => console.error('Organizing Drive failed', error));
-    const project = await getProject(room.projectId);
-    const folder = { id: room.projectId, name: project ? projectName(project) : t('project.unnamed') };
+    const folder = driveFolderOf(room, await getProject(room.projectId));
     const file = await buildRoomZip(room);
     await new DriveClient(getAccessToken).saveCapture(file, room.id, folder, ({ sentBytes, totalBytes }) =>
       report.progress(sentBytes, totalBytes),
@@ -42,8 +41,7 @@ export async function organizeDrive(): Promise<number> {
   const byId = new Map(projects.map((p) => [p.id, p]));
   const projectOfRoom = new Map<string, DriveProject>();
   for (const room of rooms) {
-    const project = byId.get(room.projectId);
-    projectOfRoom.set(room.id, { id: room.projectId, name: project ? projectName(project) : t('project.unnamed') });
+    projectOfRoom.set(room.id, driveFolderOf(room, byId.get(room.projectId)));
   }
   const moved = await new DriveClient(getAccessToken).organizeCaptures((roomId) => projectOfRoom.get(roomId));
   localStorage.setItem(ORGANIZED_KEY, '1');

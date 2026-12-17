@@ -1,4 +1,4 @@
-import { KIND_PROFILES, type SpaceKind } from './kinds';
+import { KIND_PROFILES, type CaptureKind } from './kinds';
 import { DEFAULT_ROWS } from './spots';
 
 /**
@@ -12,7 +12,7 @@ export type StepState = 'done' | 'current' | 'todo';
 
 /** What the status rules need to know about a space. */
 export interface SpaceFacts {
-  kind: SpaceKind;
+  kind: CaptureKind;
   /** Photos stored per capture place or pass (index = `Shot.spot`). */
   shotsPerSpot: readonly number[];
   pendingRequired: number;
@@ -23,7 +23,7 @@ export interface SpaceFacts {
 }
 
 export interface CaptureProgress {
-  /** Places (photosphere) or passes (walking path) with enough photos. */
+  /** Places (photosphere), passes (walking path) or rings (orbit) with enough photos. */
   done: number;
   total: number;
   shots: number;
@@ -32,9 +32,14 @@ export interface CaptureProgress {
 /** Shots a photosphere place needs to count as done: half of its target dots, as in capture. */
 export const MIN_SHOTS_PER_PLACE = Math.ceil(DEFAULT_ROWS.reduce((sum, row) => sum + row.count, 0) / 2);
 
-export function captureProgress(kind: SpaceKind, shotsPerSpot: readonly number[]): CaptureProgress {
+export function captureProgress(kind: CaptureKind, shotsPerSpot: readonly number[]): CaptureProgress {
   const profile = KIND_PROFILES[kind];
   const shots = shotsPerSpot.reduce((sum, n) => sum + n, 0);
+  if (profile.pattern === 'orbit') {
+    // Ring i needs rings[i].minShots, as the passes of the path pattern.
+    const done = profile.rings.filter((ring, i) => (shotsPerSpot[i] ?? 0) >= ring.minShots).length;
+    return { done, total: profile.rings.length, shots };
+  }
   if (profile.pattern === 'path') {
     // Pass i needs passes[i].minShots; extra passes repeat the last one and count towards nothing.
     const done = profile.passes.filter((pass, i) => (shotsPerSpot[i] ?? 0) >= pass.minShots).length;

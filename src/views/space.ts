@@ -9,9 +9,13 @@ import { t, tn, type MessageKey } from '../i18n';
 import { escapeHtml } from '../html';
 import { href } from '../router';
 import { askText, bindMenu, frame, icons, measureChip, toast, topBar } from '../ui';
-import { formatDate, loadFacts, projectName } from './common';
+import { formatDate, loadFacts, projectName, tabOfCapture } from './common';
+import { isObjectScan } from '../objects';
 
-/** A space: its four steps, what each holds, and one main button for the next step. */
+/**
+ * A space (or a scanned object): its four steps, what each holds, and one main button for the
+ * next step. An object shows under the Objects tab and goes back to the object library.
+ */
 
 export async function showSpace(app: HTMLElement, id: string) {
   const room = await getRoom(id);
@@ -28,6 +32,14 @@ export async function showSpace(app: HTMLElement, id: string) {
   const thumbs = shots.slice(-5).map((s) => URL.createObjectURL(s.blob));
   addEventListener('hashchange', () => thumbs.forEach((u) => URL.revokeObjectURL(u)), { once: true });
   const kind = kindOf(room);
+  const isObject = isObjectScan(room);
+  const backTo = isObject
+    ? { href: href({ name: 'objects' }), label: t('objects.title') }
+    : {
+        href: href({ name: 'project', id: room.projectId }),
+        label: project ? projectName(project) : t('common.back'),
+      };
+  const pattern = KIND_PROFILES[kind].pattern;
 
   const body: Record<Step, string> = {
     capture: captureBody(room, progress, thumbs),
@@ -38,11 +50,18 @@ export async function showSpace(app: HTMLElement, id: string) {
   const subtitle: Record<Step, string> = {
     capture: !progress.shots
       ? t('space.capture.none')
-      : t(KIND_PROFILES[kind].pattern === 'path' ? 'space.capture.passes' : 'space.capture.places', {
-          shots: progress.shots,
-          done: progress.done,
-          total: progress.total,
-        }),
+      : t(
+          pattern === 'path'
+            ? 'space.capture.passes'
+            : pattern === 'orbit'
+              ? 'space.capture.rings'
+              : 'space.capture.places',
+          {
+            shots: progress.shots,
+            done: progress.done,
+            total: progress.total,
+          },
+        ),
     measure: t('space.measure.summary', {
       done: room.measures.filter((m) => m.required && m.valueCm != null).length,
       total: room.measures.filter((m) => m.required).length,
@@ -60,12 +79,16 @@ export async function showSpace(app: HTMLElement, id: string) {
   const ctaHref = targets[next] ?? targets.process!;
   const showSkip = next === 'measure' && states.capture === 'done';
 
+  const kindLine = isObject
+    ? t('kind.object')
+    : `${t(`kind.${kind}` as MessageKey)} · ${escapeHtml(t('project.floor', { floor: room.floor }))}`;
+
   app.innerHTML = frame(
-    'projects',
-    `${topBar({ back: { href: href({ name: 'project', id: room.projectId }), label: project ? projectName(project) : t('common.back') }, menu: true })}
-    <header class="page-head inline"><h1>${escapeHtml(room.name)}</h1><span class="muted">${t(`kind.${kind}` as MessageKey)} · ${escapeHtml(t('project.floor', { floor: room.floor }))}</span></header>
+    tabOfCapture(room),
+    `${topBar({ back: backTo, menu: true })}
+    <header class="page-head inline"><h1>${escapeHtml(room.name)}</h1><span class="muted">${kindLine}</span></header>
     <main class="content">
-      <ol class="steps">${STEPS.map((step, i) => stepCard(step, i, states[step], subtitle[step], body[step], targets[step])).join('')}</ol>
+      <ol class="steps">${STEPS.map((step, i) => stepCard(step, i, states[step], subtitle[step], body[step], targets[step], isObject)).join('')}</ol>
     </main>
     <div class="bottom-action">
       <a class="primary" href="${ctaHref}">${cta}</a>
@@ -103,12 +126,12 @@ export async function showSpace(app: HTMLElement, id: string) {
       },
     },
     {
-      label: t('space.delete'),
+      label: t(isObject ? 'object.delete' : 'space.delete'),
       danger: true,
       run: async () => {
         if (!confirm(t('space.confirmDelete', { name: room.name, count: progress.shots }))) return;
         await deleteRoom(id);
-        location.hash = href({ name: 'project', id: room.projectId });
+        location.hash = backTo.href;
       },
     },
   ]);
@@ -137,9 +160,18 @@ function ctaFor(step: Step, hasPhotos: boolean): string {
   return t('space.cta.view');
 }
 
-function stepCard(step: Step, index: number, state: StepState, subtitle: string, body: string, target?: string) {
+function stepCard(
+  step: Step,
+  index: number,
+  state: StepState,
+  subtitle: string,
+  body: string,
+  target: string | undefined,
+  isObject: boolean,
+) {
   const marker = state === 'done' ? icons.check() : String(index + 1);
-  const title = t(`space.step.${step}` as MessageKey);
+  // An object has a model but no floor plan.
+  const title = t(isObject && step === 'view' ? 'object.step.view' : (`space.step.${step}` as MessageKey));
   const heading = target && state !== 'current' ? `<a href="${target}">${title}</a>` : title;
   return `<li class="step step-${state}">
       <div class="step-head">

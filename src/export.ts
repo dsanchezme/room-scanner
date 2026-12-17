@@ -1,6 +1,6 @@
 import { zip, type Zippable } from 'fflate';
 import { listShots, type Room, type Shot } from './db';
-import { KIND_PROFILES, kindOf, type KindProfile, type SpaceKind } from './kinds';
+import { KIND_PROFILES, kindOf, type CaptureKind, type KindProfile } from './kinds';
 
 /**
  * Packs a room into a .zip: the original photos plus a manifest.json with the measurements and
@@ -29,7 +29,7 @@ export interface Manifest {
   app: 'room-scanner';
   exportedAt: string;
   device: string;
-  room: { id: string; name: string; floor: string; kind: SpaceKind };
+  room: { id: string; name: string; floor: string; kind: CaptureKind };
   /** How the photos were taken and how the engine should match them. */
   capture: { pattern: KindProfile['pattern'] } & KindProfile['processing'];
   /** Only values typed by the user. Empty ones are explicitly marked PENDING. */

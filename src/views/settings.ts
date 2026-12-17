@@ -168,15 +168,15 @@ async function showStorage(slot: HTMLElement) {
 }
 
 /** A tab whose feature is planned: what it will do, clearly marked as coming soon. */
-export function showComingSoon(app: HTMLElement, tab: 'objects' | 'measure') {
-  const title = t(tab === 'objects' ? 'objects.title' : 'measureTool.title');
-  const text = t(tab === 'objects' ? 'objects.soon' : 'measureTool.soon');
+export function showComingSoon(app: HTMLElement) {
+  const title = t('measureTool.title');
+  const text = t('measureTool.soon');
   app.innerHTML = frame(
-    tab,
+    'measure',
     `<header class="page-head"><h1>${title}</h1></header>
     <main class="content">
       <div class="soon">
-        <span class="soon-icon">${icons[tab === 'objects' ? 'objects' : 'measure']()}</span>
+        <span class="soon-icon">${icons.measure()}</span>
         <span class="chip chip-neutral">${t('common.comingSoon')}</span>
         <p>${text}</p>
       </div>

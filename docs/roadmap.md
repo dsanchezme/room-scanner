@@ -69,14 +69,15 @@ A way to measure without a tape, for quick checks and to give a capture a scale 
 - **The user's hand is not a good reference:** it is not flat or rigid and its apparent size changes with pose. It can be offered as a rough "about one hand span" hint only, never to scale a model.
 - **Scaling captures:** an AR-ruler distance or a reference object in the photos can scale a reconstruction when no tape value was entered; the model is then marked `ESTIMATED` scale. A later option is to record ARCore camera poses during capture (WebXR raw camera access) so the reconstruction gets metric scale directly.
 
-## 2. Object scanner (planned)
+## 2. Object scanner (done, first version)
 
 Scan a single object, for example a table in a store, and generate a scaled 3D model of it.
 
-- **Capture:** the inverse of the space flow. Instead of standing in the middle and looking out, the user walks around the object; target dots sit on a sphere _around the object_ (orbit capture). One tape measurement (or a known size) sets the scale.
-- **Processing:** same PC engine, object-centric settings; background removed so only the object remains.
-- **Independent of projects:** an object needs no project and no space. Scanned (or photo-generated) objects live in their own object library on the device, so the user can scan a table in a store and only later, optionally, place it in any space of any project.
-- **Use in a space:** import the object into a scanned space to see its dimensions, the floor area it takes, clearances to walls and other furniture, and whether it fits — to decide before buying.
+- **Capture (done):** the inverse of the space flow. Instead of standing in the middle and looking out, the user walks around the object in three rings (chest height, from above, from low down); the app shoots at evenly spaced positions around it (orbit capture, `orbit.ts`). One tape measurement (the longest side) sets the scale; width and height are optional.
+- **Processing (done):** same PC engine and pipeline; the analysis finds the object where the photos look, the surface it stands on and its footprint, sets its axes and scale, and cuts the mesh down to the object (`object-analysis.ts`, `cropTriangles`).
+- **Independent of projects (done):** an object needs no project and no space. Scanned objects live in their own object library (the Objects tab), synced like spaces, so the user can scan a table in a store and only later, optionally, place it in any space of any project.
+- **Use in a space (done):** place the object in a processed space: it shows at its real size, with its own model, as a box the user can drag and turn, to see whether it fits before buying. Planned next: clearances to walls and other furniture shown as numbers.
+- **Planned:** processing an object on the phone, as for spaces.
 
 ### Object from a single photo (planned, after the object scanner)
 

@@ -32,7 +32,9 @@ import type { ModelBox } from './model-format';
 /**
  * The 3D view of a processed space (three.js): the textured model, furniture boxes the user can
  * drag on the floor, real colors or a clean grey look, and a plan view cut at 1.2 m like a floor
- * plan. Device code only: placing and keeping boxes inside the room is `furniture.ts`.
+ * plan. A box that stands for a scanned object also shows that object's own model inside it.
+ * The same view shows a scanned object on its own. Device code only: placing and keeping boxes
+ * inside the room is `furniture.ts`.
  *
  * Faces are drawn from the inside only, so from outside the room the near walls disappear and
  * the room reads like a doll's house. Renders on demand, not in a loop, to spare phone batteries.
@@ -63,6 +65,24 @@ export function webglSupported(): boolean {
   }
 }
 
+/**
+ * Reads a GLB for display. Photo textures already hold the light of the place, so they are shown
+ * unlit, as photographed; faces are drawn from their front side only.
+ */
+async function parseModel(glb: Blob): Promise<Object3D> {
+  const gltf = await new GLTFLoader().parseAsync(await glb.arrayBuffer(), '');
+  gltf.scene.traverse((obj) => {
+    if (!(obj instanceof Mesh)) return;
+    if (!obj.geometry.getAttribute('normal')) obj.geometry.computeVertexNormals();
+    const materials = (Array.isArray(obj.material) ? obj.material : [obj.material]).map((m: Material) => {
+      const map = (m as MeshStandardMaterial).map ?? null;
+      return map ? new MeshBasicMaterial({ map, side: FrontSide }) : Object.assign(m, { side: FrontSide });
+    });
+    obj.material = Array.isArray(obj.material) ? materials : materials[0];
+  });
+  return gltf.scene;
+}
+
 export class RoomViewer {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
@@ -75,6 +95,8 @@ export class RoomViewer {
   private readonly floor = new Plane(new Vector3(0, 1, 0), 0);
   private readonly resize: ResizeObserver;
   private model: Object3D | null = null;
+  /** Models of scanned objects placed in the space, by object id; cloned into their boxes. */
+  private readonly objectModels = new Map<string, Object3D>();
   private original = new Map<Mesh, Material | Material[]>();
   private flat = new MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.9, side: FrontSide });
   private bounds = new Box3(new Vector3(-2, 0, -2), new Vector3(2, 2.5, 2));
@@ -106,18 +128,9 @@ export class RoomViewer {
 
   /** Loads a GLB (our engine's or any other) and frames it. */
   async load(glb: Blob): Promise<void> {
-    const gltf = await new GLTFLoader().parseAsync(await glb.arrayBuffer(), '');
-    this.model = gltf.scene;
+    this.model = await parseModel(glb);
     this.model.traverse((obj) => {
-      if (!(obj instanceof Mesh)) return;
-      if (!obj.geometry.getAttribute('normal')) obj.geometry.computeVertexNormals();
-      const materials = (Array.isArray(obj.material) ? obj.material : [obj.material]).map((m: Material) => {
-        // Photo textures already hold the room's light: show them unlit, as photographed.
-        const map = (m as MeshStandardMaterial).map ?? null;
-        return map ? new MeshBasicMaterial({ map, side: FrontSide }) : Object.assign(m, { side: FrontSide });
-      });
-      obj.material = Array.isArray(obj.material) ? materials : materials[0];
-      this.original.set(obj, obj.material);
+      if (obj instanceof Mesh) this.original.set(obj, obj.material);
     });
     this.scene.add(this.model);
     this.bounds = new Box3().setFromObject(this.model);
@@ -141,11 +154,19 @@ export class RoomViewer {
     this.frameModel();
   }
 
+  /** Keeps the model of a scanned object, drawn inside every box with its `objectId`. */
+  async setObjectModel(objectId: string, glb: Blob): Promise<void> {
+    const model = await parseModel(glb);
+    model.traverse((o) => (o.userData.shared = true)); // clones share it: never dispose it per box
+    this.objectModels.set(objectId, model);
+  }
+
   /** Draws the furniture boxes, highlighting the selected one. */
   setBoxes(boxes: readonly ModelBox[], selectedId: string | null) {
     for (const child of [...this.boxes.children]) {
       this.boxes.remove(child);
       child.traverse((o) => {
+        if (o.userData.shared) return;
         if (o instanceof Mesh || o instanceof LineSegments) {
           o.geometry.dispose();
           (o.material as Material).dispose();
@@ -154,13 +175,15 @@ export class RoomViewer {
     }
     for (const box of boxes) {
       const selected = box.id === selectedId;
+      const object = box.objectId ? this.objectModels.get(box.objectId) : undefined;
       const geometry = new BoxGeometry(box.sx, box.sy, box.sz);
       const mesh = new Mesh(
         geometry,
         new MeshStandardMaterial({
           color: selected ? SELECTED : ACCENT,
           transparent: true,
-          opacity: selected ? 0.55 : 0.35,
+          // A scanned object shows through its box.
+          opacity: object ? (selected ? 0.25 : 0.08) : selected ? 0.55 : 0.35,
           side: DoubleSide,
           depthWrite: false,
         }),
@@ -171,6 +194,12 @@ export class RoomViewer {
       );
       const group = new Group();
       group.add(mesh, edges);
+      if (object) {
+        // Object models stand on y = 0 centered on their footprint; the group is the box center.
+        const copy = object.clone();
+        copy.position.y = -box.sy / 2;
+        group.add(copy);
+      }
       group.position.set(box.x, box.sy / 2, box.z);
       group.rotation.y = (-box.yawDeg * Math.PI) / 180;
       group.userData.boxId = box.id;
@@ -205,7 +234,10 @@ export class RoomViewer {
       this.ortho.zoom = 1;
       this.fitOrtho(radius);
     } else {
-      this.perspective.position.set(center.x + radius * 1.1, center.y + radius * 1.6, center.z + radius * 1.4);
+      // Step back on narrow (portrait) screens, where the horizontal field of view is small.
+      const aspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
+      const r = radius * Math.max(1, 0.9 / Math.max(aspect, 0.1));
+      this.perspective.position.set(center.x + r * 1.1, center.y + r * 1.6, center.z + r * 1.4);
     }
     this.controls.update();
     this.render();

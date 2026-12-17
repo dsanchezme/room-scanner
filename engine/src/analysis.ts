@@ -204,10 +204,37 @@ export function solveScale(samples: readonly ScaleSample[]): ModelResult['scale'
 
 const cm = (meters: number) => Math.round(meters * 100);
 
-function dimension(tapeCm: number | null | undefined, modelUnits: number, factor: number | null): Dimension {
+/** A dimension: the tape value if there is one, else the model's length scaled, else PENDING. */
+export function dimension(tapeCm: number | null | undefined, modelUnits: number, factor: number | null): Dimension {
   if (tapeCm != null && tapeCm > 0) return { valueCm: tapeCm, status: 'MEASURED' };
   if (factor != null && modelUnits > 0) return { valueCm: cm(modelUnits * factor), status: 'ESTIMATED' };
   return { valueCm: null, status: 'PENDING' };
+}
+
+/**
+ * Column-major 4×4 matrix (glTF order) of p' = k · (R · p − center): rotate the reconstruction
+ * into place, move `center` (in rotated units) to the origin, and scale to meters.
+ */
+export function placementMatrix(r: Mat3, center: Vec3, k: number): number[] {
+  const t = scale(center, -k);
+  return [
+    r[0][0] * k,
+    r[1][0] * k,
+    r[2][0] * k,
+    0,
+    r[0][1] * k,
+    r[1][1] * k,
+    r[2][1] * k,
+    0,
+    r[0][2] * k,
+    r[1][2] * k,
+    r[2][2] * k,
+    0,
+    t[0],
+    t[1],
+    t[2],
+    1,
+  ];
 }
 
 export function analyze(input: AnalysisInput): Analysis {
@@ -247,27 +274,7 @@ export function analyze(input: AnalysisInput): Analysis {
   const f = scaleInfo.factor;
   const k = f ?? 1;
 
-  // Final transform: p' = k · (R · p − center), with R = rotY(yaw) · upright.
-  const r = mulMat(rotY(yaw), upright);
-  const t = scale(center, -k);
-  const matrix = [
-    r[0][0] * k,
-    r[1][0] * k,
-    r[2][0] * k,
-    0,
-    r[0][1] * k,
-    r[1][1] * k,
-    r[2][1] * k,
-    0,
-    r[0][2] * k,
-    r[1][2] * k,
-    r[2][2] * k,
-    0,
-    t[0],
-    t[1],
-    t[2],
-    1,
-  ];
+  const matrix = placementMatrix(mulMat(rotY(yaw), upright), center, k);
 
   const tape = (key: string) => input.measures.find((m) => m.key === key)?.valueCm ?? null;
   const longTape = (() => {
@@ -377,33 +384,7 @@ export function detectObjects(points: Float32Array, halfX: number, halfZ: number
   let occupied: Uint8Array = Uint8Array.from(counts, (n) => (n >= threshold ? 1 : 0));
   occupied = morph(morph(occupied, nx, nz, true), nx, nz, false); // closing joins small gaps
 
-  const label = new Int32Array(nx * nz).fill(-1);
-  const comps: { cells: number[] }[] = [];
-  for (let start = 0; start < occupied.length; start++) {
-    if (!occupied[start] || label[start] >= 0) continue;
-    const cells: number[] = [];
-    const queue = [start];
-    label[start] = comps.length;
-    while (queue.length) {
-      const c = queue.pop()!;
-      cells.push(c);
-      const ci = c % nx;
-      const cj = Math.floor(c / nx);
-      for (let dj = -1; dj <= 1; dj++) {
-        for (let di = -1; di <= 1; di++) {
-          const i = ci + di;
-          const j = cj + dj;
-          if (i < 0 || j < 0 || i >= nx || j >= nz) continue;
-          const n = j * nx + i;
-          if (occupied[n] && label[n] < 0) {
-            label[n] = comps.length;
-            queue.push(n);
-          }
-        }
-      }
-    }
-    comps.push({ cells });
-  }
+  const { label, comps } = labelComponents(occupied, nx, nz);
 
   // Sizes from the points themselves, not the grid cells (cells would add up to 5 cm a side):
   // the 1st–99th percentiles across, and the 97th percentile of the height, so stray points do
@@ -462,6 +443,41 @@ export function detectObjects(points: Float32Array, halfX: number, halfZ: number
     .sort((a, b) => b.area - a.area)
     .slice(0, 20)
     .map(({ box }, i) => ({ ...box, id: `obj-${i + 1}` }));
+}
+
+/**
+ * Connected areas of a grid's occupied cells (8-neighborhood): each cell's area index (−1 when
+ * empty) and each area's cells.
+ */
+export function labelComponents(occupied: Uint8Array, nx: number, nz: number) {
+  const label = new Int32Array(nx * nz).fill(-1);
+  const comps: { cells: number[] }[] = [];
+  for (let start = 0; start < occupied.length; start++) {
+    if (!occupied[start] || label[start] >= 0) continue;
+    const cells: number[] = [];
+    const queue = [start];
+    label[start] = comps.length;
+    while (queue.length) {
+      const c = queue.pop()!;
+      cells.push(c);
+      const ci = c % nx;
+      const cj = Math.floor(c / nx);
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          const i = ci + di;
+          const j = cj + dj;
+          if (i < 0 || j < 0 || i >= nx || j >= nz) continue;
+          const n = j * nx + i;
+          if (occupied[n] && label[n] < 0) {
+            label[n] = comps.length;
+            queue.push(n);
+          }
+        }
+      }
+    }
+    comps.push({ cells });
+  }
+  return { label, comps };
 }
 
 /** One step of binary dilation (`grow`) or erosion on a grid, 8-neighborhood. */

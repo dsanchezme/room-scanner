@@ -5,7 +5,7 @@ import type { MeasureKey } from './db';
  * markup with the measured dimension marked `class="dg-hl"`; colours come from the stylesheet.
  */
 
-type Drawing = 'plan' | 'section' | 'stairsSide' | 'stairsTop' | 'facade';
+type Drawing = 'plan' | 'section' | 'stairsSide' | 'stairsTop' | 'facade' | 'object';
 
 const DRAWING_OF: Record<MeasureKey, Drawing> = {
   length: 'plan',
@@ -17,6 +17,9 @@ const DRAWING_OF: Record<MeasureKey, Drawing> = {
   stepRun: 'stairsSide',
   stairWidth: 'stairsTop',
   facadeWidth: 'facade',
+  objectLength: 'object',
+  objectWidth: 'object',
+  objectHeight: 'object',
 };
 
 /** Dimension lines per drawing; the one for the requested key is highlighted. */
@@ -30,6 +33,9 @@ const LINES: Partial<Record<MeasureKey, string>> = {
   stepRun: '<line x1="126" y1="82" x2="152" y2="82"/>',
   stairWidth: '<line x1="70" y1="40" x2="70" y2="120"/>',
   facadeWidth: '<line x1="22" y1="146" x2="218" y2="146"/>',
+  objectLength: '<line x1="50" y1="150" x2="170" y2="150"/>',
+  objectWidth: '<line x1="180" y1="148" x2="218" y2="120"/>',
+  objectHeight: '<line x1="226" y1="30" x2="226" y2="110"/>',
 };
 
 const BASE: Record<Drawing, string> = {
@@ -47,6 +53,10 @@ const BASE: Record<Drawing, string> = {
   facade:
     '<rect class="dg-base" x="30" y="40" width="180" height="100" rx="2"/><path class="dg-base" d="M30 40 L120 10 L210 40"/>' +
     '<rect class="dg-step" x="105" y="95" width="30" height="45"/><rect class="dg-step" x="50" y="60" width="35" height="25"/><rect class="dg-step" x="155" y="60" width="35" height="25"/>',
+  // An object as a box seen from the front and a little from above: length is its longest side.
+  object:
+    '<path class="dg-base" d="M50 60 H170 V140 H50 Z M50 60 L90 30 H210 L170 60 M170 140 L210 110 V30"/>' +
+    '<line class="dg-floor" x1="30" y1="140" x2="50" y2="140"/>',
 };
 
 export function drawingFor(key: MeasureKey): Drawing {

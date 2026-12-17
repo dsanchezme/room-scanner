@@ -1,0 +1,149 @@
+import { GUIDANCE, type Arrow, type GuidanceDecision } from './guidance';
+import type { MessageKey } from './i18n';
+import type { OrbitRing } from './kinds';
+import { signedTurn } from './sensors';
+
+/**
+ * Guidance for the orbit pattern (scanning one object). The inverse of the photosphere: instead
+ * of standing still and turning, the user walks around the object and keeps it in the middle of
+ * the screen. Because the camera always faces the object, the compass heading says where around
+ * it the user stands, and the pitch says at which height. Each ring is a set of headings (slots)
+ * at one height; a photo is taken when the camera points at a pending slot from the right
+ * height, steady and sharp. Pure, so every rule is unit tested.
+ */
+
+export const ORBIT_GUIDANCE = {
+  ...GUIDANCE,
+  /** Walking makes the phone shake more than turning on the spot. */
+  minIntervalMs: 500,
+} as const;
+
+export interface OrbitSlot {
+  id: number;
+  headingDeg: number;
+}
+
+/** The pending slot closest to the camera heading. */
+export interface OrbitAim {
+  slot: OrbitSlot;
+  /** Signed turn of the camera heading to the slot (positive = clockwise). */
+  turnDeg: number;
+}
+
+/** Degrees between neighbouring slots of a ring. */
+export const slotSpacing = (ring: Pick<OrbitRing, 'slots'>) => 360 / ring.slots;
+
+/** Progress of one ring: which slots already have a photo. */
+export class OrbitRingProgress {
+  readonly slots: OrbitSlot[];
+  private readonly done = new Set<number>();
+
+  /** The first slot is where the camera points when the ring starts. */
+  constructor(
+    readonly ring: OrbitRing,
+    startHeadingDeg: number,
+  ) {
+    const step = slotSpacing(ring);
+    this.slots = Array.from({ length: ring.slots }, (_, id) => ({
+      id,
+      headingDeg: (((startHeadingDeg + id * step) % 360) + 360) % 360,
+    }));
+  }
+
+  isDone(slot: OrbitSlot) {
+    return this.done.has(slot.id);
+  }
+
+  get doneCount() {
+    return this.done.size;
+  }
+
+  get complete() {
+    return this.done.size === this.slots.length;
+  }
+
+  progress() {
+    return this.done.size / this.slots.length;
+  }
+
+  /** The pending slot closest to `headingDeg`, or null when the ring is complete. */
+  nearestPending(headingDeg: number): OrbitAim | null {
+    let best: OrbitAim | null = null;
+    for (const slot of this.slots) {
+      if (this.done.has(slot.id)) continue;
+      const turnDeg = signedTurn(headingDeg, slot.headingDeg);
+      if (!best || Math.abs(turnDeg) < Math.abs(best.turnDeg)) best = { slot, turnDeg };
+    }
+    return best;
+  }
+
+  /**
+   * Marks the slot a photo taken at `headingDeg` fills: the nearest pending one, if the heading
+   * is inside its share of the circle. Returns it, or null.
+   */
+  markShot(headingDeg: number): OrbitSlot | null {
+    const aim = this.nearestPending(headingDeg);
+    if (!aim || Math.abs(aim.turnDeg) > slotSpacing(this.ring) / 2) return null;
+    this.done.add(aim.slot.id);
+    return aim.slot;
+  }
+}
+
+/**
+ * How far the camera pitch is outside the ring's band, in degrees: 0 inside it, negative when
+ * the camera looks down more steeply than the ring wants, positive when it is too level.
+ */
+export function pitchOffBand(ring: Pick<OrbitRing, 'pitchDeg' | 'toleranceDeg'>, pitchDeg: number): number {
+  const low = ring.pitchDeg - ring.toleranceDeg;
+  const high = ring.pitchDeg + ring.toleranceDeg;
+  if (pitchDeg < low) return pitchDeg - low;
+  if (pitchDeg > high) return pitchDeg - high;
+  return 0;
+}
+
+/**
+ * Which way to walk to reach a slot. Facing the object, walking to the right moves the user
+ * counter-clockwise around it (seen from above), which turns the camera heading down: so a
+ * slot at a negative turn is reached by walking right.
+ */
+export function walkArrow(turnDeg: number): Arrow {
+  return turnDeg < 0 ? 'right' : 'left';
+}
+
+export interface OrbitInput {
+  frame: { sharpness: number; texture: number; clipped: number };
+  sensorsAvailable: boolean;
+  rotationRateDps: number;
+  msSinceLastShot: number;
+  ring: OrbitRing;
+  pitchDeg: number | null;
+  /** Nearest pending slot of the current ring, or null when the ring is complete. */
+  aim: OrbitAim | null;
+  isLastRing: boolean;
+}
+
+const wait = (message: MessageKey, arrow: Arrow = null): GuidanceDecision => ({ shoot: false, message, arrow });
+
+/** Rules are checked in priority order: the first one that applies wins. */
+export function decideOrbit(input: OrbitInput, cfg = ORBIT_GUIDANCE): GuidanceDecision {
+  if (!input.sensorsAvailable || input.pitchDeg == null) return wait('guide.noSensors');
+  if (!input.aim) return wait(input.isLastRing ? 'guide.objectDone' : 'guide.ringDone');
+
+  // Height first: walking around at the wrong height fills nothing. Looking down too steeply
+  // means the phone is too high (or too close) for this ring; too level, too low.
+  const off = pitchOffBand(input.ring, input.pitchDeg);
+  if (off < 0) return wait('guide.orbitLower', 'down');
+  if (off > 0) return wait('guide.orbitHigher', 'up');
+
+  if (Math.abs(input.aim.turnDeg) > cfg.alignRadiusDeg) return wait('guide.walkAround', walkArrow(input.aim.turnDeg));
+  if (input.rotationRateDps >= cfg.maxRotationDps) return wait('guide.holdStill');
+  if (input.frame.sharpness < cfg.minSharpness) return wait('guide.waitSharp');
+
+  const message: MessageKey =
+    input.frame.clipped > cfg.maxClipped
+      ? 'guide.glare'
+      : input.frame.texture < cfg.minTexture
+        ? 'guide.lowTexture'
+        : 'guide.shooting';
+  return { shoot: input.msSinceLastShot > cfg.minIntervalMs, message, arrow: null };
+}

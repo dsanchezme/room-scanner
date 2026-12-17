@@ -23,6 +23,10 @@ Spaces (rooms) are grouped in **projects**, for example a whole house. Data live
 
 A project may store the place where it was created (browser Geolocation API, only with the user's permission; `src/geo.ts`). **New space here** reads the current position and `suggestProject` (`src/projects.ts`, pure) picks the closest project within 100 m plus the accuracy of both fixes; fixes worse than 500 m are ignored. If permission is denied or there is no fix, the location stays unset and everything works manually. Location never leaves the device: it is not in the export, the Drive backup or the synced project list.
 
+## Object library
+
+A scanned object (a table, a chair) belongs to no project and no space, so the user can scan it in a store and decide later where it goes. It is stored as a capture of kind `object` under the reserved project id `OBJECT_LIBRARY_ID` (`src/objects.ts`): capture, tape measurements, export, Drive (folder `Room Scanner/Objects/`), the PC engine, sync and the viewer handle it like any space, and the Objects tab lists them. Sync keeps these records although no project record exists for them. In the viewer, a processed object with known sizes can be placed in any processed space: it becomes a box of its own size (`boxFromObject` in `furniture.ts`, `ModelBox.objectId`) and the space's viewer draws the object's model inside it, so the user can drag it around and see whether it fits.
+
 ## Screens and navigation
 
 The app has four tabs: Projects, Objects, Measure and Settings. Phones show them as a bottom bar; from 900 px wide they become a side rail. Every space follows the same four steps (capture, measure, process, view), and its screen always offers one main button for the next step. Creation happens in bottom sheets; rename, location and delete live in a "⋯" menu. Language and Google Drive are in Settings.
@@ -37,7 +41,9 @@ The app has four tabs: Projects, Objects, Measure and Settings. Phones show them
 
 ## Kinds of space and capture patterns
 
-Each space has a kind (`src/kinds.ts`): indoor room, open outdoor, stairs or facade. The kind picks the capture pattern (photosphere `sphere`, guided by `guidance.ts`; or walking `path`, guided by `path.ts`), the tape measurements asked for, and processing hints written to the export manifest (v3: `room.kind` and `capture.{pattern, matcher, maskSky}`). In the path pattern a photo is taken after each detected step, or after a turn of 20° or more, when the phone is steady and the frame sharp; facade passes also keep the phone facing a fixed direction relative to the first photo. `spot` in the manifest is the place index (sphere) or the pass index (path).
+Each space has a kind (`src/kinds.ts`): indoor room, open outdoor, stairs or facade; a scanned object is a capture of kind `object`. The kind picks the capture pattern (photosphere `sphere`, guided by `guidance.ts`; walking `path`, guided by `path.ts`; or `orbit` around an object, guided by `orbit.ts`), the tape measurements asked for, and processing hints written to the export manifest (v3: `room.kind` and `capture.{pattern, matcher, maskSky}`). In the path pattern a photo is taken after each detected step, or after a turn of 20° or more, when the phone is steady and the frame sharp; facade passes also keep the phone facing a fixed direction relative to the first photo. `spot` in the manifest is the place index (sphere), the pass index (path) or the ring index (orbit).
+
+In the orbit pattern the user walks around the object in three rings: at chest height (camera pitch −30° ± 15°, 24 photo positions 15° apart), from above (−60°, 12 positions) and from low down (−5°, 12 positions). The camera always faces the object, so its compass heading says where around the object the user stands. A photo is taken when the heading reaches a pending position (within 7°) at the ring's height, steady and sharp; otherwise the screen asks to walk left or right, or to raise or lower the phone. A small map at the top right shows the positions done around the object, with the user at the bottom. A ring counts as done at 75 % of its positions.
 
 ## Processing location: user's choice
 

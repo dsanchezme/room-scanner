@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { GeoPoint } from './projects';
-import { KIND_PROFILES, type SpaceKind } from './kinds';
+import { KIND_PROFILES, type CaptureKind } from './kinds';
+import { OBJECT_LIBRARY_ID } from './objects';
 import type { ModelBox, ModelResult } from './model-format';
 import { stampOf, type LocalPlan, type LocalState, type Tombstone } from './sync';
 
@@ -20,6 +21,9 @@ export const MEASURE_KEYS = [
   'stepRun',
   'stairWidth',
   'facadeWidth',
+  'objectLength',
+  'objectWidth',
+  'objectHeight',
 ] as const;
 export type MeasureKey = (typeof MEASURE_KEYS)[number];
 
@@ -45,11 +49,12 @@ export interface Project {
   updatedAt?: number;
 }
 
+/** A space of a project, or a scanned object (`projectId` is then `OBJECT_LIBRARY_ID`). */
 export interface Room {
   id: string;
   projectId: string;
   /** Missing on spaces saved before kinds existed; read it with `kindOf`. */
-  kind?: SpaceKind;
+  kind?: CaptureKind;
   name: string;
   floor: string;
   createdAt: number;
@@ -166,7 +171,7 @@ function changed() {
 }
 
 /** The tape measurements asked for a kind of space, all pending. */
-export function measuresFor(kind: SpaceKind): Measure[] {
+export function measuresFor(kind: CaptureKind): Measure[] {
   return KIND_PROFILES[kind].measures.map(({ key, required }) => ({ key, required, valueCm: null }));
 }
 
@@ -236,7 +241,7 @@ export function newRoom(
   projectId: string,
   name: string,
   floor: string,
-  kind: SpaceKind = 'room',
+  kind: CaptureKind = 'room',
   now = Date.now(),
 ): Room {
   return {
@@ -248,6 +253,16 @@ export function newRoom(
     createdAt: now,
     measures: measuresFor(kind),
   };
+}
+
+/** A new scanned object in the object library: no project, no floor. */
+export function newObject(name: string, now = Date.now()): Room {
+  return newRoom(OBJECT_LIBRARY_ID, name, '', 'object', now);
+}
+
+/** Scanned objects of the library, newest first. */
+export function listObjects() {
+  return listRooms(OBJECT_LIBRARY_ID);
 }
 
 /** Spaces of one project, newest first. */

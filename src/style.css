@@ -1117,6 +1117,17 @@ body.uploading .screen {
   width: 100%;
   max-height: 210px;
 }
+.coach-plan .orbit-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+}
+.coach-plan .sight {
+  stroke: var(--faint);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 4;
+}
 .coach-plan .place-now {
   fill: var(--accent);
 }

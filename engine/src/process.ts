@@ -1,11 +1,12 @@
 import { createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { analyze } from './analysis';
+import { analyze, type Analysis } from './analysis';
+import { analyzeObject, insideCrop, type ObjectCrop } from './object-analysis';
 import { openCapture } from './archive';
 import { parseImagesTxt } from './colmap';
 import type { EngineConfig } from './config';
-import { embedResources, placeModel, readGlb, writeGlb } from '../../src/glb';
+import { cropTriangles, embedResources, placeModel, readGlb, writeGlb } from '../../src/glb';
 import { JobError, type Work } from './jobs';
 import { ManifestError } from './manifest';
 import { DENSIFY_CONFIG, overallProgress, parseProgress, planSteps, workspace } from './pipeline';
@@ -17,7 +18,8 @@ import { EXTRAS_KEY, MODEL_FORMAT_VERSION, type ModelResult } from '../../src/mo
 
 /**
  * The work of one job: unpack the capture, run the pipeline, measure the result and write
- * `model.glb` (the textured model in room coordinates, with the `ModelResult` inside).
+ * `model.glb` (the textured model in room coordinates, with the `ModelResult` inside). A scanned
+ * object (`kind: 'object'`) is measured by `analyzeObject` and cut out of its surroundings.
  */
 
 /** Below this share of photos placed in 3D, the model is likely incomplete: warn the user. */
@@ -84,7 +86,15 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
       const cameras = parseImagesTxt(await readFile(join(ws.sparseText, 'images.txt'), 'utf8'));
       if (cameras.length < 3) throw new JobError('reconstructionFailed', `Only ${cameras.length} photos placed`);
       const cloud = parsePly(await readFile(join(ws.dense, 'scene_dense.ply')));
-      const analysis = analyze({ points: cloud.positions, cameras, kind: capture.kind, measures: capture.measures });
+      let crop: ObjectCrop | null = null;
+      let analysis: Analysis;
+      if (capture.kind === 'object') {
+        const object = analyzeObject({ points: cloud.positions, cameras, measures: capture.measures });
+        crop = object.crop;
+        analysis = object;
+      } else {
+        analysis = analyze({ points: cloud.positions, cameras, kind: capture.kind, measures: capture.measures });
+      }
       const warnings = [...analysis.warnings];
       if (cameras.length < capture.photos.length * MIN_REGISTERED_SHARE) warnings.unshift('fewRegistered');
       const result: ModelResult = {
@@ -104,9 +114,15 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
         warnings,
       };
       // OpenMVS writes the texture atlases as PNG files next to the GLB: pack them inside.
-      const glb = embedResources(readGlb(await readFile(join(ws.dense, 'scene_textured.glb'))), (uri) =>
+      let glb = embedResources(readGlb(await readFile(join(ws.dense, 'scene_textured.glb'))), (uri) =>
         readFileSync(join(ws.dense, basename(uri))),
       );
+      // The mesh is in reconstruction coordinates, like the points the crop was measured on.
+      if (crop) {
+        const box = crop;
+        glb = cropTriangles(glb, (x, y, z) => insideCrop(box, x, y, z));
+        say('Cut the object out of its surroundings');
+      }
       const placed = placeModel(
         glb,
         analysis.matrix,
