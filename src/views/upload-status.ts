@@ -5,14 +5,18 @@ import { getAccessToken } from '../google-auth';
 import { t, tn } from '../i18n';
 import { escapeHtml } from '../html';
 import { href, parseRoute } from '../router';
-import { toast } from '../ui';
+import { spinner, toast } from '../ui';
 import { driveFolderOf } from './common';
 import { uploads, type UploadState } from '../uploads';
 import { phoneRuns } from '../phone-run';
+import { pcRuns } from '../pc-queue';
+import { activityRoute, backgroundActivity, type Activity } from '../activity';
+import { subscribeSync } from './sync-runner';
 
 /**
- * The page-wide side of Drive uploads: starting one, the status bar that follows the user
- * across screens, the toast when it ends, and keeping the phone awake while it runs.
+ * The page-wide side of background work: starting a Drive upload, the status bar that follows
+ * the user across screens while anything runs (uploads, processing, a long sync), the toast when
+ * an upload ends, and keeping the phone awake while it runs.
  */
 
 /**
@@ -64,7 +68,30 @@ export function uploadLabel(state: UploadState): string {
     : t('upload.progress', { name: state.name, percent: state.percent });
 }
 
-/** Mounts the status bar, the end-of-upload toasts, the close warning and the wake lock. */
+/** Status text for any background activity, as the status bar shows it. */
+export function activityLabel(activity: Activity): string {
+  switch (activity.kind) {
+    case 'upload':
+      return uploadLabel(activity.upload);
+    case 'phone':
+    case 'pc':
+      return t(`activity.${activity.kind}`, {
+        name: activity.run.name,
+        percent: Math.floor(activity.run.progress * 100),
+      });
+    case 'sync':
+      return t('sync.running');
+  }
+}
+
+/** A sync shorter than this is not shown in the bar, so the quick ones do not flash it. */
+const SYNC_SHOWN_AFTER_MS = 1_000;
+
+/**
+ * Mounts the status bar that follows the user across screens while something runs in the
+ * background (uploads, processing on this phone or PC, a long sync), the end-of-upload toasts,
+ * the close warning and the wake lock.
+ */
 export function mountUploadStatus() {
   const bar = document.createElement('a');
   bar.className = 'upload-status';
@@ -72,20 +99,40 @@ export function mountUploadStatus() {
   bar.hidden = true;
   document.body.append(bar);
 
+  let syncShown = false;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+
   const render = () => {
-    const route = parseRoute(location.hash);
-    // The Process screen of the space shows its own progress; capture is full screen.
-    const shown = uploads
-      .active()
-      .filter((s) => route.name !== 'capture' && !(route.name === 'process' && route.id === s.roomId));
+    const shown = backgroundActivity(
+      { uploads: uploads.active(), phoneRuns: phoneRuns.active(), pcRuns: pcRuns.active(), syncing: syncShown },
+      parseRoute(location.hash),
+    );
     bar.hidden = !shown.length;
+    bar.setAttribute('aria-busy', String(shown.length > 0));
     document.body.classList.toggle('uploading', shown.length > 0);
     if (!shown.length) return;
-    const first = shown[0];
-    bar.href = href({ name: 'process', id: first.roomId });
-    bar.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>${escapeHtml(uploadLabel(first))}</span>`;
+    const [first] = shown;
+    const more = shown.length > 1 ? ` · ${t('activity.more', { count: shown.length - 1 })}` : '';
+    bar.href = href(activityRoute(first));
+    bar.innerHTML = `${spinner()}<span>${escapeHtml(activityLabel(first) + more)}</span>`;
   };
 
+  subscribeSync(({ phase }) => {
+    clearTimeout(syncTimer);
+    if (phase === 'syncing') {
+      syncTimer = setTimeout(() => {
+        syncShown = true;
+        render();
+      }, SYNC_SHOWN_AFTER_MS);
+      return;
+    }
+    if (syncShown) {
+      syncShown = false;
+      render();
+    }
+  });
+  phoneRuns.subscribe(render);
+  pcRuns.subscribe(render);
   uploads.subscribe((state) => {
     render();
     if (state.phase === 'done') toast(t('upload.done', { name: state.name }));

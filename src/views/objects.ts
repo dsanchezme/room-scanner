@@ -2,7 +2,7 @@ import { getModel, listObjects, newObject, saveRoom, type Room } from '../db';
 import { t, tn } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href } from '../router';
-import { frame, icons, openSheet } from '../ui';
+import { frame, icons, openSheet, withBusy } from '../ui';
 import { loadFacts, spaceStatus, statusLine } from './common';
 
 /**
@@ -77,9 +77,10 @@ function openNewObject() {
   );
   sheet.querySelector('form')!.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const data = new FormData(e.target as HTMLFormElement);
+    const form = e.target as HTMLFormElement;
+    const data = new FormData(form);
     const object = newObject(String(data.get('name')));
-    await saveRoom(object);
+    await withBusy($<HTMLButtonElement>(form, 'button.primary'), t('common.saving'), () => saveRoom(object));
     location.hash = href({ name: 'space', id: object.id });
   });
 }
