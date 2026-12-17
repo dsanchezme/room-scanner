@@ -11,10 +11,14 @@ import { isActive, uploads, type UploadState } from '../uploads';
 import { startDriveUpload } from './upload-status';
 import { engineKnown, probeEngine, processLocal } from './pc-runner';
 import { isRunActive, pcRuns, type PcRun } from '../pc-queue';
+import { isObjectScan } from '../objects';
+import { phoneRuns } from '../phone-run';
+import { processOnPhone } from './phone-runner';
 
 /**
- * Where to process a space. Processing on the phone is planned, so it is shown but not
- * selectable yet. On a PC: the capture leaves the phone through Google Drive or a .zip.
+ * Where to process a space or an object. A scanned object can be processed right here on the
+ * phone (`phone-runner.ts`); for spaces that is planned, so it is shown but not selectable yet.
+ * On a PC: the capture leaves the phone through Google Drive or a .zip.
  * A Drive upload runs in the background (`uploads.ts`): leaving this screen does not stop it,
  * and coming back shows its live progress.
  */
@@ -30,6 +34,7 @@ export async function showProcess(app: HTMLElement, id: string) {
   const required = room.measures.filter((m) => m.required);
   const measured = required.filter((m) => m.valueCm != null).length;
   const drive = isGoogleConfigured();
+  const object = isObjectScan(room);
 
   app.innerHTML = frame(
     tabOfCapture(room),
@@ -42,11 +47,16 @@ export async function showProcess(app: HTMLElement, id: string) {
     </header>
     <main class="content">
       ${shots ? '' : `<p class="empty">${t('process.noPhotos')}</p>`}
+      ${object ? '<div data-role="this-phone"></div>' : ''}
       <div class="options" role="radiogroup" aria-label="${t('process.where')}">
-        <div class="option" role="radio" aria-checked="false" aria-disabled="true">
+        ${
+          object
+            ? ''
+            : `<div class="option" role="radio" aria-checked="false" aria-disabled="true">
           <span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong><span class="chip chip-neutral">${t('common.comingSoon')}</span></span>
           <span class="muted small">${t('process.phone.hint')}</span>
-        </div>
+        </div>`
+        }
         <div class="option selected" role="radio" aria-checked="true">
           <span class="option-head">${icons.pc()}<strong class="grow">${t('process.pc')}</strong><span class="radio-dot" aria-hidden="true"></span></span>
           <span class="muted small">${t('process.pc.hint')}</span>
@@ -66,6 +76,7 @@ export async function showProcess(app: HTMLElement, id: string) {
     </main>`,
   );
 
+  if (object) showThisPhone(app, room, shots > 0);
   void showThisPc(app, room, shots > 0);
   $<HTMLButtonElement>(app, '[data-act=zip]').addEventListener(
     'click',
@@ -176,6 +187,37 @@ async function showThisPc(app: HTMLElement, room: Room, hasPhotos: boolean) {
   };
   render(pcRuns.get(room.id));
   const stop = pcRuns.subscribe((run) => {
+    if (!slot.isConnected) return stop();
+    if (run.roomId === room.id) render(run);
+  });
+}
+
+/**
+ * A scanned object can be processed on this phone. The card follows the run (`phoneRuns`), which
+ * keeps going if the user leaves this screen.
+ */
+function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
+  const slot = app.querySelector<HTMLElement>('[data-role=this-phone]');
+  if (!slot) return;
+  const render = (run: PcRun | undefined) => {
+    const active = isRunActive(run);
+    const status = run ? runText(run) : '';
+    slot.innerHTML = `<div class="card send-card">
+      <span class="grow"><span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong></span>
+      <span class="muted small">${t('process.phone.object.hint')}</span>
+      <span class="muted small">${t('process.phone.firstTime')}</span>
+      ${status ? `<span class="small" role="status">${escapeHtml(status)}</span>` : ''}
+      ${active ? `<progress max="1" value="${run!.progress}"></progress>` : ''}</span>
+      ${
+        run?.phase === 'done'
+          ? `<a class="primary" href="${href({ name: 'view', id: room.id })}">${t('space.cta.view')}</a>`
+          : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`
+      }
+    </div>`;
+    slot.querySelector('[data-act=this-phone]')?.addEventListener('click', () => void processOnPhone(room));
+  };
+  render(phoneRuns.get(room.id));
+  const stop = phoneRuns.subscribe((run) => {
     if (!slot.isConnected) return stop();
     if (run.roomId === room.id) render(run);
   });

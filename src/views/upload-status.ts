@@ -8,6 +8,7 @@ import { href, parseRoute } from '../router';
 import { toast } from '../ui';
 import { driveFolderOf } from './common';
 import { uploads, type UploadState } from '../uploads';
+import { phoneRuns } from '../phone-run';
 
 /**
  * The page-wide side of Drive uploads: starting one, the status bar that follows the user
@@ -91,23 +92,27 @@ export function mountUploadStatus() {
     if (state.phase === 'failed') toast(t('upload.failed', { name: state.name }), true);
     void syncWakeLock();
   });
+  phoneRuns.subscribe(() => void syncWakeLock());
   addEventListener('hashchange', render);
   addEventListener('visibilitychange', () => void syncWakeLock());
-  // Closing or reloading the app would cut the upload: ask first.
+  // Closing or reloading the app would cut the upload or the processing on this phone: ask first.
   addEventListener('beforeunload', (e) => {
-    if (uploads.active().length) e.preventDefault();
+    if (busy()) e.preventDefault();
   });
 }
+
+/** Work that stops if the phone sleeps or the app closes: uploads and processing on the phone. */
+const busy = () => uploads.active().length > 0 || phoneRuns.active().length > 0;
 
 let wakeLock: WakeLockSentinel | null = null;
 let requesting = false;
 
 /**
- * Keeps the screen on while an upload runs, so the phone does not sleep and suspend the page.
+ * Keeps the screen on while an upload or processing on the phone runs, so the phone does not sleep and suspend the page.
  * The browser drops the lock when the app is hidden, so it is taken again on return.
  */
 async function syncWakeLock() {
-  const wanted = uploads.active().length > 0 && document.visibilityState === 'visible';
+  const wanted = busy() && document.visibilityState === 'visible';
   if (wanted && !wakeLock && !requesting && 'wakeLock' in navigator) {
     requesting = true;
     try {
@@ -118,7 +123,7 @@ async function syncWakeLock() {
     } finally {
       requesting = false;
     }
-    if (!uploads.active().length) void syncWakeLock(); // the upload ended meanwhile
+    if (!busy()) void syncWakeLock(); // the work ended meanwhile
   } else if (!wanted && wakeLock) {
     const lock = wakeLock;
     wakeLock = null;

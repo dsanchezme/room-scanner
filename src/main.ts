@@ -21,7 +21,8 @@ import { mountUploadStatus } from './views/upload-status';
 import { showViewer } from './views/viewer';
 import { showPc } from './views/pc';
 import { startAutoMode } from './views/pc-runner';
-import { pcRuns } from './pc-queue';
+import { pcRuns, type PcRunTracker } from './pc-queue';
+import { phoneRuns } from './phone-run';
 import { uploads } from './uploads';
 import { startAutoSync, subscribeSync } from './views/sync-runner';
 
@@ -36,19 +37,20 @@ const updateSW = registerSW({
   onNeedRefresh: () =>
     void uploads
       .whenIdle()
-      .then(waitForRuns)
+      .then(() => waitForRuns(pcRuns))
+      .then(() => waitForRuns(phoneRuns))
       .then(() => updateSW(true)),
 });
 mountUploadStatus();
 startAutoMode();
 startAutoSync();
 
-/** Resolves once no processing run is waiting on the engine (a reload would lose track of it). */
-function waitForRuns(): Promise<void> {
-  if (!pcRuns.active().length) return Promise.resolve();
+/** Resolves once no processing run is active (a reload would stop or lose track of it). */
+function waitForRuns(runs: PcRunTracker): Promise<void> {
+  if (!runs.active().length) return Promise.resolve();
   return new Promise((resolve) => {
-    const stop = pcRuns.subscribe(() => {
-      if (pcRuns.active().length) return;
+    const stop = runs.subscribe(() => {
+      if (runs.active().length) return;
       stop();
       resolve();
     });

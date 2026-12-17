@@ -5,6 +5,9 @@ interface ImportMetaEnv {
   readonly VITE_GOOGLE_CLIENT_ID?: string;
 }
 
+/** The app's version from package.json, set at build time (`vite.config.ts`). */
+declare const __APP_VERSION__: string;
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }

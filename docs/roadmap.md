@@ -77,7 +77,19 @@ Scan a single object, for example a table in a store, and generate a scaled 3D m
 - **Processing (done):** same PC engine and pipeline; the analysis finds the object where the photos look, the surface it stands on and its footprint, sets its axes and scale, and cuts the mesh down to the object (`object-analysis.ts`, `cropTriangles`).
 - **Independent of projects (done):** an object needs no project and no space. Scanned objects live in their own object library (the Objects tab), synced like spaces, so the user can scan a table in a store and only later, optionally, place it in any space of any project.
 - **Use in a space (done):** place the object in a processed space: it shows at its real size, with its own model, as a box the user can drag and turn, to see whether it fits before buying. Planned next: clearances to walls and other furniture shown as numbers.
-- **Planned:** processing an object on the phone, as for spaces.
+- **Processing on the phone (done, first version):** no PC needed and the photos never leave the device. See [Processing an object on the phone](#processing-an-object-on-the-phone) below.
+
+### Processing an object on the phone
+
+The PC engine matches features between photos (COLMAP) and builds a dense mesh (OpenMVS): too heavy for a mid-range phone in a browser. The orbit capture already knows where each photo was taken from (compass heading and pitch, always facing the object), so the phone builds the object's **visual hull** instead: the shape that fits inside the object's outline in every photo. Steps (`phone-worker.ts`, then the pure `phone-object.ts`):
+
+1. **Cut the object out of each photo** with U²-Net small (`u2netp`, Apache-2.0, 4.6 MB), a salient-object model run by ONNX Runtime Web (MIT) in WebAssembly, in a worker. The region nearest the middle of the photo is kept and its holes filled (`segment.ts`).
+2. **Place the photos** (`hull.ts`, `calibrate`): the sensors give each camera's direction; its position is the ring's walk radius back from the aim point. What the sensors cannot give or get wrong (field of view, each ring's radius and aim height, compass drift of each photo) is refined by making the outlines agree with each other, on small masks. Photos that still disagree (a bad mask) are left out.
+3. **Carve the shape** in a 72³ voxel grid: a voxel stays when at least 85 % of the photos that see it have it inside the outline, which tolerates a few bad masks. Surface nets and Taubin smoothing turn it into a mesh (`mesh.ts`).
+4. **Color** each vertex from the photos that face it most squarely and see it (a small depth map per photo hides parts behind others), blended.
+5. **Axes and scale** as the PC engine does for objects: standing on y = 0, longest side along X, scaled by the tape values (`scale.ts` is shared with the engine). The GLB has per-vertex colors and an unlit material, and the same `ModelResult` in its extras.
+
+Limits, said in the viewer (warning `phoneShape`): hollows that no photo sees through (the space under a table top between its legs, seen only from the sides and above) can come out filled; colors are approximate; dimensions other than the taped one are `ESTIMATED`. On synthetic captures (a 120 × 60 × 75 cm table, compass errors up to 8°) width comes out within 15 % and height within 20 % [ESTIMATED from tests, not yet measured on a real capture]. The first run downloads about 8 MB (WebAssembly and model, compressed), cached afterwards. ONNX Runtime runs single-threaded: threads would need cross-origin isolation, which Google sign-in does not allow. WebGPU is not used: the model is small, and the WebGPU build of the runtime is twice the download.
 
 ### Object from a single photo (planned, after the object scanner)
 

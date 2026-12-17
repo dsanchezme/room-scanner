@@ -20,6 +20,7 @@ Room Scanner has to be safe to install on a managed work computer: it must not e
 
 - `public/_headers` sets a strict Content Security Policy: scripts only from the app itself and Google's sign-in library; network only to the app, Google's Drive API and sign-in, and the engine on `127.0.0.1:47613`; no framing. Camera, location and motion sensors are allowed for the app itself only; microphone, payments and USB are off.
 - No inline scripts in any page.
+- Processing an object on the phone runs WebAssembly (ONNX Runtime Web) and a segmentation model, both served by the app itself from its own origin; the policy allows `'wasm-unsafe-eval'` so the browser may compile that WebAssembly, which does not allow JavaScript `eval`. The photos never leave the device.
 
 ## The PC engine
 
