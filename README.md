@@ -62,6 +62,8 @@ Project layout:
 | `src/objects.ts`          | Pure: the object library (objects outside projects)         |
 | `src/orbit.ts`            | Pure guidance for scanning an object (walking around it)    |
 | `src/selection.ts`        | Pure: choosing the object by tapping it, following it       |
+| `src/outline.ts`          | Pure: the outline and detector models' answers              |
+| `src/outline-worker.ts`   | Outline and detector models (MediaPipe) in a worker         |
 | `src/png.ts`              | Pure: object outlines as PNG files (app and engine)         |
 | `src/hand.ts`             | Pure guidance for scanning a small object in the hand       |
 | `src/features.ts`         | Pure: corners in a photo, matched between photos            |

@@ -9,4 +9,24 @@
 - **SHA-256:** `309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8`
 - **Size:** 4,574,861 bytes.
 
-It runs entirely on the user's device; no photo is sent anywhere.
+## magic_touch.tflite
+
+- **What:** MediaPipe MagicTouch, an interactive segmentation model: given a photo and a point, it outlines the object at that point. The capture screen uses it to outline the object the user taps and to follow it (`src/outline-worker.ts`, `src/selection.ts`).
+- **Authors:** Valentin Bazarevsky and Ben Hahn, Google (model card dated 13 March 2023: https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf).
+- **License:** Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), as stated in the model card.
+- **This file:** https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite, unchanged.
+- **SHA-256:** `e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25`
+- **Size:** 6,227,884 bytes.
+
+## efficientdet_lite0.tflite
+
+- **What:** EfficientDet-Lite0 (int8), an object detector trained on COCO 2017. Before the user taps, the capture screen uses it to mark common objects in the preview (`src/outline-worker.ts`). Only the boxes are used; no labels are shown.
+- **Authors:** Mingxing Tan, Ruoming Pang and Quoc V. Le, "EfficientDet: Scalable and Efficient Object Detection", CVPR 2020; Lite version and conversion by the TensorFlow and MediaPipe teams, Google.
+- **License:** Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+- **This file:** https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite, unchanged.
+- **SHA-256:** `0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb`
+- **Size:** 4,602,795 bytes.
+
+They run with MediaPipe Tasks for Web (`@mediapipe/tasks-vision` 0.10.35, Apache License 2.0), whose WebAssembly is also served by the app. That version is pinned on purpose: later versions report usage statistics to Google.
+
+They all run entirely on the user's device; no photo is sent anywhere.

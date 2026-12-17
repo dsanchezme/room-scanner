@@ -15,11 +15,13 @@ import { icons, openSheet, spinner, toast } from './ui';
 import { encodeMaskPng } from './png';
 import {
   follow,
+  hintBoxes,
   offCenter,
   screenToFrame,
   selectAt,
   SHOT_MASK_SIDE,
   TargetTracker,
+  type NormRect,
   type Selection,
   type Size,
   type Target,
@@ -43,6 +45,8 @@ import { showCoach } from './views/coach';
 const DECISION_MS = 150;
 /** Pause between two looks for the chosen object in the preview. */
 const TRACK_MS = 120;
+/** Pause between looks for objects to suggest before the tap. */
+const HINT_MS = 250;
 /** Longest wait, when leaving, for the outlines of the last photos. */
 const SAVE_OUTLINES_MS = 30_000;
 
@@ -159,6 +163,8 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   let tracker: TargetTracker | null = null;
   /** Latest outline of the object on screen. */
   let outline: { mask: Selection['mask']; frame: Size } | null = null;
+  /** Common objects the detector found in the preview, shown until the user taps one. */
+  let hints: { boxes: NormRect[]; frame: Size } | null = null;
   /** A tap is being turned into a selection. */
   let selecting = false;
   /** Each tracking loop has a number; starting a new one ends the old one. */
@@ -213,6 +219,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     chosen = null;
     tracker = null;
     outline = null;
+    hints = null;
     trackRun++;
     selector?.stop();
     selector = null;
@@ -230,6 +237,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         selectMode = 'choosing';
         setWorking(false);
         msg.textContent = t('select.tap');
+        void hintLoop();
       },
       (error: unknown) => {
         console.warn('Object detection unavailable', error);
@@ -277,18 +285,40 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     }
     if (selectMode !== 'choosing') return; // skipped meanwhile
     outline = chosen ? { mask: chosen.mask, frame } : null;
+    if (chosen) hints = null;
     msg.textContent = t(chosen ? 'select.confirm' : 'select.none');
     startSelect.disabled = !chosen;
   }
 
   startSelect.addEventListener('click', () => {
     if (!chosen) return;
-    tracker = new TargetTracker(chosen.target);
+    tracker = new TargetTracker(chosen);
+    hints = null;
     selectMode = 'tracking';
     setChoosing(false);
     void trackLoop(++trackRun);
   });
   root.querySelector('[data-act=skip-select]')?.addEventListener('click', stopSelecting);
+
+  /**
+   * While the user has not chosen yet, marks the common objects the detector sees, so they know
+   * what they can tap. Stops once an object is chosen (its outline is shown instead).
+   */
+  async function hintLoop() {
+    while (running && selectMode === 'choosing') {
+      if (!paused && selector && !selector.busy && !selecting && !chosen && video.readyState >= 2) {
+        const frame = frameSize();
+        try {
+          const boxes = hintBoxes(await selector.detect(await createImageBitmap(video)));
+          if (selectMode === 'choosing' && !chosen) hints = { boxes, frame };
+        } catch (error) {
+          console.warn('Could not look for objects', error);
+        }
+      }
+      await sleep(HINT_MS);
+    }
+    if (selectMode !== 'choosing') hints = null;
+  }
 
   /** Follows the chosen object in the preview, so the outline moves with it and a lost object is noticed. */
   async function trackLoop(run: number) {
@@ -298,9 +328,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         const frame = frameSize();
         const bitmap = await createImageBitmap(video);
         try {
-          const found = await follow(tracker.target, frame, selector.over(bitmap));
+          const found = await follow(tracker.last, frame, selector.over(bitmap));
           if (!current()) break;
-          tracker.update(found?.target ?? null);
+          tracker.update(found);
           if (found) outline = { mask: found.mask, frame };
           else if (tracker.lost) outline = null;
         } catch (error) {
@@ -314,9 +344,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   }
 
   /** Outlines the chosen object in a photo just stored, in the background, and keeps it with the photo. */
-  function outlineShot(id: string, blob: Blob, size: Size, target: Target) {
+  function outlineShot(id: string, blob: Blob, size: Size, last: TargetTracker['last']) {
     if (!selector) return;
-    const job = follow(target, size, selector.over(blob), SHOT_MASK_SIDE)
+    const job = follow(last, size, selector.over(blob), SHOT_MASK_SIDE)
       .then(async (found) => {
         if (!found) return;
         await setShotMask(id, shotTarget(found.target), new Blob([encodeMaskPng(found.mask)], { type: 'image/png' }));
@@ -420,7 +450,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     busy = true;
     // Pose at the moment of the shot, before the slow full-resolution capture.
     const { headingDeg, pitchDeg, steps } = sensors.state;
-    const target = selectMode === 'tracking' && tracker && !tracker.lost ? tracker.target : null;
+    const tracked = selectMode === 'tracking' && tracker && !tracker.lost ? tracker.last : null;
     const id = uid();
     try {
       const frame = stats ?? analyze(video);
@@ -438,9 +468,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         sharpness: frame.sharpness,
         stepsSinceLast: steps - stepsAtLastShot,
         auto,
-        ...(target ? { target: shotTarget(target) } : {}),
+        ...(tracked ? { target: shotTarget(tracked.target) } : {}),
       });
-      if (target) outlineShot(id, blob, { width, height }, target);
+      if (tracked) outlineShot(id, blob, { width, height }, tracked);
       if (spot && headingDeg != null && pitchDeg != null) spot.markShot(headingDeg, pitchDeg);
       if (ring && headingDeg != null) ring.markShot(headingDeg);
       if (headingDeg != null) referenceHeading ??= headingDeg;
@@ -656,7 +686,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
 
   function drawLoop() {
     if (!running) return;
-    drawOverlay(overlay, spot, sensors.state, aligned, ring, selectMode === 'off' ? null : outline);
+    drawOverlay(overlay, spot, sensors.state, aligned, ring, selectMode === 'off' ? null : outline, hints);
     requestAnimationFrame(drawLoop);
   }
 

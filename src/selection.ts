@@ -2,17 +2,18 @@ import type { Mask } from './hull';
 import { labelRegions, regionMask, type Region } from './segment';
 
 /**
- * Choosing the object to scan by tapping it, and following it while the user walks around it.
- * Pure: the segmentation model runs elsewhere (`select-worker.ts`) and is passed in as a
- * function, so every rule here is unit tested.
+ * Choosing the object to scan by tapping it, and following it while the user walks around it
+ * or turns it. Pure: the models run elsewhere (`outline-worker.ts`) and are passed in as
+ * functions, so every rule here is unit tested.
  *
- * The salient-object model (U²-Net small) outlines whatever stands out in the image it is given;
- * it cannot be told which object is wanted. So the app gives it a crop around the tap, where the
- * tapped object is what stands out, and keeps the region under the finger. If that region fills
- * the crop up to its edges the object is bigger than the crop, and a wider one is tried. While
- * capturing, each new frame is cropped around where the object was last seen, and the region
- * that overlaps it most is kept: that is the tracking. Every photo's mask is kept with it, so
- * processing (on the phone or the PC) knows exactly which object was meant.
+ * The outline model (MediaPipe MagicTouch) is told a point and outlines the object under it,
+ * edges and all, in a fraction of a second. After a tap the region under the finger is kept.
+ * While capturing, every new frame is outlined again at the object's deepest point in the last
+ * frame (`innerPoint`: the middle of a chair's seat, not the gap between its legs), and the result
+ * is kept if it overlaps where the object was: that is the tracking. Every photo's mask is kept
+ * with it, so processing (on the phone or the PC) knows exactly which object was meant. Before
+ * the tap, a small detector marks common objects in the preview (`hintBoxes`) so the user sees
+ * what can be chosen.
  *
  * Coordinates are shares of the frame (0–1 from the top left), so they hold for the preview,
  * the full-resolution photo and the masks alike, whatever their pixel sizes.
@@ -46,12 +47,6 @@ export interface Size {
   height: number;
 }
 
-/** Crops tried after a tap, as shares of the frame's longer side: snug first, then wider. */
-export const TAP_CROPS = [0.45, 0.7, 1] as const;
-/** The tracking crop is the target's box grown by this share of its size on every side. */
-export const TRACK_MARGIN = 0.6;
-/** Smallest tracking crop, as a share of the frame's longer side. */
-export const MIN_TRACK_CROP = 0.35;
 /** A region this close to the tap (share of the frame diagonal) still counts as tapped. */
 export const TAP_REACH = 0.06;
 /** A region must overlap the target's last box at least this much (intersection over union). */
@@ -59,7 +54,11 @@ export const MIN_TRACK_OVERLAP = 0.2;
 /** Frames in a row without the target before it counts as lost. */
 export const LOST_AFTER = 3;
 /** Longer side of the masks kept while following the target in the preview. */
-export const LIVE_MASK_SIDE = 160;
+export const LIVE_MASK_SIDE = 256;
+/** Detector boxes covering more than this share of the frame are the scene, not an object. */
+export const MAX_HINT_SHARE = 0.8;
+/** Most boxes shown before the tap. */
+export const MAX_HINTS = 6;
 /** Longer side of the mask stored with each photo. */
 export const SHOT_MASK_SIDE = 256;
 
@@ -96,52 +95,6 @@ export function screenToFrame(screen: NormPoint, view: Size, frame: Size): NormP
 export function frameToScreen(point: NormPoint, view: Size, frame: Size): NormPoint {
   const { scale, offsetX, offsetY } = coverTransform(view, frame);
   return { x: offsetX + point.x * frame.width * scale, y: offsetY + point.y * frame.height * scale };
-}
-
-/**
- * A crop of `side` × `side` frame pixels, where `side` is a share of the frame's longer side,
- * centered on `center` as far as the frame allows (shifted inwards, never outside it).
- */
-export function cropAround(center: NormPoint, side: number, frame: Size): NormRect {
-  const px = side * Math.max(frame.width, frame.height);
-  const w = Math.min(1, px / frame.width);
-  const h = Math.min(1, px / frame.height);
-  const place = (c: number, size: number) => Math.min(1 - size, Math.max(0, c - size / 2));
-  return { x: place(center.x, w), y: place(center.y, h), w, h };
-}
-
-/** The crop that follows the target: its box with a margin, at least `MIN_TRACK_CROP`. */
-export function trackingCrop(target: Target, frame: Size): NormRect {
-  const long = Math.max(frame.width, frame.height);
-  const boxSide = Math.max(target.box.w * frame.width, target.box.h * frame.height) / long;
-  const side = Math.min(1, Math.max(MIN_TRACK_CROP, boxSide * (1 + 2 * TRACK_MARGIN)));
-  return cropAround({ x: target.box.x + target.box.w / 2, y: target.box.y + target.box.h / 2 }, side, frame);
-}
-
-/** Pixel size of the mask a crop gives when the whole frame's mask is `frameMask` big. */
-export function cropMaskSize(crop: NormRect, frameMask: Size): Size {
-  return {
-    width: Math.max(1, Math.round(crop.w * frameMask.width)),
-    height: Math.max(1, Math.round(crop.h * frameMask.height)),
-  };
-}
-
-/** A crop's mask placed in an empty mask of the whole frame (nearest pixel). */
-export function placeInFrame(cropMask: Mask, crop: NormRect, frameMask: Size): Mask {
-  const { width, height } = frameMask;
-  const data = new Uint8Array(width * height);
-  const x0 = Math.round(crop.x * width);
-  const y0 = Math.round(crop.y * height);
-  const cw = Math.max(1, Math.round(crop.w * width));
-  const ch = Math.max(1, Math.round(crop.h * height));
-  for (let y = 0; y < ch && y0 + y < height; y++) {
-    const sy = Math.min(cropMask.height - 1, Math.floor(((y + 0.5) * cropMask.height) / ch));
-    for (let x = 0; x < cw && x0 + x < width; x++) {
-      const sx = Math.min(cropMask.width - 1, Math.floor(((x + 0.5) * cropMask.width) / cw));
-      if (cropMask.data[sy * cropMask.width + sx]) data[(y0 + y) * width + x0 + x] = 1;
-    }
-  }
-  return { width, height, data };
 }
 
 const regionBox = (r: Region, mask: Size): NormRect => ({
@@ -224,95 +177,119 @@ export function targetOf(mask: Mask): Target | null {
 }
 
 /**
- * Whether the object fills its crop out to two or more of the crop's sides that are not also
- * the frame's edges: it is likely bigger than the crop, so a wider crop should be tried.
+ * The point of a mask farthest from its edges (a chessboard distance transform), as a share of
+ * the mask; null for an empty mask. Telling the outline model this point, rather than the center
+ * of the pixels, keeps it on the object even when the object is hollow or curved.
  */
-export function overflowsCrop(cropMask: Mask, crop: NormRect): boolean {
-  const { width: w, height: h, data } = cropMask;
-  const share = (count: number, of: number) => count / of > 0.1;
-  let rows = [0, 0];
-  let cols = [0, 0];
-  for (let x = 0; x < w; x++) rows = [rows[0] + data[x], rows[1] + data[(h - 1) * w + x]];
-  for (let y = 0; y < h; y++) cols = [cols[0] + data[y * w], cols[1] + data[y * w + w - 1]];
-  const eps = 1e-6;
-  const sides = [
-    crop.y > eps && share(rows[0], w),
-    crop.y + crop.h < 1 - eps && share(rows[1], w),
-    crop.x > eps && share(cols[0], h),
-    crop.x + crop.w < 1 - eps && share(cols[1], h),
-  ];
-  return sides.filter(Boolean).length >= 2;
+export function innerPoint(mask: Mask): NormPoint | null {
+  const { width: w, height: h, data } = mask;
+  const depth = new Int32Array(w * h);
+  // Two passes: from the top left, then from the bottom right; edges of the frame count as edges.
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!data[i]) continue;
+      const up = y > 0 ? depth[i - w] : 0;
+      const left = x > 0 ? depth[i - 1] : 0;
+      const upLeft = y > 0 && x > 0 ? depth[i - w - 1] : 0;
+      const upRight = y > 0 && x < w - 1 ? depth[i - w + 1] : 0;
+      depth[i] = 1 + Math.min(up, left, upLeft, upRight);
+    }
+  }
+  let best = -1;
+  let at = -1;
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x;
+      if (!data[i]) continue;
+      const down = y < h - 1 ? depth[i + w] : 0;
+      const right = x < w - 1 ? depth[i + 1] : 0;
+      const downRight = y < h - 1 && x < w - 1 ? depth[i + w + 1] : 0;
+      const downLeft = y < h - 1 && x > 0 ? depth[i + w - 1] : 0;
+      depth[i] = Math.min(depth[i], 1 + Math.min(down, right, downRight, downLeft));
+      if (depth[i] > best) {
+        best = depth[i];
+        at = i;
+      }
+    }
+  }
+  if (at < 0) return null;
+  return { x: ((at % w) + 0.5) / w, y: (Math.floor(at / w) + 0.5) / h };
 }
 
 /**
- * Runs the model on a crop and returns every salient pixel of it, as a mask of `size` pixels.
- * Supplied by the caller (`select-worker.ts` in the app, a fake in tests).
+ * Outlines the object at a point of a frame, as a mask of `size` pixels covering the whole
+ * frame. Supplied by the caller (`outline-worker.ts` in the app, a fake in tests).
  */
-export type SegmentCrop = (crop: NormRect, size: Size) => Promise<Mask>;
+export type OutlineAt = (point: NormPoint, size: Size) => Promise<Mask>;
 
 export interface Selection {
   /** The object alone, in a mask of the whole frame. */
   mask: Mask;
   target: Target;
+  /** Where to point the model at the object in the next frame (`innerPoint`). */
+  anchor: NormPoint;
 }
 
-/**
- * The object under a tap: tries the snug crop first and widens it while the object overflows
- * it. Null when nothing stands out under the finger, in any crop.
- */
+function selection(mask: Mask | null): Selection | null {
+  const target = mask && targetOf(mask);
+  const anchor = mask && innerPoint(mask);
+  return mask && target && anchor ? { mask, target, anchor } : null;
+}
+
+/** The object under a tap; null when nothing is outlined under the finger. */
 export async function selectAt(
   point: NormPoint,
   frame: Size,
-  segment: SegmentCrop,
+  outline: OutlineAt,
   maskSide = LIVE_MASK_SIDE,
 ): Promise<Selection | null> {
-  const frameMask = fitSize(frame, maskSide);
-  let found: Selection | null = null;
-  for (const side of TAP_CROPS) {
-    const crop = cropAround(point, side, frame);
-    const size = cropMaskSize(crop, frameMask);
-    const salient = await segment(crop, size);
-    const local: NormPoint = { x: (point.x - crop.x) / crop.w, y: (point.y - crop.y) / crop.h };
-    const picked = pickAt(salient, local);
-    if (picked) {
-      const mask = placeInFrame(picked, crop, frameMask);
-      const target = targetOf(mask);
-      if (target) found = { mask, target };
-      if (!overflowsCrop(picked, crop)) break;
-    } else if (found) {
-      break; // the wider crop lost the object: keep the snugger one
-    }
-    if (crop.w >= 1 && crop.h >= 1) break;
-  }
-  return found;
+  const mask = await outline(point, fitSize(frame, maskSide));
+  return selection(pickAt(mask, point));
 }
 
-/** The object again in a new frame, near where it was; null when it is not there. */
+/**
+ * The object again in a new frame: outlined at its last anchor, or at the middle of its last
+ * box if that misses, and kept only where it overlaps where it was. Null when it is not there.
+ */
 export async function follow(
-  previous: Target,
+  previous: Pick<Selection, 'target' | 'anchor'>,
   frame: Size,
-  segment: SegmentCrop,
+  outline: OutlineAt,
   maskSide = LIVE_MASK_SIDE,
 ): Promise<Selection | null> {
-  const frameMask = fitSize(frame, maskSide);
-  const crop = trackingCrop(previous, frame);
-  const salient = await segment(crop, cropMaskSize(crop, frameMask));
-  const mask = placeInFrame(salient, crop, frameMask);
-  const picked = pickTracked(mask, previous);
-  const target = picked && targetOf(picked);
-  return picked && target ? { mask: picked, target } : null;
+  const { box } = previous.target;
+  const points = [previous.anchor, { x: box.x + box.w / 2, y: box.y + box.h / 2 }];
+  for (const point of points) {
+    const found = selection(pickTracked(await outline(point, fitSize(frame, maskSide)), previous.target));
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The detector's boxes worth showing before the tap: not the whole scene, the surest first. */
+export function hintBoxes(boxes: readonly (NormRect & { score: number })[]): NormRect[] {
+  return boxes
+    .filter((b) => b.w * b.h <= MAX_HINT_SHARE)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_HINTS)
+    .map(({ x, y, w, h }) => ({ x, y, w, h }));
 }
 
 /** Keeps the latest place of the chosen object, and notices when it has gone from view. */
 export class TargetTracker {
   private misses = 0;
 
-  constructor(public target: Target) {}
+  constructor(public last: Pick<Selection, 'target' | 'anchor'>) {}
+
+  get target(): Target {
+    return this.last.target;
+  }
 
   /** Records the result of one look for the object. */
-  update(found: Target | null) {
+  update(found: Pick<Selection, 'target' | 'anchor'> | null) {
     if (found) {
-      this.target = found;
+      this.last = found;
       this.misses = 0;
     } else {
       this.misses++;

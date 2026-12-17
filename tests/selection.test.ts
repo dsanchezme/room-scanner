@@ -2,25 +2,24 @@ import { describe, expect, it } from 'vitest';
 import type { Mask } from '../src/hull';
 import {
   coverTransform,
-  cropAround,
   fitSize,
   follow,
   frameToScreen,
+  hintBoxes,
+  innerPoint,
   LOST_AFTER,
-  MIN_TRACK_CROP,
+  MAX_HINTS,
   offCenter,
-  overflowsCrop,
   overlap,
   pickAt,
   pickTracked,
-  placeInFrame,
   screenToFrame,
   selectAt,
   targetOf,
   TargetTracker,
-  trackingCrop,
+  type NormPoint,
   type NormRect,
-  type SegmentCrop,
+  type OutlineAt,
   type Size,
 } from '../src/selection';
 
@@ -32,19 +31,19 @@ const mask = (rows: string[]): Mask => ({
 const count = (m: Mask) => m.data.reduce((n, v) => n + v, 0);
 
 /**
- * A fake model over a scene of rectangles (shares of the frame): every rectangle that shows in
- * the crop is salient, the way U²-Net marks whatever stands out.
+ * A fake outline model over a scene of rectangles (shares of the frame): the rectangle under the
+ * point is outlined, the way MagicTouch outlines the object at the point it is given; nothing
+ * when the point is on the background.
  */
-function fakeModel(objects: NormRect[], calls: NormRect[] = []): SegmentCrop {
-  return async (crop: NormRect, size: Size) => {
-    calls.push(crop);
+function fakeModel(objects: NormRect[], calls: NormPoint[] = []): OutlineAt {
+  return async (point: NormPoint, size: Size) => {
+    calls.push(point);
+    const inside = (o: NormRect, x: number, y: number) => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h;
+    const hit = objects.find((o) => inside(o, point.x, point.y));
     const data = new Uint8Array(size.width * size.height);
-    for (let y = 0; y < size.height; y++) {
+    for (let y = 0; y < size.height && hit; y++) {
       for (let x = 0; x < size.width; x++) {
-        const fx = crop.x + ((x + 0.5) / size.width) * crop.w;
-        const fy = crop.y + ((y + 0.5) / size.height) * crop.h;
-        if (objects.some((o) => fx >= o.x && fx < o.x + o.w && fy >= o.y && fy < o.y + o.h))
-          data[y * size.width + x] = 1;
+        if (inside(hit, (x + 0.5) / size.width, (y + 0.5) / size.height)) data[y * size.width + x] = 1;
       }
     }
     return { width: size.width, height: size.height, data };
@@ -75,33 +74,7 @@ describe('screen and frame coordinates', () => {
   });
 });
 
-describe('crops', () => {
-  it('centers a square crop on the tap and keeps it inside the frame', () => {
-    const c = cropAround({ x: 0.5, y: 0.5 }, 0.45, frame);
-    expect(c.w * frame.width).toBeCloseTo(c.h * frame.height); // square in pixels
-    expect(c.x + c.w / 2).toBeCloseTo(0.5);
-    const edge = cropAround({ x: 0.02, y: 0.98 }, 0.45, frame);
-    expect(edge.x).toBe(0);
-    expect(edge.y + edge.h).toBeCloseTo(1);
-  });
-
-  it('never goes beyond the whole frame', () => {
-    expect(cropAround({ x: 0.3, y: 0.3 }, 1, frame)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
-  });
-
-  it('follows the target with a margin, and never with a tiny crop', () => {
-    const small = trackingCrop({ x: 0.5, y: 0.5, box: { x: 0.49, y: 0.49, w: 0.02, h: 0.02 }, share: 0 }, frame);
-    expect(small.h).toBeCloseTo(MIN_TRACK_CROP);
-    const big = trackingCrop({ x: 0.5, y: 0.5, box: { x: 0.3, y: 0.35, w: 0.4, h: 0.3 }, share: 0 }, frame);
-    expect(big.w * frame.width).toBeGreaterThan(0.4 * frame.width * 1.5);
-    expect(big.x).toBeLessThan(0.3);
-  });
-
-  it('places a crop mask in the frame mask', () => {
-    const placed = placeInFrame(mask(['##', '##']), { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, { width: 4, height: 4 });
-    expect(Array.from(placed.data)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1]);
-  });
-
+describe('mask sizes', () => {
   it('sizes a mask to the frame', () => {
     expect(fitSize(frame, 160)).toEqual({ width: 120, height: 160 });
   });
@@ -144,12 +117,38 @@ describe('picking a region', () => {
     expect(targetOf(mask(['..', '..']))).toBeNull();
   });
 
-  it('notices an object that fills its crop out to the sides', () => {
-    const inner: NormRect = { x: 0.2, y: 0.2, w: 0.5, h: 0.5 };
-    expect(overflowsCrop(mask(['####', '####', '####']), inner)).toBe(true);
-    expect(overflowsCrop(mask(['....', '.##.', '....']), inner)).toBe(false);
-    // Edges that are the frame's own do not count: the object cannot be bigger there.
-    expect(overflowsCrop(mask(['####', '####', '####']), { x: 0, y: 0, w: 1, h: 1 })).toBe(false);
+  it('finds the point deepest inside an object, even a hollow one', () => {
+    // A U shape: its center of pixels is in the gap, its deepest point in the thick base.
+    const u = mask([
+      '##....##',
+      '##....##',
+      '##....##',
+      '##....##',
+      '##....##',
+      '##....##',
+      '##....##',
+      '########',
+      '########',
+      '########',
+    ]);
+    const p = innerPoint(u)!;
+    const at = (q: NormPoint) => u.data[Math.floor(q.y * u.height) * u.width + Math.floor(q.x * u.width)];
+    expect(at(p)).toBe(1);
+    expect(p.y).toBeGreaterThan(0.5);
+    const center = targetOf(u)!;
+    expect(at(center)).toBe(0);
+    expect(innerPoint(mask(['...', '...']))).toBeNull();
+  });
+});
+
+describe('hints before the tap', () => {
+  it('drops boxes that are the whole scene and keeps the surest few', () => {
+    const box = (score: number, side = 0.2) => ({ x: 0.1, y: 0.1, w: side, h: side, score });
+    const boxes = hintBoxes([box(0.4), box(0.9, 1), box(0.8), ...Array.from({ length: 10 }, () => box(0.5))]);
+    expect(boxes).toHaveLength(MAX_HINTS);
+    expect(boxes.every((b) => b.w < 1)).toBe(true);
+    expect(boxes[0]).toEqual({ x: 0.1, y: 0.1, w: 0.2, h: 0.2 });
+    expect(hintBoxes([box(0.4)])).toHaveLength(1);
   });
 });
 
@@ -164,18 +163,10 @@ describe('selectAt', () => {
     expect(found!.target.box.h).toBeCloseTo(lamp.h, 1);
   });
 
-  it('widens the crop while the object fills it', async () => {
-    const table: NormRect = { x: 0.1, y: 0.3, w: 0.8, h: 0.45 };
-    const calls: NormRect[] = [];
-    const found = await selectAt({ x: 0.5, y: 0.5 }, frame, fakeModel([table], calls));
-    expect(calls.length).toBeGreaterThan(1);
-    expect(found!.target.box.w).toBeCloseTo(table.w, 1);
-  });
-
-  it('stops at the snug crop when the object fits in it', async () => {
-    const calls: NormRect[] = [];
+  it('asks the model once, at the tapped point', async () => {
+    const calls: NormPoint[] = [];
     await selectAt({ x: 0.47, y: 0.5 }, frame, fakeModel([vase], calls));
-    expect(calls).toHaveLength(1);
+    expect(calls).toEqual([{ x: 0.47, y: 0.5 }]);
   });
 
   it('finds nothing where nothing stands out', async () => {
@@ -188,23 +179,43 @@ describe('following the object', () => {
     const start = await selectAt({ x: 0.47, y: 0.5 }, frame, fakeModel([{ x: 0.4, y: 0.4, w: 0.15, h: 0.2 }]));
     const moved = { x: 0.45, y: 0.42, w: 0.15, h: 0.2 };
     const neighbour = { x: 0.7, y: 0.4, w: 0.1, h: 0.2 };
-    const next = await follow(start!.target, frame, fakeModel([moved, neighbour]));
+    const next = await follow(start!, frame, fakeModel([moved, neighbour]));
     expect(next!.target.x).toBeCloseTo(moved.x + moved.w / 2, 1);
+  });
+
+  it('points the model at the last deepest point, then at the middle of the box', async () => {
+    const start = await selectAt({ x: 0.47, y: 0.5 }, frame, fakeModel([{ x: 0.4, y: 0.4, w: 0.15, h: 0.2 }]));
+    const calls: NormPoint[] = [];
+    // The object moved so far that the old anchor is now on the background.
+    const moved = { x: 0.45, y: 0.45, w: 0.15, h: 0.2 };
+    const next = await follow({ ...start!, anchor: { x: 0.41, y: 0.41 } }, frame, fakeModel([moved], calls));
+    expect(calls).toHaveLength(2);
+    expect(next!.target.x).toBeCloseTo(moved.x + moved.w / 2, 1);
+  });
+
+  it('does not jump to another object under the old point', async () => {
+    const start = await selectAt({ x: 0.47, y: 0.5 }, frame, fakeModel([{ x: 0.4, y: 0.4, w: 0.15, h: 0.2 }]));
+    const elsewhere = { x: 0.0, y: 0.0, w: 0.1, h: 0.1 };
+    const intruder = { x: 0.3, y: 0.3, w: 0.6, h: 0.6 }; // big, covers the old place
+    expect(await follow(start!, frame, fakeModel([elsewhere]))).toBeNull();
+    const next = await follow(start!, frame, fakeModel([intruder]));
+    expect(next).toBeNull();
   });
 
   it('reports nothing when the object left the view', async () => {
     const start = await selectAt({ x: 0.47, y: 0.5 }, frame, fakeModel([{ x: 0.4, y: 0.4, w: 0.15, h: 0.2 }]));
-    expect(await follow(start!.target, frame, fakeModel([]))).toBeNull();
+    expect(await follow(start!, frame, fakeModel([]))).toBeNull();
   });
 
   it('counts the object lost only after several misses in a row', () => {
     const t = { x: 0.5, y: 0.5, box: { x: 0.4, y: 0.4, w: 0.2, h: 0.2 }, share: 0.04 };
-    const tracker = new TargetTracker(t);
+    const anchor = { x: 0.5, y: 0.5 };
+    const tracker = new TargetTracker({ target: t, anchor });
     for (let i = 0; i < LOST_AFTER - 1; i++) tracker.update(null);
     expect(tracker.lost).toBe(false);
     tracker.update(null);
     expect(tracker.lost).toBe(true);
-    tracker.update({ ...t, x: 0.6 });
+    tracker.update({ target: { ...t, x: 0.6 }, anchor });
     expect(tracker.lost).toBe(false);
     expect(tracker.target.x).toBe(0.6);
   });
