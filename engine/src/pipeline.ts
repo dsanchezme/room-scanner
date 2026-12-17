@@ -82,6 +82,8 @@ export const DENSIFY_CONFIG = [
 export interface Workspace {
   /** Folder with the photos, named as in the manifest without `photos/`. */
   images: string;
+  /** COLMAP masks (`<photo name>.png`, white = use), for captures that need them (`usesMasks`). */
+  masks: string;
   database: string;
   sparse: string;
   /** Text copy of the sparse model, read by the analysis. */
@@ -95,6 +97,7 @@ export interface Workspace {
 export function workspace(jobDir: string): Workspace {
   return {
     images: `${jobDir}/images`,
+    masks: `${jobDir}/masks`,
     database: `${jobDir}/database.db`,
     sparse: `${jobDir}/sparse`,
     sparseText: `${jobDir}/sparse-text`,
@@ -102,6 +105,9 @@ export function workspace(jobDir: string): Workspace {
     denseConfig: `${jobDir}/densify.ini`,
   };
 }
+
+/** Whether COLMAP must see only the object: a small object turned in the hand (pattern `hand`). */
+export const usesMasks = (capture: Pick<Capture, 'pattern'>) => capture.pattern === 'hand';
 
 /** All photos share one camera only if they have the same size (portrait and landscape differ). */
 export function sameCamera(capture: Capture): boolean {
@@ -121,6 +127,9 @@ export function planSteps(capture: Capture, ws: Workspace, gpu: boolean): Step[]
         'feature_extractor',
         ...['--database_path', ws.database, '--image_path', ws.images],
         ...['--ImageReader.camera_model', 'SIMPLE_RADIAL'],
+        // An object turned in the hand: the still background would say the camera never moved,
+        // so features come from the object only (`<photo>.png` masks, written by `process.ts`).
+        ...(usesMasks(capture) ? ['--ImageReader.mask_path', ws.masks] : []),
         ...['--ImageReader.single_camera', sameCamera(capture) ? '1' : '0'],
         ...['--FeatureExtraction.use_gpu', flag],
         ...['--FeatureExtraction.max_image_size', String(MAX_IMAGE_SIZE)],

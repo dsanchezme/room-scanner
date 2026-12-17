@@ -46,6 +46,16 @@ describe('captureProgress', () => {
   });
 });
 
+describe('captureProgress in the hand', () => {
+  it('counts the turns with enough photos', () => {
+    expect(captureProgress({ kind: 'object', objectMode: 'hand' }, [20, 13, 10])).toEqual({
+      done: 2,
+      total: 3,
+      shots: 43,
+    });
+  });
+});
+
 describe('steps', () => {
   it('starts with capture as the current step', () => {
     expect(stepStates(facts())).toEqual({ capture: 'current', measure: 'todo', process: 'todo', view: 'todo' });

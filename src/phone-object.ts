@@ -43,7 +43,7 @@ export interface PhoneShot {
   image: RgbaImage;
 }
 
-export type PhoneErrorCode = 'noSensors' | 'objectNotFound' | 'modelLoad';
+export type PhoneErrorCode = 'noSensors' | 'objectNotFound' | 'modelLoad' | 'notPlaced';
 
 export class PhoneProcessError extends Error {
   constructor(readonly code: PhoneErrorCode) {
@@ -52,7 +52,7 @@ export class PhoneProcessError extends Error {
 }
 
 /** Steps reported while working; their texts are `phase.<step>` in i18n. */
-export type PhoneStep = 'mapper' | 'shape' | 'texture' | 'analyze';
+export type PhoneStep = 'mapper' | 'spin' | 'shape' | 'texture' | 'analyze';
 
 /** Fewer photos with the object found cannot pin down its shape. */
 export const MIN_VIEWS = 12;
@@ -273,9 +273,28 @@ export function buildObjectModel(
     headingOffsetDeg: usedIndex.map((i) => calibration.params.headingOffsetDeg[i]),
   };
 
+  const cams = used.map((s, i) => makeCamera(s, i, params));
+  return modelFromViews(capture, used, cams, options);
+}
+
+/**
+ * Steps 2–4, shared by both ways of capturing: the shape carved from the outlines seen by
+ * `cams`, its colors from the photos, then axes, scale and the result.
+ */
+export function modelFromViews(
+  capture: PhoneCapture,
+  used: readonly { mask: Mask; image: RgbaImage }[],
+  cams: readonly Camera[],
+  options: {
+    generator: string;
+    engineVersion: string;
+    now?: Date;
+    onProgress?: (step: PhoneStep, fraction: number) => void;
+  },
+): PhoneModel {
+  const report = options.onProgress ?? (() => {});
   // 2. The shape.
   report('shape', 0);
-  const cams = used.map((s, i) => makeCamera(s, i, params));
   const grid = { n: FINAL_GRID, half: gridHalfSize(used, cams) };
   const field = carve(used, cams, grid);
   report('shape', 0.6);

@@ -67,6 +67,13 @@ function openNewObject() {
     `<form class="sheet-form">
       <h2>${t('newObject.title')}</h2>
       <label class="field">${t('newObject.name')}<input name="name" required maxlength="60" placeholder="${t('newObject.placeholder')}"></label>
+      <fieldset class="kinds">
+        <legend>${t('newObject.mode')}</legend>
+        <label class="kind-option"><input type="radio" name="mode" value="orbit" checked>
+          <span><strong>${t('newObject.mode.orbit')}</strong><span class="muted small">${t('newObject.mode.orbit.hint')}</span></span></label>
+        <label class="kind-option"><input type="radio" name="mode" value="hand">
+          <span><strong>${t('newObject.mode.hand')}</strong><span class="muted small">${t('newObject.mode.hand.hint')}</span></span></label>
+      </fieldset>
       <p class="muted small">${t('newObject.hint')}</p>
       <div class="actions">
         <button class="primary">${t('newObject.submit')}</button>
@@ -79,7 +86,7 @@ function openNewObject() {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     const data = new FormData(form);
-    const object = newObject(String(data.get('name')));
+    const object = newObject(String(data.get('name')), Date.now(), data.get('mode') === 'hand' ? 'hand' : 'orbit');
     await withBusy($<HTMLButtonElement>(form, 'button.primary'), t('common.saving'), () => saveRoom(object));
     location.hash = href({ name: 'space', id: object.id });
   });

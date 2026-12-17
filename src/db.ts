@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { GeoPoint } from './projects';
-import { KIND_PROFILES, type CaptureKind } from './kinds';
+import { KIND_PROFILES, type CaptureKind, type ObjectMode } from './kinds';
 import { OBJECT_LIBRARY_ID } from './objects';
 import type { ModelBox, ModelResult } from './model-format';
 import { stampOf, type LocalPlan, type LocalState, type Tombstone } from './sync';
@@ -55,6 +55,8 @@ export interface Room {
   projectId: string;
   /** Missing on spaces saved before kinds existed; read it with `kindOf`. */
   kind?: CaptureKind;
+  /** For an object: walked around (the default) or turned in the hand. Read it with `profileOf`. */
+  objectMode?: ObjectMode;
   name: string;
   floor: string;
   createdAt: number;
@@ -263,8 +265,9 @@ export function newRoom(
 }
 
 /** A new scanned object in the object library: no project, no floor. */
-export function newObject(name: string, now = Date.now()): Room {
-  return newRoom(OBJECT_LIBRARY_ID, name, '', 'object', now);
+export function newObject(name: string, now = Date.now(), mode: ObjectMode = 'orbit'): Room {
+  const object = newRoom(OBJECT_LIBRARY_ID, name, '', 'object', now);
+  return mode === 'hand' ? { ...object, objectMode: 'hand' } : object;
 }
 
 /** Scanned objects of the library, newest first. */

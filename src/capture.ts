@@ -5,7 +5,8 @@ import { Spot } from './spots';
 import { decide, type Arrow, type GuidanceDecision } from './guidance';
 import { decidePath, facingError } from './path';
 import { decideOrbit, OrbitRingProgress } from './orbit';
-import { KIND_PROFILES, kindOf, type OrbitRing, type PathPass } from './kinds';
+import { kindOf, profileOf, type HandTurn, type OrbitRing, type PathPass } from './kinds';
+import { APPEARANCE_SIDE, appearance, appearanceChange, decideHand } from './hand';
 import { angleDiff } from './sensors';
 import { drawOverlay } from './overlay';
 import { t, type MessageKey } from './i18n';
@@ -33,6 +34,9 @@ import { showCoach } from './views/coach';
  *   - orbit:  rings around one object at three heights; wires the ring (`OrbitRingProgress`)
  *             to `decideOrbit()`. First the user taps the object to scan; the app outlines it,
  *             follows it while they walk, and keeps its outline with every photo (`selection.ts`).
+ *   - hand:   a small object turned in the hand in front of a still phone, in three turns; the
+ *             object is chosen and followed the same way, and `decideHand()` shoots when it has
+ *             turned enough.
  * Stores every photo locally and draws the AR overlay.
  */
 
@@ -43,7 +47,7 @@ const TRACK_MS = 120;
 const SAVE_OUTLINES_MS = 30_000;
 
 /**
- * Choosing the object (orbit pattern only): `loading` the model, the user is `choosing`, the
+ * Choosing the object (orbit and hand patterns): `loading` the model, the user is `choosing`, the
  * object is being `tracking`ed, or `off` (another pattern, skipped, or the model is unavailable).
  */
 type SelectMode = 'loading' | 'choosing' | 'tracking' | 'off';
@@ -59,12 +63,21 @@ interface ImageCaptureLike {
 
 export async function openCapture(root: HTMLElement, room: Room, onExit: () => void) {
   const kind = kindOf(room);
-  const profile = KIND_PROFILES[kind];
+  const profile = profileOf(room);
   const isPath = profile.pattern === 'path';
   const isOrbit = profile.pattern === 'orbit';
-  const plannedSteps = isPath ? profile.passes.length : isOrbit ? profile.rings.length : profile.recommendedSpots;
-  /** What one step of the plan is called in the texts: a place, a pass or a ring. */
-  const unit = isPath ? 'pass' : isOrbit ? 'ring' : 'place';
+  const isHand = profile.pattern === 'hand';
+  const plannedSteps = isPath
+    ? profile.passes.length
+    : isOrbit
+      ? profile.rings.length
+      : isHand
+        ? profile.turns.length
+        : profile.recommendedSpots;
+  /** What one step of the plan is called in the texts: a place, a pass, a ring or a turn. */
+  const unit = isPath ? 'pass' : isOrbit ? 'ring' : isHand ? 'turn' : 'place';
+  /** Whether the user chooses the object by tapping it (required in the hand: see `hand.ts`). */
+  const choosesObject = isOrbit || isHand;
   const sensors = createSensors();
   const existing = await listShots(room.id);
 
@@ -85,15 +98,15 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       <div class="guide" role="status"><span class="arrow"></span>${spinner()}<span class="msg">${t('capture.starting')}</span></div>
       <div class="cap-bottom">
         <div class="select-bar" hidden>
-          <button class="cap-button wide" data-act="skip-select">${t('select.skip')}</button>
+          ${isHand ? '' : `<button class="cap-button wide" data-act="skip-select">${t('select.skip')}</button>`}
           <button class="cap-button wide highlight" data-act="start-select" disabled>${t('select.start')}</button>
         </div>
-        <div class="pass-hint" ${isPath || isOrbit ? '' : 'hidden'}></div>
+        <div class="pass-hint" ${isPath || isOrbit || isHand ? '' : 'hidden'}></div>
         <div class="progress-row"><div class="progress"><div class="bar"></div></div><span class="dots"></span></div>
         <div class="controls">
           <button class="cap-button" data-act="finish">${t('capture.finish')}</button>
           <button class="shutter" data-act="shoot" aria-label="${t('capture.shoot')}"></button>
-          <button class="cap-button" data-act="next" disabled>${t(isPath ? 'capture.nextPass' : isOrbit ? 'capture.nextRing' : 'capture.nextSpot')}</button>
+          <button class="cap-button" data-act="next" disabled>${t(isPath ? 'capture.nextPass' : isOrbit ? 'capture.nextRing' : isHand ? 'capture.nextTurn' : 'capture.nextSpot')}</button>
         </div>
       </div>
       <div class="flash"></div>
@@ -136,7 +149,10 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   /** Places or passes whose "done" sheet was already shown. */
   const celebrated = new Set<number>();
 
-  let selectMode: SelectMode = isOrbit ? 'loading' : 'off';
+  let selectMode: SelectMode = choosesObject ? 'loading' : 'off';
+  /** Hand pattern: the object's picture at the last photo and at the previous look. */
+  let lookAtShot: Float32Array | null = null;
+  let previousLook: Float32Array | null = null;
   let selector: Selector | null = null;
   /** The object under the user's last tap, until they confirm it. */
   let chosen: Selection | null = null;
@@ -203,7 +219,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     setChoosing(false);
   }
 
-  if (isOrbit) {
+  if (choosesObject) {
     selector = new Selector();
     setChoosing(true);
     msg.textContent = t('select.loading');
@@ -220,7 +236,8 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         setWorking(false);
         if (selectMode === 'off') return;
         stopSelecting();
-        toast(t('select.unavailable'), true);
+        // In the hand the object cannot be scanned without its outline: say so and shoot nothing.
+        toast(t(isHand ? 'hand.needsObject' : 'select.unavailable'), true);
       },
     );
   }
@@ -271,7 +288,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     setChoosing(false);
     void trackLoop(++trackRun);
   });
-  $(root, '[data-act=skip-select]').addEventListener('click', stopSelecting);
+  root.querySelector('[data-act=skip-select]')?.addEventListener('click', stopSelecting);
 
   /** Follows the chosen object in the preview, so the outline moves with it and a lost object is noticed. */
   async function trackLoop(run: number) {
@@ -314,6 +331,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     spot = null; // the next place starts facing wherever the user looks first
     ring = null; // the next ring starts wherever the user stands
     shotsInPass = 0;
+    lookAtShot = null; // the object is held another way up: the first photo of the turn is free
     stepsAtLastShot = sensors.state.steps;
     updateHud();
   };
@@ -326,7 +344,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     navigator.vibrate?.([40, 60, 40]);
     const n = spotIndex + 1;
     const hasNext = n < plannedSteps;
-    const canAddMore = unit === 'place'; // extra photosphere places help; passes and rings are a fixed plan
+    const canAddMore = unit === 'place'; // extra photosphere places help; passes, rings and turns are a fixed plan
     const title = hasNext ? t(`capture.${unit}Done`, { n }) : t('capture.allDone');
     const nextCard = (heading: string, hint: string) =>
       `<div class="card row-card"><span class="grow"><strong>${heading}</strong><span class="muted small">${hint}</span></span></div>`;
@@ -335,16 +353,18 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         ? nextCard(t('capture.walkTo', { n: n + 1 }), t('capture.walkTo.hint'))
         : hasNext && unit === 'ring'
           ? nextCard(t('capture.nextRingIs', { n: n + 1 }), t(`ring.${profile.rings[n].id}`))
-          : !hasNext && canAddMore
-            ? `<p class="muted">${t('capture.allDone.hint')}</p>`
-            : '';
+          : hasNext && unit === 'turn'
+            ? nextCard(t('capture.nextTurnIs', { n: n + 1 }), t(`turn.${profile.turns[n].id}`))
+            : !hasNext && canAddMore
+              ? `<p class="muted">${t('capture.allDone.hint')}</p>`
+              : '';
     const primary = hasNext
-      ? `<button class="primary" data-act="go">${t(`capture.go${unit === 'place' ? 'Place' : unit === 'pass' ? 'Pass' : 'Ring'}`, { n: n + 1 })}</button>`
+      ? `<button class="primary" data-act="go">${t(`capture.go${unit === 'place' ? 'Place' : unit === 'pass' ? 'Pass' : unit === 'ring' ? 'Ring' : 'Turn'}`, { n: n + 1 })}</button>`
       : `<button class="primary" data-act="done">${t('capture.finish')}</button>`;
     const { sheet, close } = openSheet(
       `<div class="sheet-form">
         <div class="done-head"><span class="done-mark">${icons.check()}</span>
-          <span><h2>${title}</h2><span class="muted">${t(unit === 'pass' ? 'capture.doneSummaryPass' : unit === 'ring' ? 'capture.doneSummaryRing' : 'capture.doneSummary', { count })}</span></span></div>
+          <span><h2>${title}</h2><span class="muted">${t(unit === 'pass' ? 'capture.doneSummaryPass' : unit === 'ring' ? 'capture.doneSummaryRing' : unit === 'turn' ? 'capture.doneSummaryTurn' : 'capture.doneSummary', { count })}</span></span></div>
         ${walk}
         <div class="actions">
           ${primary}
@@ -367,7 +387,10 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     sheet.querySelectorAll('[data-act=done]').forEach((b) => b.addEventListener('click', () => (close(), void exit())));
   }
 
-  $(root, '[data-act=shoot]').addEventListener('click', () => void shoot(false, null));
+  $(root, '[data-act=shoot]').addEventListener('click', () => {
+    if (isHand) lookAtShot = lookAtObject() ?? lookAtShot;
+    void shoot(false, null);
+  });
 
   /** Full-resolution photo via ImageCapture when available, otherwise the current video frame. */
   async function grabFullResolution(): Promise<{ blob: Blob; width: number; height: number }> {
@@ -445,6 +468,11 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     return profile.passes[Math.min(spotIndex, profile.passes.length - 1)];
   }
 
+  /** Current turn of the hand pattern; extra turns beyond the plan repeat the last one. */
+  function currentTurn(): HandTurn {
+    return profile.turns[Math.min(spotIndex, profile.turns.length - 1)];
+  }
+
   /** Current ring of the orbit pattern; extra rings beyond the plan repeat the last one. */
   function currentRing(): OrbitRing {
     return profile.rings[Math.min(spotIndex, profile.rings.length - 1)];
@@ -465,6 +493,18 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       nextButton.disabled = !hasNext || shotsInPass < pass.minShots / 2;
       nextButton.classList.toggle('highlight', hasNext && shotsInPass >= pass.minShots);
       if (shotsInPass >= pass.minShots && !celebrated.has(spotIndex)) celebrate(shotsInPass);
+      return;
+    }
+    if (isHand) {
+      const turn = currentTurn();
+      spotLabel.textContent = t('capture.turn', { turn: spotIndex + 1, total: profile.turns.length });
+      passHint.textContent = t(`turn.${turn.id}`);
+      dotsEl.textContent = t('capture.shots', { count: shotsInPass, min: turn.minShots });
+      bar.style.width = `${Math.round(Math.min(1, shotsInPass / turn.minShots) * 100)}%`;
+      const hasNext = spotIndex + 1 < profile.turns.length;
+      nextButton.disabled = !hasNext || shotsInPass < turn.minShots / 2;
+      nextButton.classList.toggle('highlight', hasNext && shotsInPass >= turn.minShots);
+      if (shotsInPass >= turn.minShots && !celebrated.has(spotIndex)) celebrate(shotsInPass);
       return;
     }
     if (isOrbit) {
@@ -550,12 +590,62 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     return decision;
   }
 
+  const lookCanvas = document.createElement('canvas');
+  lookCanvas.width = lookCanvas.height = APPEARANCE_SIDE;
+  const lookContext = lookCanvas.getContext('2d', { willReadFrequently: true });
+
+  /** The chosen object's picture in the current preview frame (hand pattern), or null. */
+  function lookAtObject(): Float32Array | null {
+    if (!tracker || !lookContext) return null;
+    const { box } = tracker.target;
+    const { width, height } = frameSize();
+    // A square around the object's center, so its box changing shape does not stretch the picture.
+    const side = Math.max(1, Math.max(box.w * width, box.h * height) * 1.1);
+    lookContext.drawImage(
+      video,
+      (box.x + box.w / 2) * width - side / 2,
+      (box.y + box.h / 2) * height - side / 2,
+      side,
+      side,
+      0,
+      0,
+      APPEARANCE_SIDE,
+      APPEARANCE_SIDE,
+    );
+    return appearance(lookContext.getImageData(0, 0, APPEARANCE_SIDE, APPEARANCE_SIDE).data);
+  }
+
+  function decideTurn(frame: FrameStats): GuidanceDecision {
+    const s = sensors.state;
+    const look = selectMode === 'tracking' ? lookAtObject() : null;
+    const decision = decideHand({
+      frame,
+      sensorsAvailable: s.available,
+      rotationRateDps: s.rotationRateDps,
+      msSinceLastShot: performance.now() - lastShotAt,
+      target:
+        selectMode === 'tracking' && tracker ? { lost: tracker.lost, offCenter: offCenter(tracker.target) } : null,
+      changeSinceShot: look && lookAtShot ? appearanceChange(look, lookAtShot) : null,
+      changeSinceLook: look && previousLook ? appearanceChange(look, previousLook) : null,
+    });
+    previousLook = look;
+    if (decision.shoot) lookAtShot = look;
+    aligned = decision.shoot || decision.message === 'guide.shooting';
+    return decision;
+  }
+
   function decisionTick() {
     if (!running) return;
     const choosing = selectMode === 'loading' || selectMode === 'choosing';
     if (!paused && !busy && !choosing && video.readyState >= 2) {
       const frame = analyze(video);
-      const decision = isPath ? decideWalk(frame) : isOrbit ? decideRing(frame) : decideSphere(frame);
+      const decision = isPath
+        ? decideWalk(frame)
+        : isOrbit
+          ? decideRing(frame)
+          : isHand
+            ? decideTurn(frame)
+            : decideSphere(frame);
       msg.textContent = t(decision.message);
       showArrow(decision.arrow);
       updateHud();

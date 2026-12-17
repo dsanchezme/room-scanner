@@ -1,4 +1,4 @@
-import { KIND_PROFILES, type CaptureKind } from './kinds';
+import { profileOf, type CaptureKind, type ObjectMode } from './kinds';
 import { DEFAULT_ROWS } from './spots';
 
 /**
@@ -13,6 +13,8 @@ export type StepState = 'done' | 'current' | 'todo';
 /** What the status rules need to know about a space. */
 export interface SpaceFacts {
   kind: CaptureKind;
+  /** For an object: walked around or turned in the hand. */
+  objectMode?: ObjectMode;
   /** Photos stored per capture place or pass (index = `Shot.spot`). */
   shotsPerSpot: readonly number[];
   pendingRequired: number;
@@ -32,13 +34,20 @@ export interface CaptureProgress {
 /** Shots a photosphere place needs to count as done: half of its target dots, as in capture. */
 export const MIN_SHOTS_PER_PLACE = Math.ceil(DEFAULT_ROWS.reduce((sum, row) => sum + row.count, 0) / 2);
 
-export function captureProgress(kind: CaptureKind, shotsPerSpot: readonly number[]): CaptureProgress {
-  const profile = KIND_PROFILES[kind];
+export function captureProgress(
+  space: CaptureKind | { kind: CaptureKind; objectMode?: ObjectMode },
+  shotsPerSpot: readonly number[],
+): CaptureProgress {
+  const profile = profileOf(typeof space === 'string' ? { kind: space } : space);
   const shots = shotsPerSpot.reduce((sum, n) => sum + n, 0);
   if (profile.pattern === 'orbit') {
     // Ring i needs rings[i].minShots, as the passes of the path pattern.
     const done = profile.rings.filter((ring, i) => (shotsPerSpot[i] ?? 0) >= ring.minShots).length;
     return { done, total: profile.rings.length, shots };
+  }
+  if (profile.pattern === 'hand') {
+    const done = profile.turns.filter((turn, i) => (shotsPerSpot[i] ?? 0) >= turn.minShots).length;
+    return { done, total: profile.turns.length, shots };
   }
   if (profile.pattern === 'path') {
     // Pass i needs passes[i].minShots; extra passes repeat the last one and count towards nothing.
@@ -51,7 +60,7 @@ export function captureProgress(kind: CaptureKind, shotsPerSpot: readonly number
 
 /** State of each of the four steps. The first step that is not done is the current one. */
 export function stepStates(facts: SpaceFacts): Record<Step, StepState> {
-  const progress = captureProgress(facts.kind, facts.shotsPerSpot);
+  const progress = captureProgress(facts, facts.shotsPerSpot);
   const done: Record<Step, boolean> = {
     capture: progress.done >= progress.total,
     measure: facts.pendingRequired === 0,
@@ -74,7 +83,7 @@ export function nextStep(facts: SpaceFacts): Step {
 export type SpaceStatus = 'new' | 'capturing' | 'measuring' | 'ready' | 'sent' | 'modeled';
 
 export function spaceStatus(facts: SpaceFacts): SpaceStatus {
-  const progress = captureProgress(facts.kind, facts.shotsPerSpot);
+  const progress = captureProgress(facts, facts.shotsPerSpot);
   if (facts.hasModel) return 'modeled';
   if (facts.sentAt != null) return 'sent';
   if (progress.done < progress.total) return progress.shots === 0 ? 'new' : 'capturing';

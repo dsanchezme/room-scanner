@@ -3,7 +3,7 @@ import { addShots, countShots, deleteRoom, getProject, getRoom, listShots, saveR
 import { shotsFromArchive } from '../archive-import';
 import { DriveClient } from '../drive';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
-import { KIND_PROFILES, kindOf } from '../kinds';
+import { kindOf, profileOf } from '../kinds';
 import { captureProgress, firstPendingIndex, nextStep, stepStates, STEPS, type Step, type StepState } from '../status';
 import { t, tn, type MessageKey } from '../i18n';
 import { escapeHtml } from '../html';
@@ -27,7 +27,7 @@ export async function showSpace(app: HTMLElement, id: string) {
   const facts = await loadFacts(room);
   const states = stepStates(facts);
   const next = nextStep(facts);
-  const progress = captureProgress(facts.kind, facts.shotsPerSpot);
+  const progress = captureProgress(facts, facts.shotsPerSpot);
   const shots = progress.shots ? await listShots(id) : [];
   const thumbs = shots.slice(-5).map((s) => URL.createObjectURL(s.blob));
   addEventListener('hashchange', () => thumbs.forEach((u) => URL.revokeObjectURL(u)), { once: true });
@@ -39,7 +39,7 @@ export async function showSpace(app: HTMLElement, id: string) {
         href: href({ name: 'project', id: room.projectId }),
         label: project ? projectName(project) : t('common.back'),
       };
-  const pattern = KIND_PROFILES[kind].pattern;
+  const pattern = profileOf(room).pattern;
 
   const body: Record<Step, string> = {
     capture: captureBody(room, progress, thumbs),
@@ -55,7 +55,9 @@ export async function showSpace(app: HTMLElement, id: string) {
             ? 'space.capture.passes'
             : pattern === 'orbit'
               ? 'space.capture.rings'
-              : 'space.capture.places',
+              : pattern === 'hand'
+                ? 'space.capture.turns'
+                : 'space.capture.places',
           {
             shots: progress.shots,
             done: progress.done,

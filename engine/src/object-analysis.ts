@@ -223,39 +223,86 @@ export function analyzeObject(input: {
     forward: mulMatVec(upright, input.targets?.[i] ?? c.forward),
   }));
   const p1 = rotatePoints(input.points, upright);
-  const tape = (key: string) => input.measures.find((m) => m.key === key)?.valueCm ?? null;
 
   const aim = aimPoint(cams);
   const radius = aim ? median(cams.map((c) => Math.hypot(c.center[0] - aim[0], c.center[2] - aim[2]))) : 0;
   const ground = aim && radius > 0 ? supportHeight(p1, aim, radius) : null;
   const found = aim && ground != null ? locateObject(p1, aim, radius, ground) : null;
-  if (!aim || ground == null || !found) {
-    // Nothing to cut out: keep the whole model upright, sizes only from the tape.
-    const lowest = quantileSorted(sortedAxis(p1, 1), 0.01);
-    const at: Vec3 = aim ? [aim[0], lowest, aim[2]] : [0, lowest, 0];
-    return {
-      matrix: placementMatrix(upright, at, 1),
-      scale: solveScale([]),
-      dimensions: {
-        length: dimension(tape('objectLength'), 0, null),
-        width: dimension(tape('objectWidth'), 0, null),
-        height: dimension(tape('objectHeight'), 0, null),
-      },
-      outline: [],
-      objects: [],
-      warnings: ['objectNotFound', 'noScale'],
-      crop: null,
-    };
-  }
+  if (!aim || ground == null || !found) return notFound(p1, upright, aim, input.measures);
+  return measureObject(found.points, ground, upright, input.measures, {
+    margin: radius * CELL,
+    // Just above the surface, so the floor goes and the feet of the object stay.
+    minY: radius * BIN * 0.5,
+  });
+}
 
-  let yaw = wallAngle(found.points);
-  let p2 = rotatePoints(found.points, rotY(yaw));
+/**
+ * The same for a small object turned in the hand in front of a still phone (pattern `hand`).
+ * Its points are already only the object (the photos' outlines kept them, `silhouette.ts`), and
+ * there is no surface under it. Up is taken from the photos of the first turn, when the object
+ * was held upright and the phone circled it, as seen from the object; its bottom is its lowest
+ * point.
+ */
+export function analyzeHandObject(input: {
+  points: Float32Array;
+  cameras: readonly CameraPose[];
+  measures: readonly TapeMeasure[];
+  /** Cameras of the first, upright turn; all cameras when empty. */
+  uprightCameras: readonly CameraPose[];
+}): ObjectAnalysis {
+  const cameras = input.uprightCameras.length >= 3 ? input.uprightCameras : input.cameras;
+  if (!cameras.length) throw new Error('No cameras to estimate the vertical from');
+  const upright = rotationBetween(estimateUp(cameras), [0, 1, 0]);
+  const p1 = rotatePoints(input.points, upright);
+  if (p1.length < 30 * 3) return notFound(p1, upright, null, input.measures);
+  const bottom = quantileSorted(sortedAxis(p1, 1), 0.01);
+  return measureObject(p1, bottom, upright, input.measures, { margin: 0, minY: -Infinity });
+}
+
+const tapeOf = (measures: readonly TapeMeasure[]) => (key: string) =>
+  measures.find((m) => m.key === key)?.valueCm ?? null;
+
+/** Nothing to cut out: keep the whole model upright, sizes only from the tape. */
+function notFound(p1: Float32Array, upright: Mat3, aim: Vec3 | null, measures: readonly TapeMeasure[]): ObjectAnalysis {
+  const tape = tapeOf(measures);
+  const lowest = p1.length ? quantileSorted(sortedAxis(p1, 1), 0.01) : 0;
+  const at: Vec3 = aim ? [aim[0], lowest, aim[2]] : [0, lowest, 0];
+  return {
+    matrix: placementMatrix(upright, at, 1),
+    scale: solveScale([]),
+    dimensions: {
+      length: dimension(tape('objectLength'), 0, null),
+      width: dimension(tape('objectWidth'), 0, null),
+      height: dimension(tape('objectHeight'), 0, null),
+    },
+    outline: [],
+    objects: [],
+    warnings: ['objectNotFound', 'noScale'],
+    crop: null,
+  };
+}
+
+/**
+ * Axes, sizes, scale and the crop box of an object from its upright points, standing on
+ * `ground`. `margin` is added around the crop box (in reconstruction units); `minY` is where the
+ * box starts above the ground.
+ */
+function measureObject(
+  points: Float32Array,
+  ground: number,
+  upright: Mat3,
+  measures: readonly TapeMeasure[],
+  box: { margin: number; minY: number },
+): ObjectAnalysis {
+  const tape = tapeOf(measures);
+  let yaw = wallAngle(points);
+  let p2 = rotatePoints(points, rotY(yaw));
   let xs = sortedAxis(p2, 0);
   let zs = sortedAxis(p2, 2);
   const span = (v: Float64Array) => quantileSorted(v, 0.99) - quantileSorted(v, 0.01);
   if (span(zs) > span(xs)) {
     yaw += Math.PI / 2; // make X the long side
-    p2 = rotatePoints(found.points, rotY(yaw));
+    p2 = rotatePoints(points, rotY(yaw));
     xs = sortedAxis(p2, 0);
     zs = sortedAxis(p2, 2);
   }
@@ -266,7 +313,7 @@ export function analyzeObject(input: {
   const ext = { long: x1 - x0, short: z1 - z0, height: top - ground };
 
   const warnings: WarningCode[] = [];
-  const scaleInfo = solveScale(objectScaleSamples(input.measures, ext));
+  const scaleInfo = solveScale(objectScaleSamples(measures, ext));
   if (scaleInfo.factor == null) warnings.push('noScale');
   else if ((scaleInfo.spread ?? 0) > 0.1) warnings.push('scaleDisagrees');
   const f = scaleInfo.factor;
@@ -287,7 +334,7 @@ export function analyzeObject(input: {
           [-(ext.long * f) / 2, (ext.short * f) / 2],
         ]
       : [];
-  const margin = CROP_MARGIN * Math.max(ext.long, ext.short, ext.height) + radius * CELL;
+  const margin = CROP_MARGIN * Math.max(ext.long, ext.short, ext.height) + box.margin;
   return {
     matrix: placementMatrix(rotation, center, f ?? 1),
     scale: scaleInfo,
@@ -300,8 +347,7 @@ export function analyzeObject(input: {
       center,
       halfX: ext.long / 2 + margin,
       halfZ: ext.short / 2 + margin,
-      // Just above the surface, so the floor goes and the feet of the object stay.
-      minY: radius * BIN * 0.5,
+      minY: Math.max(box.minY, -margin),
       maxY: ext.height + margin,
     },
   };
