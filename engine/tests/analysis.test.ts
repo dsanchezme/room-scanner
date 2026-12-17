@@ -19,7 +19,7 @@ describe('estimateUp', () => {
   });
 
   it('falls back to the photos’ own up when they all face one way (a facade)', () => {
-    const cam = { imageId: 1, name: 'a', center: [0, 0, 0] as Vec3, right: [1, 0, 0] as Vec3 };
+    const cam = { imageId: 1, cameraId: 1, name: 'a', center: [0, 0, 0] as Vec3, right: [1, 0, 0] as Vec3 };
     const up = estimateUp([
       { ...cam, down: [0, -1, 0], forward: [0, 0, 1] },
       { ...cam, down: [0, -0.9, 0.1], forward: [0, 0.1, 1] },

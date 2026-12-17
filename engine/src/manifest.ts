@@ -5,7 +5,7 @@
  * anything the pipeline relies on is checked. Pure.
  */
 
-export const SUPPORTED_VERSIONS = [2, 3];
+export const SUPPORTED_VERSIONS = [2, 3, 4];
 
 export interface Capture {
   version: number;
@@ -15,8 +15,18 @@ export interface Capture {
   kind: string;
   matcher: 'exhaustive' | 'sequential';
   measures: { key: string; valueCm: number | null }[];
-  /** Photo files inside the archive, e.g. `photos/001.jpg`, in capture order. */
-  photos: { file: string; width: number; height: number }[];
+  /**
+   * Photo files inside the archive, e.g. `photos/001.jpg`, in capture order. From v4, a photo of
+   * an object the user chose by tapping it also has the object's center (shares of the photo)
+   * and its outline (`masks/001.png`).
+   */
+  photos: {
+    file: string;
+    width: number;
+    height: number;
+    target?: { x: number; y: number } | null;
+    mask?: string | null;
+  }[];
 }
 
 export class ManifestError extends Error {
@@ -28,6 +38,16 @@ export class ManifestError extends Error {
 
 /** Photo paths the engine accepts: `photos/<name>.jpg`, no folders, no tricks. */
 export const PHOTO_PATH = /^photos\/[\w-]{1,64}\.jpe?g$/i;
+/** Mask paths the engine accepts: `masks/<name>.png`. */
+export const MASK_PATH = /^masks\/[\w-]{1,64}\.png$/i;
+
+const share = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+
+/** The object's center in a photo, if the manifest gives a sound one. */
+function parseTarget(raw: unknown): { x: number; y: number } | null {
+  const t = raw as { x?: unknown; y?: unknown } | null;
+  return t && share(t.x) && share(t.y) ? { x: t.x as number, y: t.y as number } : null;
+}
 
 export function parseManifest(raw: unknown): Capture {
   if (typeof raw !== 'object' || raw === null) throw new ManifestError('manifest.json is not an object');
@@ -39,13 +59,25 @@ export function parseManifest(raw: unknown): Capture {
   const room = (m.room ?? {}) as Record<string, unknown>;
   if (typeof room.id !== 'string' || !room.id) throw new ManifestError('The capture has no space id');
   if (!Array.isArray(m.shots) || !m.shots.length) throw new ManifestError('The capture has no photos');
-  const photos = (m.shots as { file?: unknown; width?: unknown; height?: unknown }[]).map((s, i) => {
+  type RawShot = { file?: unknown; width?: unknown; height?: unknown; target?: unknown; mask?: unknown };
+  const photos = (m.shots as RawShot[]).map((s, i) => {
     if (typeof s?.file !== 'string' || !PHOTO_PATH.test(s.file)) {
       throw new ManifestError(`Invalid photo name at position ${i + 1}`);
     }
-    return { file: s.file, width: Number(s.width) || 0, height: Number(s.height) || 0 };
+    if (s.mask != null && (typeof s.mask !== 'string' || !MASK_PATH.test(s.mask))) {
+      throw new ManifestError(`Invalid mask name at position ${i + 1}`);
+    }
+    return {
+      file: s.file,
+      width: Number(s.width) || 0,
+      height: Number(s.height) || 0,
+      target: parseTarget(s.target),
+      mask: typeof s.mask === 'string' ? s.mask : null,
+    };
   });
   if (new Set(photos.map((p) => p.file)).size !== photos.length) throw new ManifestError('Duplicate photo names');
+  const masks = photos.flatMap((p) => (p.mask ? [p.mask] : []));
+  if (new Set(masks).size !== masks.length) throw new ManifestError('Duplicate mask names');
   const measures = (Array.isArray(m.measures) ? (m.measures as { key?: unknown; valueCm?: unknown }[]) : [])
     .filter((x): x is { key: string; valueCm?: unknown } => typeof x?.key === 'string')
     .map((x) => ({

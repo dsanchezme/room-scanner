@@ -1,12 +1,15 @@
 import type { Spot } from './spots';
 import type { OrbitRingProgress } from './orbit';
 import { signedTurn } from './sensors';
+import type { Mask } from './hull';
+import { coverTransform, type Size } from './selection';
 
 /**
  * AR-style overlay drawn over the camera preview: the target dots of the current place, placed
  * where they are relative to the camera, and a reticle in the middle of the screen. When scanning
  * an object (orbit pattern) it draws instead a map of the walk around the object: a ring of
- * segments, one per photo position, with the user's place at the bottom.
+ * segments, one per photo position, with the user's place at the bottom, and the outline of the
+ * object the user chose by tapping it.
  */
 
 /**
@@ -79,12 +82,54 @@ function drawOrbitMap(
   ctx.fill();
 }
 
+/** Color of the chosen object's outline (the app's accent). */
+const OUTLINE_RGB = [77, 163, 255] as const;
+
+/**
+ * The chosen object's mask as RGBA pixels for the screen: its edge solid, its inside lightly
+ * tinted, the rest transparent.
+ */
+export function outlinePixels(mask: Mask): Uint8ClampedArray<ArrayBuffer> {
+  const { width: w, height: h, data } = mask;
+  const out = new Uint8ClampedArray(w * h * 4);
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && data[y * w + x] === 1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!on(x, y)) continue;
+      const edge = !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1);
+      const p = (y * w + x) * 4;
+      out.set([...OUTLINE_RGB, edge ? 255 : 70], p);
+    }
+  }
+  return out;
+}
+
+const outlineCache = new WeakMap<Mask, HTMLCanvasElement>();
+
+function drawOutline(ctx: CanvasRenderingContext2D, outline: { mask: Mask; frame: Size }, view: Size) {
+  let image = outlineCache.get(outline.mask);
+  if (!image) {
+    image = document.createElement('canvas');
+    image.width = outline.mask.width;
+    image.height = outline.mask.height;
+    image
+      .getContext('2d')
+      ?.putImageData(new ImageData(outlinePixels(outline.mask), outline.mask.width, outline.mask.height), 0, 0);
+    outlineCache.set(outline.mask, image);
+  }
+  const { scale, offsetX, offsetY } = coverTransform(view, outline.frame);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(image, offsetX, offsetY, outline.frame.width * scale, outline.frame.height * scale);
+}
+
 export function drawOverlay(
   canvas: HTMLCanvasElement,
   spot: Spot | null,
   camera: { headingDeg: number | null; pitchDeg: number | null },
   aligned: boolean,
   ring: OrbitRingProgress | null = null,
+  /** The chosen object's latest outline, in a mask of the whole camera frame. */
+  outline: { mask: Mask; frame: Size } | null = null,
 ) {
   const ratio = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
@@ -97,6 +142,8 @@ export function drawOverlay(
   if (!ctx) return;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
+
+  if (outline) drawOutline(ctx, outline, { width, height });
 
   const dotRadius = Math.max(14, width * 0.045);
   if (spot && camera.headingDeg != null && camera.pitchDeg != null) {

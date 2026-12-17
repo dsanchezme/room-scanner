@@ -2,6 +2,7 @@ import { listShots, saveModel, type Room } from '../db';
 import { t } from '../i18n';
 import { phoneProgress, phoneRuns } from '../phone-run';
 import type { PhoneJob, PhoneWorkerMessage } from '../phone-worker';
+import { SEGMENT_MODEL_PATH } from '../segment';
 import { toast } from '../ui';
 
 /**
@@ -10,9 +11,6 @@ import { toast } from '../ui';
  * Runs in the page, not in a screen, so it keeps going while the user looks at other screens;
  * closing the app stops it (it can simply be started again).
  */
-
-/** Served by the app itself (`public/models/`), so nothing is fetched from third parties. */
-const MODEL_URL = '/models/u2netp.onnx';
 
 /** Starts processing an object on this phone. False if it is already being processed. */
 export function processOnPhone(room: Room): Promise<boolean> | false {
@@ -39,8 +37,14 @@ async function run(room: Room): Promise<void> {
     roomName: room.name,
     floor: room.floor,
     measures: room.measures.map(({ key, valueCm }) => ({ key, valueCm })),
-    shots: shots.map(({ blob, headingDeg, pitchDeg, spot }) => ({ blob, headingDeg, pitchDeg, spot })),
-    modelUrl: new URL(MODEL_URL, location.href).href,
+    shots: shots.map(({ blob, headingDeg, pitchDeg, spot, mask }) => ({
+      blob,
+      headingDeg,
+      pitchDeg,
+      spot,
+      mask: mask ?? null,
+    })),
+    modelUrl: new URL(SEGMENT_MODEL_PATH, location.href).href,
     generator: `Room Scanner ${__APP_VERSION__} (phone)`,
     engineVersion: `phone-${__APP_VERSION__}`,
   };

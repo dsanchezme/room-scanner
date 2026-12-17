@@ -4,11 +4,17 @@ import { KIND_PROFILES, kindOf, type CaptureKind, type KindProfile } from './kin
 
 /**
  * Packs a room into a .zip: the original photos plus a manifest.json with the measurements and
- * per-photo sensor data. This archive is the input of the PC processing engine.
+ * per-photo sensor data, and for an object chosen by tapping it, its outline in each photo
+ * (`masks/*.png`). This archive is the input of the PC processing engine.
  */
 
-/** v3 adds the kind of space, its capture pattern and processing hints. */
-export const MANIFEST_VERSION = 3;
+/**
+ * v3 adds the kind of space, its capture pattern and processing hints; v4 the chosen object's
+ * place (`target`) and outline (`mask`) in each photo. A capture without them is still written
+ * as v3, so engines installed before v4 keep processing it.
+ */
+export const MANIFEST_VERSION = 4;
+const MANIFEST_VERSION_WITHOUT_TARGETS = 3;
 
 export interface ManifestShot {
   file: string;
@@ -22,6 +28,10 @@ export interface ManifestShot {
   sharpness: number;
   stepsSinceLast: number;
   auto: boolean;
+  /** Where the chosen object is in the photo (shares of it), or null when none was chosen. */
+  target: { x: number; y: number; box: [number, number, number, number] } | null;
+  /** The chosen object's outline (`masks/<n>.png`, white = object), or null. */
+  mask: string | null;
 }
 
 export interface Manifest {
@@ -41,11 +51,17 @@ export function photoFileName(index: number, total: number) {
   return `photos/${String(index + 1).padStart(Math.max(3, String(total).length), '0')}.jpg`;
 }
 
+export function maskFileName(index: number, total: number) {
+  return photoFileName(index, total)
+    .replace(/^photos\//, 'masks/')
+    .replace(/\.jpg$/, '.png');
+}
+
 /** Builds the manifest. Pure, so the archive format is covered by unit tests. */
 export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Date, device: string): Manifest {
   const round = (n: number) => Math.round(n * 1000) / 1000;
   return {
-    version: MANIFEST_VERSION,
+    version: shots.some((s) => s.target || s.mask) ? MANIFEST_VERSION : MANIFEST_VERSION_WITHOUT_TARGETS,
     app: 'room-scanner',
     exportedAt: exportedAt.toISOString(),
     device,
@@ -68,6 +84,19 @@ export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Da
       sharpness: round(s.sharpness),
       stepsSinceLast: s.stepsSinceLast,
       auto: s.auto,
+      target: s.target
+        ? {
+            x: round(s.target.x),
+            y: round(s.target.y),
+            box: [s.target.box.x, s.target.box.y, s.target.box.w, s.target.box.h].map(round) as [
+              number,
+              number,
+              number,
+              number,
+            ],
+          }
+        : null,
+      mask: s.mask ? maskFileName(i, shots.length) : null,
     })),
   };
 }
@@ -90,6 +119,8 @@ export async function buildRoomZip(room: Room): Promise<File> {
   for (let i = 0; i < shots.length; i++) {
     // JPEGs are already compressed: store them as-is (level 0).
     files[photoFileName(i, shots.length)] = [new Uint8Array(await shots[i].blob.arrayBuffer()), { level: 0 }];
+    const mask = shots[i].mask;
+    if (mask) files[maskFileName(i, shots.length)] = [new Uint8Array(await mask.arrayBuffer()), { level: 0 }];
   }
   const manifest = buildManifest(room, shots, new Date(), navigator.userAgent);
   files['manifest.json'] = new TextEncoder().encode(JSON.stringify(manifest, null, 2));

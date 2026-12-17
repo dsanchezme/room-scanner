@@ -35,6 +35,8 @@ const BIN = 1 / 50;
 const CELL = 1 / 50;
 /** A candidate object area must reach this close (share of the radius) to the aim point. */
 const NEAR_AIM = 0.35;
+/** An area this close to the aim point (share of the radius) is under it: that is the object. */
+const ON_AIM = 0.06;
 /** Margin added around the object's extent when cutting it out, as a share of its size. */
 const CROP_MARGIN = 0.04;
 
@@ -173,11 +175,16 @@ function locateObject(points: Float32Array, aim: Vec3, radius: number, ground: n
   const { label, comps } = labelComponents(occupied, n, n);
 
   const center = (n - 1) / 2;
-  const nearAim = (c: number) => Math.hypot((c % n) - center, Math.floor(c / n) - center) * cell <= radius * NEAR_AIM;
-  const chosen = comps
-    .map((comp, index) => ({ index, size: comp.cells.length, near: comp.cells.some(nearAim) }))
-    .filter((c) => c.near)
-    .sort((a, b) => b.size - a.size)[0];
+  const fromAim = (c: number) => Math.hypot((c % n) - center, Math.floor(c / n) - center) * cell;
+  const areas = comps.map((comp, index) => ({
+    index,
+    size: comp.cells.length,
+    distance: Math.min(...comp.cells.map(fromAim)),
+  }));
+  // The area right under the aim point is the object; when none is (the aim fell between two
+  // pieces), the biggest area near it.
+  const onAim = areas.filter((a) => a.distance <= radius * ON_AIM).sort((a, b) => a.distance - b.distance)[0];
+  const chosen = onAim ?? areas.filter((a) => a.distance <= radius * NEAR_AIM).sort((a, b) => b.size - a.size)[0];
   if (!chosen) return null;
 
   const kept: number[] = [];
@@ -202,13 +209,18 @@ export function analyzeObject(input: {
   points: Float32Array;
   cameras: readonly CameraPose[];
   measures: readonly TapeMeasure[];
+  /**
+   * For each camera, the direction (world) from it to the object the user chose by tapping it,
+   * when known (`silhouette.ts`); otherwise the camera's own viewing direction is used.
+   */
+  targets?: readonly (Vec3 | null)[];
 }): ObjectAnalysis {
   if (input.points.length < 30) throw new Error('Too few points to measure the object');
   const up = estimateUp(input.cameras);
   const upright = rotationBetween(up, [0, 1, 0]);
-  const cams = input.cameras.map((c) => ({
+  const cams = input.cameras.map((c, i) => ({
     center: mulMatVec(upright, c.center),
-    forward: mulMatVec(upright, c.forward),
+    forward: mulMatVec(upright, input.targets?.[i] ?? c.forward),
   }));
   const p1 = rotatePoints(input.points, upright);
   const tape = (key: string) => input.measures.find((m) => m.key === key)?.valueCm ?? null;

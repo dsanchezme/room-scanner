@@ -45,6 +45,14 @@ Each space has a kind (`src/kinds.ts`): indoor room, open outdoor, stairs or fac
 
 In the orbit pattern the user walks around the object in three rings: at chest height (camera pitch −30° ± 15°, 24 photo positions 15° apart), from above (−60°, 12 positions) and from low down (−5°, 12 positions). The camera always faces the object, so its compass heading says where around the object the user stands. A photo is taken when the heading reaches a pending position (within 7°) at the ring's height, steady and sharp; otherwise the screen asks to walk left or right, or to raise or lower the phone. A small map at the top right shows the positions done around the object, with the user at the bottom. A ring counts as done at 75 % of its positions.
 
+### Choosing the object (orbit pattern)
+
+Before the first photo the user taps the object to scan, so a cluttered scene cannot make the app or the engine pick the wrong thing (`selection.ts`, pure; `select-worker.ts` and `selector.ts`, thin). The salient-object model already used for processing on the phone (U²-Net small) cannot be told which object is wanted, so the app gives it a crop around the tap, where the tapped object is what stands out, and keeps the region under the finger (or within 6 % of the frame diagonal of it). The first crop is snug (45 % of the frame's longer side); while the region fills the crop out to two of its sides, a wider one (70 %, then the whole frame) is tried. The outline is drawn over the preview; the user confirms it ("Scan this object"), taps another object, or skips choosing (the old behavior: whatever is in the middle).
+
+While capturing, each preview frame is cropped around the object's last box (grown by 60 % on every side, at least 35 % of the frame) and the region that overlaps that box most (intersection over union at least 0.2) is the object again. After 3 frames in a row without it, the object counts as lost and no photo is taken (`guide.objectLost`); while it is more than 55 % of the way from the middle to an edge, the screen asks to center it. Each photo keeps the object's place (`Shot.target`) and, computed in the background from the full-resolution photo, its outline (`Shot.mask`, a 256-pixel black-and-white PNG, `png.ts`). Everything runs on the phone, in a worker; no frame leaves the device.
+
+Processing uses the outlines: on the phone they replace running the model again on each photo; the PC engine aims at the object through each photo's `target` and drops any part of the mesh that falls outside the outline in most photos that see it (`engine/src/silhouette.ts`).
+
 ## Processing location: user's choice
 
 Processing can run on the phone (slower, lighter result, no computer needed) or on a PC (faster, dense mesh). See [roadmap](roadmap.md#where-processing-runs-the-user-decides). On the phone this works for scanned objects so far: a module worker (`phone-worker.ts`) cuts the object out of each photo with a small segmentation model and builds its visual hull (`segment.ts`, `hull.ts`, `mesh.ts`, `phone-object.ts`, all pure and unit tested, including an end-to-end test on a rendered table); `views/phone-runner.ts` starts it and saves the model like one from a PC, and `phone-run.ts` tracks its progress for every screen. The runtime's WebAssembly and the model (`public/models/`) are cached on first use, not precached with the app. Details: [roadmap](roadmap.md#processing-an-object-on-the-phone).
@@ -76,11 +84,12 @@ Every 150 ms `decide()` (`src/guidance.ts`) applies these rules in order:
 5. Frame below the absolute sharpness floor → wait.
 6. Otherwise shoot (at most every 400 ms). Glare or blank surfaces only add a hint; they never block a photo.
 
-## Export format (`manifest.json`, version 2)
+## Export format (`manifest.json`, version 4)
 
-- `room`: id, name, floor
+- `room`: id, name, floor, kind (v3)
+- `capture`: pattern, matcher, maskSky (v3)
 - `measures[]`: `key`, `required`, `valueCm`, `status` (`MEASURED` | `PENDING`)
-- `shots[]`: `file`, `takenAt`, `width`, `height`, `headingDeg`, `pitchDeg`, `spot` (capture place), `sharpness`, `stepsSinceLast`, `auto`
+- `shots[]`: `file`, `takenAt`, `width`, `height`, `headingDeg`, `pitchDeg`, `spot` (capture place), `sharpness`, `stepsSinceLast`, `auto`, and from v4 `target` (`x`, `y`, `box: [x, y, w, h]`, shares of the photo, or null) and `mask` (`masks/<n>.png`, white = the chosen object, or null)
 
 ## Pilot findings (2026-12-14)
 

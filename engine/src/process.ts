@@ -4,13 +4,16 @@ import { basename, join } from 'node:path';
 import { analyze, type Analysis } from './analysis';
 import { analyzeObject, insideCrop, type ObjectCrop } from './object-analysis';
 import { openCapture } from './archive';
-import { parseImagesTxt } from './colmap';
+import { parseImagesTxt, type CameraPose } from './colmap';
 import type { EngineConfig } from './config';
 import { cropTriangles, embedResources, placeModel, readGlb, writeGlb } from '../../src/glb';
 import { JobError, type Work } from './jobs';
 import { ManifestError } from './manifest';
 import { DENSIFY_CONFIG, overallProgress, parseProgress, planSteps, workspace } from './pipeline';
 import { parsePly } from './ply';
+import { parseCamerasTxt, SilhouetteFilter, targetDirection, type SilhouetteView } from './silhouette';
+import { decodeMaskPng } from '../../src/png';
+import type { Capture } from './manifest';
 import { candidates, runProgram } from './runner';
 import type { FileJobStore } from './store';
 import { ENGINE_VERSION } from './version';
@@ -19,7 +22,8 @@ import { EXTRAS_KEY, MODEL_FORMAT_VERSION, type ModelResult } from '../../src/mo
 /**
  * The work of one job: unpack the capture, run the pipeline, measure the result and write
  * `model.glb` (the textured model in room coordinates, with the `ModelResult` inside). A scanned
- * object (`kind: 'object'`) is measured by `analyzeObject` and cut out of its surroundings.
+ * object (`kind: 'object'`) is measured by `analyzeObject` and cut out of its surroundings; when
+ * the user chose it by tapping it, its outline in each photo picks it out (`silhouette.ts`).
  */
 
 /** Below this share of photos placed in 3D, the model is likely incomplete: warn the user. */
@@ -41,7 +45,7 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
         if (error instanceof ManifestError) throw new JobError('badArchive', error.message);
         throw error;
       }
-      const { capture, photos } = opened;
+      const { capture, photos, masks } = opened;
       const ws = workspace(dir);
       await mkdir(ws.images, { recursive: true });
       for (const [name, bytes] of photos) await writeFile(join(ws.images, name), bytes);
@@ -88,8 +92,22 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
       const cloud = parsePly(await readFile(join(ws.dense, 'scene_dense.ply')));
       let crop: ObjectCrop | null = null;
       let analysis: Analysis;
+      let silhouette: SilhouetteFilter | null = null;
       if (capture.kind === 'object') {
-        const object = analyzeObject({ points: cloud.positions, cameras, measures: capture.measures });
+        const chosen = chosenObject(
+          capture,
+          cameras,
+          masks,
+          await readFile(join(ws.sparseText, 'cameras.txt'), 'utf8').catch(() => ''),
+        );
+        if (chosen.views.length) say(`Using the chosen object's outline in ${chosen.views.length} photos`);
+        silhouette = chosen.views.length >= 3 ? new SilhouetteFilter(chosen.views) : null;
+        const object = analyzeObject({
+          points: cloud.positions,
+          cameras,
+          measures: capture.measures,
+          targets: chosen.targets,
+        });
         crop = object.crop;
         analysis = object;
       } else {
@@ -120,7 +138,8 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
       // The mesh is in reconstruction coordinates, like the points the crop was measured on.
       if (crop) {
         const box = crop;
-        glb = cropTriangles(glb, (x, y, z) => insideCrop(box, x, y, z));
+        const outline = silhouette;
+        glb = cropTriangles(glb, (x, y, z) => insideCrop(box, x, y, z) && (!outline || outline.keeps([x, y, z])));
         say('Cut the object out of its surroundings');
       }
       const placed = placeModel(
@@ -139,4 +158,35 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
       log.end();
     }
   };
+}
+
+/**
+ * What the capture says about the object the user chose: for each placed camera, the direction
+ * to the object's center in its photo, and the photos' outlines of it. Photos without them (an
+ * older app, a mask that cannot be read) are simply left out.
+ */
+export function chosenObject(
+  capture: Capture,
+  cameras: readonly CameraPose[],
+  masks: ReadonlyMap<string, Uint8Array>,
+  camerasTxt: string,
+): { targets: (ReturnType<typeof targetDirection> | null)[]; views: SilhouetteView[] } {
+  const intrinsics = parseCamerasTxt(camerasTxt);
+  const byName = new Map(capture.photos.map((p) => [p.file.slice('photos/'.length), p]));
+  const views: SilhouetteView[] = [];
+  const targets = cameras.map((pose) => {
+    const cam = intrinsics.get(pose.cameraId);
+    const photo = byName.get(pose.name);
+    if (!cam || !photo) return null;
+    const bytes = masks.get(pose.name);
+    if (bytes) {
+      try {
+        views.push({ pose, cam, mask: decodeMaskPng(bytes) });
+      } catch {
+        // An unreadable outline: this photo just does not vote.
+      }
+    }
+    return photo.target ? targetDirection(pose, cam, photo.target) : null;
+  });
+  return { targets, views };
 }

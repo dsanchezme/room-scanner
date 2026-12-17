@@ -88,6 +88,7 @@ export function syntheticRoom(options: {
     ];
     cameras.push({
       imageId: c + 1,
+      cameraId: 1,
       name: `${c + 1}.jpg`,
       center: move([u(-1, 1), 1.4, u(-1, 1)]),
       right: mulMatVec(rotation, right),
@@ -204,6 +205,7 @@ export function syntheticObjectScene(
       ];
       cameras.push({
         imageId: cameras.length + 1,
+        cameraId: 1,
         name: `${cameras.length + 1}.jpg`,
         center: move(center),
         right: mulMatVec(rotation, right),

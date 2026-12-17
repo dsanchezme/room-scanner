@@ -1,8 +1,9 @@
 import { unzipSync } from 'fflate';
-import { ManifestError, parseManifest, PHOTO_PATH, type Capture } from './manifest';
+import { ManifestError, MASK_PATH, parseManifest, PHOTO_PATH, type Capture } from './manifest';
 
 /**
- * Opens a capture archive (`manifest.json` + `photos/*.jpg`) safely. Pure: bytes in, files out.
+ * Opens a capture archive (`manifest.json` + `photos/*.jpg`, and `masks/*.png` for an object
+ * chosen by tapping it) safely. Pure: bytes in, files out.
  *
  * Only the manifest and photos named in it are extracted, by exact name, so paths like
  * `../../x` can never be written; sizes are capped before anything is inflated.
@@ -16,6 +17,8 @@ export interface OpenedCapture {
   capture: Capture;
   /** Photo bytes by file name without the `photos/` folder (e.g. `001.jpg`). */
   photos: Map<string, Uint8Array>;
+  /** Mask bytes by the photo file name they belong to (e.g. `001.jpg`). */
+  masks: Map<string, Uint8Array>;
 }
 
 export function openCapture(zip: Uint8Array, maxBytes = MAX_UNPACKED_BYTES): OpenedCapture {
@@ -24,7 +27,7 @@ export function openCapture(zip: Uint8Array, maxBytes = MAX_UNPACKED_BYTES): Ope
   try {
     files = unzipSync(zip, {
       filter: (file) => {
-        const wanted = file.name === 'manifest.json' || PHOTO_PATH.test(file.name);
+        const wanted = file.name === 'manifest.json' || PHOTO_PATH.test(file.name) || MASK_PATH.test(file.name);
         if (!wanted) return false;
         if (file.name === 'manifest.json' && file.originalSize > MAX_MANIFEST_BYTES) {
           throw new ManifestError('manifest.json is too large');
@@ -53,7 +56,13 @@ export function openCapture(zip: Uint8Array, maxBytes = MAX_UNPACKED_BYTES): Ope
     if (!bytes) throw new ManifestError(`Photo missing from the archive: ${photo.file}`);
     photos.set(photo.file.slice('photos/'.length), bytes);
   }
-  return { capture, photos };
+  // A missing mask only means that photo's outline is not used: the photo itself still is.
+  const masks = new Map<string, Uint8Array>();
+  for (const photo of capture.photos) {
+    const bytes = photo.mask ? files[photo.mask] : undefined;
+    if (bytes) masks.set(photo.file.slice('photos/'.length), bytes);
+  }
+  return { capture, photos, masks };
 }
 
 /** Reads only the manifest, to check an archive and name its job before the heavy work. */

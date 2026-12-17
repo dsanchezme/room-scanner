@@ -113,4 +113,17 @@ describe('decideOrbit', () => {
     });
     expect(decideOrbit(input({ frame: { ...goodFrame, texture: 0 } })).message).toBe('guide.lowTexture');
   });
+
+  it('waits while the chosen object is out of view', () => {
+    expect(decideOrbit(input({ target: { lost: true, offCenter: 0 } }))).toEqual({
+      shoot: false,
+      message: 'guide.objectLost',
+      arrow: null,
+    });
+  });
+
+  it('asks to center the chosen object before shooting', () => {
+    expect(decideOrbit(input({ target: { lost: false, offCenter: 0.8 } })).message).toBe('guide.centerObject');
+    expect(decideOrbit(input({ target: { lost: false, offCenter: 0.2 } })).shoot).toBe(true);
+  });
 });
