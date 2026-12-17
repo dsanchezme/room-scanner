@@ -2,7 +2,7 @@ import type { Spot } from './spots';
 import type { OrbitRingProgress } from './orbit';
 import { signedTurn } from './sensors';
 import type { Mask } from './hull';
-import { coverTransform, type Size } from './selection';
+import { coverTransform, frameToScreen, type NormRect, type Size } from './selection';
 
 /**
  * AR-style overlay drawn over the camera preview: the target dots of the current place, placed
@@ -122,6 +122,22 @@ function drawOutline(ctx: CanvasRenderingContext2D, outline: { mask: Mask; frame
   ctx.drawImage(image, offsetX, offsetY, outline.frame.width * scale, outline.frame.height * scale);
 }
 
+/** Dashed corners around each object the user could tap. */
+function drawHints(ctx: CanvasRenderingContext2D, hints: { boxes: NormRect[]; frame: Size }, view: Size) {
+  ctx.save();
+  ctx.strokeStyle = `rgba(${OUTLINE_RGB.join(',')}, 0.9)`;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  for (const box of hints.boxes) {
+    const a = frameToScreen({ x: box.x, y: box.y }, view, hints.frame);
+    const b = frameToScreen({ x: box.x + box.w, y: box.y + box.h }, view, hints.frame);
+    ctx.beginPath();
+    ctx.roundRect(a.x, a.y, b.x - a.x, b.y - a.y, 10);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawOverlay(
   canvas: HTMLCanvasElement,
   spot: Spot | null,
@@ -130,6 +146,8 @@ export function drawOverlay(
   ring: OrbitRingProgress | null = null,
   /** The chosen object's latest outline, in a mask of the whole camera frame. */
   outline: { mask: Mask; frame: Size } | null = null,
+  /** Objects the user could choose, before they tap one. */
+  hints: { boxes: NormRect[]; frame: Size } | null = null,
 ) {
   const ratio = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
@@ -143,6 +161,7 @@ export function drawOverlay(
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
+  if (hints) drawHints(ctx, hints, { width, height });
   if (outline) drawOutline(ctx, outline, { width, height });
 
   const dotRadius = Math.max(14, width * 0.045);

@@ -1,36 +1,49 @@
 import type { Mask } from './hull';
-import { SEGMENT_MODEL_PATH } from './segment';
-import type { SelectRequest, SelectResponse } from './select-worker';
-import type { NormRect, SegmentCrop, Size } from './selection';
+import type { DetectedBox } from './outline';
+import type { OutlineRequest, OutlineResponse } from './outline-worker';
+import type { NormPoint, OutlineAt, Size } from './selection';
+
+/** The outline and detector models, served by the app itself (`public/models/`). */
+export const OUTLINE_MODEL_PATH = 'models/magic_touch.tflite';
+export const DETECTOR_MODEL_PATH = 'models/efficientdet_lite0.tflite';
+
+type Waiting =
+  | { kind: 'mask'; resolve: (mask: Mask) => void; reject: (error: Error) => void }
+  | { kind: 'boxes'; resolve: (boxes: DetectedBox[]) => void; reject: (error: Error) => void };
 
 /**
- * The page's side of `select-worker.ts`: loads the model once and turns each request into a
+ * The page's side of `outline-worker.ts`: loads the models once and turns each request into a
  * promise. One request runs at a time in the worker; `busy` tells the capture screen when it can
  * send the next preview frame without queueing behind the photos' masks. Thin.
  */
 export class Selector {
-  private readonly worker = new Worker(new URL('./select-worker.ts', import.meta.url), { type: 'module' });
-  private readonly pending = new Map<number, { resolve: (mask: Mask) => void; reject: (error: Error) => void }>();
+  private readonly worker = new Worker(new URL('./outline-worker.ts', import.meta.url), { type: 'module' });
+  private readonly pending = new Map<number, Waiting>();
   private nextId = 1;
   readonly ready: Promise<void>;
 
   constructor() {
     this.ready = new Promise((resolve, reject) => {
-      this.worker.addEventListener('message', (event: MessageEvent<SelectResponse>) => {
+      this.worker.addEventListener('message', (event: MessageEvent<OutlineResponse>) => {
         const message = event.data;
         if (message.type === 'ready') return resolve();
         if (message.type === 'error' && message.id == null) return reject(new Error(message.message));
         const waiting = this.pending.get(message.id!);
         if (!waiting) return;
         this.pending.delete(message.id!);
-        if (message.type === 'mask')
+        if (message.type === 'mask' && waiting.kind === 'mask')
           waiting.resolve({ width: message.width, height: message.height, data: message.data });
-        else waiting.reject(new Error(message.message));
+        else if (message.type === 'boxes' && waiting.kind === 'boxes') waiting.resolve(message.boxes);
+        else waiting.reject(new Error(message.type === 'error' ? message.message : 'Unexpected answer'));
       });
       this.worker.addEventListener('error', (event) => reject(new Error(event.message)));
     });
     this.ready.catch(() => undefined); // reported to whoever awaits it
-    this.send({ type: 'load', modelUrl: new URL(SEGMENT_MODEL_PATH, location.href).href });
+    this.send({
+      type: 'load',
+      outlineModelUrl: new URL(OUTLINE_MODEL_PATH, location.href).href,
+      detectorModelUrl: new URL(DETECTOR_MODEL_PATH, location.href).href,
+    });
   }
 
   /** Requests still running in the worker. */
@@ -38,20 +51,29 @@ export class Selector {
     return this.pending.size > 0;
   }
 
-  /** A `SegmentCrop` over one frame or photo; a frame (ImageBitmap) is handed over to the worker. */
-  over(source: ImageBitmap | Blob): SegmentCrop {
-    return (crop: NormRect, size: Size) => {
-      const id = this.nextId++;
-      // An ImageBitmap can be sent once; later crops of the same frame need their own copy.
+  /** An `OutlineAt` over one frame or photo; a frame (ImageBitmap) is handed over to the worker. */
+  over(source: ImageBitmap | Blob): OutlineAt {
+    return (point: NormPoint, size: Size) => {
+      // An ImageBitmap can be sent once; later outlines of the same frame need their own copy.
       const own = source instanceof Blob ? source : createImageBitmap(source);
       return Promise.resolve(own).then(
         (copy) =>
           new Promise<Mask>((resolve, reject) => {
-            this.pending.set(id, { resolve, reject });
-            this.send({ type: 'segment', id, source: copy, crop, size }, copy instanceof ImageBitmap ? [copy] : []);
+            const id = this.nextId++;
+            this.pending.set(id, { kind: 'mask', resolve, reject });
+            this.send({ type: 'outline', id, source: copy, point, size }, copy instanceof ImageBitmap ? [copy] : []);
           }),
       );
     };
+  }
+
+  /** Common objects in a preview frame, for hints before the tap; the frame is handed over. */
+  detect(frame: ImageBitmap): Promise<DetectedBox[]> {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++;
+      this.pending.set(id, { kind: 'boxes', resolve, reject });
+      this.send({ type: 'detect', id, source: frame }, [frame]);
+    });
   }
 
   stop() {
@@ -60,7 +82,7 @@ export class Selector {
     this.pending.clear();
   }
 
-  private send(request: SelectRequest, transfer: Transferable[] = []) {
+  private send(request: OutlineRequest, transfer: Transferable[] = []) {
     this.worker.postMessage(request, transfer);
   }
 }

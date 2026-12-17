@@ -2,10 +2,9 @@ import * as ort from 'onnxruntime-web/wasm';
 import { MODEL_SIZE, modelInput } from './segment';
 
 /**
- * The salient-object model (U²-Net small, `public/models/`) in ONNX Runtime Web, shared by the
- * workers that run it: `select-worker.ts` (choosing and following the object while capturing)
- * and `phone-worker.ts` (processing on the phone). Thin: the pre- and post-processing is pure,
- * in `segment.ts`. Nothing leaves the device.
+ * The salient-object model (U²-Net small, `public/models/`) in ONNX Runtime Web, used by
+ * `phone-worker.ts` to cut the object out of photos taken without choosing it. Thin: the pre-
+ * and post-processing is pure, in `segment.ts`. Nothing leaves the device.
  */
 
 export class SegmentModel {
