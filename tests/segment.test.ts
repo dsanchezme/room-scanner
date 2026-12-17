@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Mask } from '../src/hull';
-import { keepCentralObject, maskShare, maskUsable, modelInput, predictionToMask } from '../src/segment';
+import {
+  keepCentralObject,
+  labelRegions,
+  maskShare,
+  maskUsable,
+  modelInput,
+  predictionToBinary,
+  predictionToMask,
+  resizeMask,
+} from '../src/segment';
 
 const mask = (rows: string[]): Mask => ({
   width: rows[0].length,
@@ -88,5 +97,32 @@ describe('maskUsable', () => {
     expect(maskUsable(of(0.005))).toBe(false);
     expect(maskUsable(of(0.3))).toBe(true);
     expect(maskUsable(of(0.95))).toBe(false);
+  });
+});
+
+describe('labelRegions', () => {
+  it('labels each connected region with its size, center and box', () => {
+    const { regions, label } = labelRegions(mask(['##..', '....', '..##', '..##']));
+    expect(regions.map((r) => r.size)).toEqual([2, 4]);
+    expect(regions[1]).toMatchObject({ cx: 2.5, cy: 2.5, x0: 2, y0: 2, x1: 3, y1: 3 });
+    expect(label[0]).toBe(0);
+    expect(label[5]).toBe(-1);
+  });
+});
+
+describe('predictionToBinary', () => {
+  it('keeps every salient region, not only the central one', () => {
+    const prediction = new Float32Array(16);
+    prediction[0] = 1;
+    prediction[15] = 1;
+    expect(rowsOf(predictionToBinary(prediction, 4, 4, 4))).toEqual(['#...', '....', '....', '...#']);
+  });
+});
+
+describe('resizeMask', () => {
+  it('resamples to the nearest pixel', () => {
+    expect(rowsOf(resizeMask(mask(['#.', '.#']), 4, 2))).toEqual(['##..', '..##']);
+    const same = mask(['#']);
+    expect(resizeMask(same, 1, 1)).toBe(same);
   });
 });

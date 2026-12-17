@@ -16,6 +16,11 @@ export const ORBIT_GUIDANCE = {
   ...GUIDANCE,
   /** Walking makes the phone shake more than turning on the spot. */
   minIntervalMs: 500,
+  /**
+   * How far from the middle the chosen object may be when a photo is taken (`offCenter` in
+   * `selection.ts`: 0 in the middle, 1 at an edge). Beyond it, parts of it may fall outside.
+   */
+  maxOffCenter: 0.55,
 } as const;
 
 export interface OrbitSlot {
@@ -120,6 +125,8 @@ export interface OrbitInput {
   /** Nearest pending slot of the current ring, or null when the ring is complete. */
   aim: OrbitAim | null;
   isLastRing: boolean;
+  /** The object the user chose by tapping it, as it is being followed; null when none was chosen. */
+  target?: { lost: boolean; offCenter: number } | null;
 }
 
 const wait = (message: MessageKey, arrow: Arrow = null): GuidanceDecision => ({ shoot: false, message, arrow });
@@ -128,6 +135,8 @@ const wait = (message: MessageKey, arrow: Arrow = null): GuidanceDecision => ({ 
 export function decideOrbit(input: OrbitInput, cfg = ORBIT_GUIDANCE): GuidanceDecision {
   if (!input.sensorsAvailable || input.pitchDeg == null) return wait('guide.noSensors');
   if (!input.aim) return wait(input.isLastRing ? 'guide.objectDone' : 'guide.ringDone');
+  // Photos without the chosen object in them would only add someone else's furniture.
+  if (input.target?.lost) return wait('guide.objectLost');
 
   // Height first: walking around at the wrong height fills nothing. Looking down too steeply
   // means the phone is too high (or too close) for this ring; too level, too low.
@@ -136,6 +145,7 @@ export function decideOrbit(input: OrbitInput, cfg = ORBIT_GUIDANCE): GuidanceDe
   if (off > 0) return wait('guide.orbitHigher', 'up');
 
   if (Math.abs(input.aim.turnDeg) > cfg.alignRadiusDeg) return wait('guide.walkAround', walkArrow(input.aim.turnDeg));
+  if (input.target && input.target.offCenter > cfg.maxOffCenter) return wait('guide.centerObject');
   if (input.rotationRateDps >= cfg.maxRotationDps) return wait('guide.holdStill');
   if (input.frame.sharpness < cfg.minSharpness) return wait('guide.waitSharp');
 

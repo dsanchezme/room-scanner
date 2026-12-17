@@ -7,6 +7,9 @@ import type { Mask } from './hull';
  * walked around. Running the model is `phone-worker.ts`.
  */
 
+/** Where the app serves the model (`public/models/`), so nothing is fetched from third parties. */
+export const SEGMENT_MODEL_PATH = '/models/u2netp.onnx';
+
 /** Side of the square image the model takes. */
 export const MODEL_SIZE = 320;
 const MEAN = [0.485, 0.456, 0.406];
@@ -39,6 +42,20 @@ export function predictionToMask(
   size = MODEL_SIZE,
   threshold = 0.5,
 ): Mask {
+  return keepCentralObject(predictionToBinary(prediction, width, height, size, threshold));
+}
+
+/**
+ * Every salient pixel of the model's size × size saliency map, resampled to width × height:
+ * the map is stretched to 0–1 and thresholded. Nothing is picked yet: several objects may show.
+ */
+export function predictionToBinary(
+  prediction: Float32Array,
+  width: number,
+  height: number,
+  size = MODEL_SIZE,
+  threshold = 0.5,
+): Mask {
   let lo = Infinity;
   let hi = -Infinity;
   for (let i = 0; i < size * size; i++) {
@@ -64,53 +81,69 @@ export function predictionToMask(
       }
     }
   }
-  return keepCentralObject({ width, height, data });
+  return { width, height, data };
 }
 
-/**
- * Keeps the one region the user aimed at: of the connected regions, the one that is biggest and
- * nearest the middle of the photo; then fills its holes (the gap under a chair's seat seen from
- * the side stays open, since it reaches the outside through the background).
- */
-export function keepCentralObject(mask: Mask): Mask {
+/** One connected region of a mask (4-neighbours), with its size, center and bounding box in pixels. */
+export interface Region {
+  id: number;
+  size: number;
+  cx: number;
+  cy: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Labels the connected regions of a mask: `label[p]` is the region id of pixel p, or −1. */
+export function labelRegions(mask: Mask): { label: Int32Array; regions: Region[] } {
   const { width: w, height: h } = mask;
   const label = new Int32Array(w * h).fill(-1);
+  const regions: Region[] = [];
   const stack: number[] = [];
-  const diag = Math.hypot(w, h);
-  let best = { id: -1, score: 0 };
-  let id = 0;
   for (let start = 0; start < w * h; start++) {
     if (!mask.data[start] || label[start] >= 0) continue;
-    let size = 0;
-    let sx = 0;
-    let sy = 0;
-    label[start] = id;
+    const region: Region = { id: regions.length, size: 0, cx: 0, cy: 0, x0: w, y0: h, x1: -1, y1: -1 };
+    label[start] = region.id;
     stack.push(start);
     while (stack.length) {
       const p = stack.pop()!;
       const x = p % w;
       const y = (p - x) / w;
-      size++;
-      sx += x;
-      sy += y;
+      region.size++;
+      region.cx += x;
+      region.cy += y;
+      region.x0 = Math.min(region.x0, x);
+      region.y0 = Math.min(region.y0, y);
+      region.x1 = Math.max(region.x1, x);
+      region.y1 = Math.max(region.y1, y);
       for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
         if (q >= 0 && mask.data[q] && label[q] < 0) {
-          label[q] = id;
+          label[q] = region.id;
           stack.push(q);
         }
       }
     }
-    const off = Math.hypot(sx / size - (w - 1) / 2, sy / size - (h - 1) / 2) / (diag / 2);
-    const score = size * Math.max(0.05, 1 - off);
-    if (score > best.score) best = { id, score };
-    id++;
+    region.cx /= region.size;
+    region.cy /= region.size;
+    regions.push(region);
   }
-  const data = new Uint8Array(w * h);
-  if (best.id < 0) return { width: w, height: h, data };
-  for (let p = 0; p < data.length; p++) if (label[p] === best.id) data[p] = 1;
+  return { label, regions };
+}
 
-  // Background reachable from the border stays background; the rest is a hole.
+/**
+ * The mask of one region, with its holes filled: background reachable from the border stays
+ * background, the rest is a hole (the gap under a chair's seat seen from the side stays open,
+ * since it reaches the outside through the background).
+ */
+export function regionMask(mask: Mask, label: Int32Array, id: number): Mask {
+  const { width: w, height: h } = mask;
+  const data = new Uint8Array(w * h);
+  if (id < 0) return { width: w, height: h, data };
+  for (let p = 0; p < data.length; p++) if (label[p] === id) data[p] = 1;
   const outside = new Uint8Array(w * h);
+  const stack: number[] = [];
   for (let x = 0; x < w; x++) for (const y of [0, h - 1]) if (!data[y * w + x]) stack.push(y * w + x);
   for (let y = 0; y < h; y++) for (const x of [0, w - 1]) if (!data[y * w + x]) stack.push(y * w + x);
   while (stack.length) {
@@ -128,6 +161,23 @@ export function keepCentralObject(mask: Mask): Mask {
   return { width: w, height: h, data };
 }
 
+/**
+ * Keeps the one region the user aimed at: of the connected regions, the one that is biggest and
+ * nearest the middle of the photo; then fills its holes.
+ */
+export function keepCentralObject(mask: Mask): Mask {
+  const { width: w, height: h } = mask;
+  const diag = Math.hypot(w, h);
+  const { label, regions } = labelRegions(mask);
+  let best = { id: -1, score: 0 };
+  for (const r of regions) {
+    const off = Math.hypot(r.cx - (w - 1) / 2, r.cy - (h - 1) / 2) / (diag / 2);
+    const score = r.size * Math.max(0.05, 1 - off);
+    if (score > best.score) best = { id: r.id, score };
+  }
+  return regionMask(mask, label, best.id);
+}
+
 /** Share of the photo the object covers. */
 export function maskShare(mask: Mask): number {
   let on = 0;
@@ -140,3 +190,17 @@ export const maskUsable = (mask: Mask) => {
   const share = maskShare(mask);
   return share >= 0.01 && share <= 0.9;
 };
+
+/** A mask resampled to width × height (nearest pixel). */
+export function resizeMask(mask: Mask, width: number, height: number): Mask {
+  if (mask.width === width && mask.height === height) return mask;
+  const data = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const sy = Math.min(mask.height - 1, Math.floor(((y + 0.5) * mask.height) / height));
+    for (let x = 0; x < width; x++) {
+      const sx = Math.min(mask.width - 1, Math.floor(((x + 0.5) * mask.width) / width));
+      data[y * width + x] = mask.data[sy * mask.width + sx];
+    }
+  }
+  return { width, height, data };
+}

@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { archiveName, buildManifest, MANIFEST_VERSION, photoFileName } from '../src/export';
+import { archiveName, buildManifest, MANIFEST_VERSION, maskFileName, photoFileName } from '../src/export';
 import { newObject, newRoom, type Shot } from '../src/db';
 
 describe('photoFileName', () => {
   it('zero-pads to at least three digits', () => {
     expect(photoFileName(0, 12)).toBe('photos/001.jpg');
     expect(photoFileName(1233, 1500)).toBe('photos/1234.jpg');
+  });
+});
+
+describe('maskFileName', () => {
+  it('names the mask after its photo', () => {
+    expect(maskFileName(0, 12)).toBe('masks/001.png');
   });
 });
 
@@ -40,7 +46,7 @@ describe('buildManifest', () => {
   const manifest = buildManifest(room, shots, new Date(Date.UTC(2026, 11, 14, 20, 0)), 'test-device');
 
   it('records the format version and room', () => {
-    expect(manifest.version).toBe(MANIFEST_VERSION);
+    expect(manifest.version).toBe(3); // no object chosen: still readable by older engines
     expect(manifest.room).toEqual({ id: room.id, name: 'Office', floor: '1', kind: 'room' });
     expect(manifest.capture).toEqual({ pattern: 'sphere', matcher: 'exhaustive', maskSky: false });
     expect(manifest.exportedAt).toBe('2026-12-14T20:00:00.000Z');
@@ -80,6 +86,8 @@ describe('buildManifest', () => {
         sharpness: 41.235,
         stepsSinceLast: 0,
         auto: true,
+        target: null,
+        mask: null,
       },
     ]);
   });
@@ -93,5 +101,35 @@ describe('buildManifest for a scanned object', () => {
     expect(manifest.room).toMatchObject({ name: 'Dining table', floor: '', kind: 'object' });
     expect(manifest.capture).toEqual({ pattern: 'orbit', matcher: 'exhaustive', maskSky: false });
     expect(manifest.measures[0]).toEqual({ key: 'objectLength', required: true, valueCm: 180, status: 'MEASURED' });
+  });
+});
+
+describe('buildManifest for an object chosen by tapping it', () => {
+  it('records where the object is and its outline file', () => {
+    const object = newObject('Side table');
+    const base: Shot = {
+      id: 'a',
+      roomId: object.id,
+      blob: new Blob(),
+      width: 3000,
+      height: 4000,
+      takenAt: 0,
+      headingDeg: 0,
+      pitchDeg: -30,
+      spot: 0,
+      sharpness: 1,
+      stepsSinceLast: 0,
+      auto: true,
+    };
+    const shots: Shot[] = [
+      { ...base, target: { x: 0.51234, y: 0.4, box: { x: 0.3, y: 0.25, w: 0.4, h: 0.3 } }, mask: new Blob() },
+      { ...base, id: 'b' },
+    ];
+    const [chosen, plain] = buildManifest(object, shots, new Date(0), 'd').shots;
+    expect(chosen.target).toEqual({ x: 0.512, y: 0.4, box: [0.3, 0.25, 0.4, 0.3] });
+    expect(chosen.mask).toBe('masks/001.png');
+    expect(buildManifest(object, shots, new Date(0), 'd').version).toBe(MANIFEST_VERSION);
+    expect(plain.target).toBeNull();
+    expect(plain.mask).toBeNull();
   });
 });

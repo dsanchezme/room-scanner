@@ -81,6 +81,13 @@ export interface Shot {
   sharpness: number;
   stepsSinceLast: number;
   auto: boolean;
+  /**
+   * The object the user chose by tapping it (`selection.ts`), where it shows in this photo:
+   * shares of the photo. Missing when nothing was chosen, or for photos of a space.
+   */
+  target?: { x: number; y: number; box: { x: number; y: number; w: number; h: number } };
+  /** That object's outline in this photo (PNG, black and white, `png.ts`); added once computed. */
+  mask?: Blob;
 }
 
 /**
@@ -399,6 +406,15 @@ export async function addShots(shots: readonly Shot[]) {
   const tx = (await db()).transaction('shots', 'readwrite');
   for (const shot of shots) await tx.store.put(shot);
   await tx.done;
+}
+
+/** Adds the chosen object's outline to a photo already stored; false if the photo is gone. */
+export async function setShotMask(id: string, target: NonNullable<Shot['target']>, mask: Blob) {
+  const tx = (await db()).transaction('shots', 'readwrite');
+  const shot = await tx.store.get(id);
+  if (shot) await tx.store.put({ ...shot, target, mask });
+  await tx.done;
+  return !!shot;
 }
 
 export async function listShots(roomId: string) {

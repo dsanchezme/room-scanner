@@ -61,6 +61,8 @@ Project layout:
 | `src/furniture.ts`        | Pure furniture-box rules (move, turn, keep inside the room) |
 | `src/objects.ts`          | Pure: the object library (objects outside projects)         |
 | `src/orbit.ts`            | Pure guidance for scanning an object (walking around it)    |
+| `src/selection.ts`        | Pure: choosing the object by tapping it, following it       |
+| `src/png.ts`              | Pure: object outlines as PNG files (app and engine)         |
 | `src/viewer3d.ts`         | three.js 3D view (lazy-loaded)                              |
 | `src/engine-client.ts`    | Client for the PC engine's local API                        |
 | `src/pc-queue.ts`         | Pure: captures to process, state of processing runs         |

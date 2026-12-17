@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orbitMapAngle, PREVIEW_VFOV_DEG, toScreen } from '../src/overlay';
+import { orbitMapAngle, outlinePixels, PREVIEW_VFOV_DEG, toScreen } from '../src/overlay';
 
 describe('toScreen', () => {
   const W = 400;
@@ -35,5 +35,18 @@ describe('orbitMapAngle', () => {
     // Walking right turns the camera heading down: a slot at -90° is a quarter walk to the right.
     expect(orbitMapAngle(10, 280)).toBeCloseTo(0);
     expect(orbitMapAngle(10, 100)).toBeCloseTo(Math.PI);
+  });
+});
+
+describe('outlinePixels', () => {
+  it('draws the edge solid, tints the inside and leaves the rest clear', () => {
+    const data = new Uint8Array(25);
+    for (let y = 1; y < 4; y++) for (let x = 1; x < 4; x++) data[y * 5 + x] = 1;
+    const px = outlinePixels({ width: 5, height: 5, data });
+    const alpha = (x: number, y: number) => px[(y * 5 + x) * 4 + 3];
+    expect(alpha(0, 0)).toBe(0);
+    expect(alpha(1, 1)).toBe(255);
+    expect(alpha(2, 2)).toBeGreaterThan(0);
+    expect(alpha(2, 2)).toBeLessThan(255);
   });
 });

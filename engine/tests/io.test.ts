@@ -29,7 +29,11 @@ const zip = (files: Record<string, unknown>) =>
     Object.fromEntries(
       Object.entries(files).map(([name, v]) => [
         name,
-        typeof v === 'string' ? new TextEncoder().encode(v) : new TextEncoder().encode(JSON.stringify(v)),
+        v instanceof Uint8Array
+          ? v
+          : typeof v === 'string'
+            ? new TextEncoder().encode(v)
+            : new TextEncoder().encode(JSON.stringify(v)),
       ]),
     ),
   );
@@ -44,6 +48,26 @@ describe('manifest', () => {
     ]);
   });
 
+  it("reads the chosen object's center and outline of each photo (version 4)", () => {
+    const capture = parseManifest(
+      manifest({
+        version: 4,
+        shots: [
+          {
+            file: 'photos/001.jpg',
+            width: 30,
+            height: 40,
+            target: { x: 0.4, y: 0.6, box: [0, 0, 1, 1] },
+            mask: 'masks/001.png',
+          },
+          { file: 'photos/002.jpg', width: 30, height: 40, target: { x: 7, y: 0.6 }, mask: null },
+        ],
+      }),
+    );
+    expect(capture.photos[0]).toMatchObject({ target: { x: 0.4, y: 0.6 }, mask: 'masks/001.png' });
+    expect(capture.photos[1]).toMatchObject({ target: null, mask: null }); // an impossible center is dropped
+  });
+
   it('treats version 2 captures (no kinds yet) as rooms', () => {
     expect(parseManifest(manifest({ version: 2, room: { id: 'r' }, capture: undefined })).kind).toBe('room');
   });
@@ -55,6 +79,15 @@ describe('manifest', () => {
     [{ shots: [] }],
     [{ shots: [{ file: '../../evil.jpg' }] }],
     [{ shots: [{ file: 'photos/a.jpg' }, { file: 'photos/a.jpg' }] }],
+    [{ shots: [{ file: 'photos/a.jpg', mask: '../evil.png' }] }],
+    [
+      {
+        shots: [
+          { file: 'photos/a.jpg', mask: 'masks/a.png' },
+          { file: 'photos/b.jpg', mask: 'masks/a.png' },
+        ],
+      },
+    ],
   ])('rejects %j', (over) => {
     expect(() => parseManifest(manifest(over))).toThrow(ManifestError);
   });
@@ -67,6 +100,23 @@ describe('archive', () => {
     );
     expect([...opened.photos.keys()]).toEqual(['001.jpg', '002.jpg']);
     expect(readCaptureInfo(zip({ 'manifest.json': manifest() })).roomName).toBe('Oficina');
+  });
+
+  it('extracts the masks the manifest names, by the photo they belong to', () => {
+    const shots = [
+      { file: 'photos/001.jpg', mask: 'masks/001.png' },
+      { file: 'photos/002.jpg', mask: 'masks/002.png' }, // missing from the archive: just not used
+    ];
+    const opened = openCapture(
+      zip({
+        'manifest.json': manifest({ version: 4, shots }),
+        'photos/001.jpg': 'a',
+        'photos/002.jpg': 'b',
+        'masks/001.png': new Uint8Array([1, 2, 3]),
+        'masks/999.png': new Uint8Array([4]),
+      }),
+    );
+    expect([...opened.masks.entries()]).toEqual([['001.jpg', new Uint8Array([1, 2, 3])]]);
   });
 
   it('reports missing photos, bad archives and oversize content', () => {

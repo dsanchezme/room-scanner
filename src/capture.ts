@@ -1,4 +1,4 @@
-import { addShot, listShots, saveRoom, uid, type Room } from './db';
+import { addShot, listShots, saveRoom, setShotMask, uid, type Room, type Shot } from './db';
 import { analyze, type FrameStats } from './quality';
 import { createSensors } from './sensors';
 import { Spot } from './spots';
@@ -10,7 +10,20 @@ import { angleDiff } from './sensors';
 import { drawOverlay } from './overlay';
 import { t, type MessageKey } from './i18n';
 import { $ } from './html';
-import { icons, openSheet } from './ui';
+import { icons, openSheet, toast } from './ui';
+import { encodeMaskPng } from './png';
+import {
+  follow,
+  offCenter,
+  screenToFrame,
+  selectAt,
+  SHOT_MASK_SIDE,
+  TargetTracker,
+  type Selection,
+  type Size,
+  type Target,
+} from './selection';
+import { Selector } from './selector';
 import { showCoach } from './views/coach';
 
 /**
@@ -18,11 +31,27 @@ import { showCoach } from './views/coach';
  *   - sphere: photosphere at several places; wires the current place (`Spot`) to `decide()`.
  *   - path:   walking passes (stairs, facades); one photo per step, via `decidePath()`.
  *   - orbit:  rings around one object at three heights; wires the ring (`OrbitRingProgress`)
- *             to `decideOrbit()`.
+ *             to `decideOrbit()`. First the user taps the object to scan; the app outlines it,
+ *             follows it while they walk, and keeps its outline with every photo (`selection.ts`).
  * Stores every photo locally and draws the AR overlay.
  */
 
 const DECISION_MS = 150;
+/** Pause between two looks for the chosen object in the preview. */
+const TRACK_MS = 120;
+/** Longest wait, when leaving, for the outlines of the last photos. */
+const SAVE_OUTLINES_MS = 30_000;
+
+/**
+ * Choosing the object (orbit pattern only): `loading` the model, the user is `choosing`, the
+ * object is being `tracking`ed, or `off` (another pattern, skipped, or the model is unavailable).
+ */
+type SelectMode = 'loading' | 'choosing' | 'tracking' | 'off';
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What is kept with a photo of where the object was (its share of the frame is not needed). */
+const shotTarget = ({ x, y, box }: Target): NonNullable<Shot['target']> => ({ x, y, box: { ...box } });
 
 interface ImageCaptureLike {
   takePhoto(): Promise<Blob>;
@@ -55,6 +84,10 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       </div>
       <div class="guide" role="status"><span class="arrow"></span><span class="msg">${t('capture.starting')}</span></div>
       <div class="cap-bottom">
+        <div class="select-bar" hidden>
+          <button class="cap-button wide" data-act="skip-select">${t('select.skip')}</button>
+          <button class="cap-button wide highlight" data-act="start-select" disabled>${t('select.start')}</button>
+        </div>
         <div class="pass-hint" ${isPath || isOrbit ? '' : 'hidden'}></div>
         <div class="progress-row"><div class="progress"><div class="bar"></div></div><span class="dots"></span></div>
         <div class="controls">
@@ -77,6 +110,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   const flash = $(root, '.flash');
   const nextButton = $<HTMLButtonElement>(root, '[data-act=next]');
   const passHint = $(root, '.pass-hint');
+  const captureEl = $(root, '.capture');
+  const selectBar = $(root, '.select-bar');
+  const startSelect = $<HTMLButtonElement>(root, '[data-act=start-select]');
 
   // Resuming always starts a new place after the ones already captured.
   let spotIndex = existing.length ? Math.max(...existing.map((s) => s.spot)) + 1 : 0;
@@ -97,10 +133,29 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   /** Places or passes whose "done" sheet was already shown. */
   const celebrated = new Set<number>();
 
+  let selectMode: SelectMode = isOrbit ? 'loading' : 'off';
+  let selector: Selector | null = null;
+  /** The object under the user's last tap, until they confirm it. */
+  let chosen: Selection | null = null;
+  let tracker: TargetTracker | null = null;
+  /** Latest outline of the object on screen. */
+  let outline: { mask: Selection['mask']; frame: Size } | null = null;
+  /** A tap is being turned into a selection. */
+  let selecting = false;
+  /** Each tracking loop has a number; starting a new one ends the old one. */
+  let trackRun = 0;
+  /** Outlines of photos already taken, still being computed. */
+  const pendingOutlines = new Set<Promise<void>>();
+
   const exit = async () => {
     running = false;
     sensors.stop();
     stream?.getTracks().forEach((track) => track.stop());
+    if (pendingOutlines.size) {
+      msg.textContent = t('select.saving');
+      await Promise.race([Promise.allSettled([...pendingOutlines]), sleep(SAVE_OUTLINES_MS)]);
+    }
+    selector?.stop();
     await saveRoom(room); // stamps updatedAt for "continue where you left off"
     onExit();
   };
@@ -123,6 +178,125 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   const ImageCaptureCtor = (window as unknown as { ImageCapture?: new (track: MediaStreamTrack) => ImageCaptureLike })
     .ImageCapture;
   const imageCapture = ImageCaptureCtor ? new ImageCaptureCtor(stream.getVideoTracks()[0]) : null;
+
+  const frameSize = (): Size => ({ width: video.videoWidth, height: video.videoHeight });
+
+  function setChoosing(on: boolean) {
+    captureEl.classList.toggle('choosing', on);
+    selectBar.hidden = !on;
+  }
+
+  function stopSelecting() {
+    selectMode = 'off';
+    chosen = null;
+    tracker = null;
+    outline = null;
+    trackRun++;
+    selector?.stop();
+    selector = null;
+    setChoosing(false);
+  }
+
+  if (isOrbit) {
+    selector = new Selector();
+    setChoosing(true);
+    msg.textContent = t('select.loading');
+    selector.ready.then(
+      () => {
+        if (selectMode !== 'loading') return;
+        selectMode = 'choosing';
+        msg.textContent = t('select.tap');
+      },
+      (error: unknown) => {
+        console.warn('Object detection unavailable', error);
+        if (selectMode === 'off') return;
+        stopSelecting();
+        toast(t('select.unavailable'), true);
+      },
+    );
+  }
+
+  /** A tap on the preview chooses the object under it (again, if one was already chosen). */
+  video.addEventListener('click', (event) => void chooseAt(event));
+  async function chooseAt(event: MouseEvent) {
+    if (!selector || selecting || video.readyState < 2) return;
+    if (selectMode !== 'choosing' && selectMode !== 'tracking') return;
+    selecting = true;
+    if (selectMode === 'tracking') {
+      selectMode = 'choosing';
+      tracker = null;
+      trackRun++;
+      setChoosing(true);
+    }
+    const rect = video.getBoundingClientRect();
+    const frame = frameSize();
+    const point = screenToFrame(
+      { x: event.clientX - rect.left, y: event.clientY - rect.top },
+      { width: rect.width, height: rect.height },
+      frame,
+    );
+    msg.textContent = t('select.finding');
+    startSelect.disabled = true;
+    const bitmap = await createImageBitmap(video);
+    try {
+      chosen = await selectAt(point, frame, selector.over(bitmap));
+    } catch (error) {
+      console.warn('Could not find the object', error);
+      chosen = null;
+    } finally {
+      bitmap.close();
+      selecting = false;
+    }
+    if (selectMode !== 'choosing') return; // skipped meanwhile
+    outline = chosen ? { mask: chosen.mask, frame } : null;
+    msg.textContent = t(chosen ? 'select.confirm' : 'select.none');
+    startSelect.disabled = !chosen;
+  }
+
+  startSelect.addEventListener('click', () => {
+    if (!chosen) return;
+    tracker = new TargetTracker(chosen.target);
+    selectMode = 'tracking';
+    setChoosing(false);
+    void trackLoop(++trackRun);
+  });
+  $(root, '[data-act=skip-select]').addEventListener('click', stopSelecting);
+
+  /** Follows the chosen object in the preview, so the outline moves with it and a lost object is noticed. */
+  async function trackLoop(run: number) {
+    const current = () => running && run === trackRun && selectMode === 'tracking';
+    while (current()) {
+      if (!paused && selector && tracker && !selector.busy && video.readyState >= 2) {
+        const frame = frameSize();
+        const bitmap = await createImageBitmap(video);
+        try {
+          const found = await follow(tracker.target, frame, selector.over(bitmap));
+          if (!current()) break;
+          tracker.update(found?.target ?? null);
+          if (found) outline = { mask: found.mask, frame };
+          else if (tracker.lost) outline = null;
+        } catch (error) {
+          console.warn('Could not follow the object', error);
+        } finally {
+          bitmap.close();
+        }
+      }
+      await sleep(TRACK_MS);
+    }
+  }
+
+  /** Outlines the chosen object in a photo just stored, in the background, and keeps it with the photo. */
+  function outlineShot(id: string, blob: Blob, size: Size, target: Target) {
+    if (!selector) return;
+    const job = follow(target, size, selector.over(blob), SHOT_MASK_SIDE)
+      .then(async (found) => {
+        if (!found) return;
+        await setShotMask(id, shotTarget(found.target), new Blob([encodeMaskPng(found.mask)], { type: 'image/png' }));
+      })
+      .catch((error: unknown) => console.warn('Could not outline the object in a photo', error));
+    pendingOutlines.add(job);
+    void job.finally(() => pendingOutlines.delete(job));
+  }
 
   const goNext = () => {
     spotIndex++;
@@ -212,11 +386,13 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     busy = true;
     // Pose at the moment of the shot, before the slow full-resolution capture.
     const { headingDeg, pitchDeg, steps } = sensors.state;
+    const target = selectMode === 'tracking' && tracker && !tracker.lost ? tracker.target : null;
+    const id = uid();
     try {
       const frame = stats ?? analyze(video);
       const { blob, width, height } = await grabFullResolution();
       await addShot({
-        id: uid(),
+        id,
         roomId: room.id,
         blob,
         width,
@@ -228,7 +404,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         sharpness: frame.sharpness,
         stepsSinceLast: steps - stepsAtLastShot,
         auto,
+        ...(target ? { target: shotTarget(target) } : {}),
       });
+      if (target) outlineShot(id, blob, { width, height }, target);
       if (spot && headingDeg != null && pitchDeg != null) spot.markShot(headingDeg, pitchDeg);
       if (ring && headingDeg != null) ring.markShot(headingDeg);
       if (headingDeg != null) referenceHeading ??= headingDeg;
@@ -354,6 +532,8 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       pitchDeg: s.pitchDeg,
       aim,
       isLastRing: spotIndex + 1 >= profile.rings.length,
+      target:
+        selectMode === 'tracking' && tracker ? { lost: tracker.lost, offCenter: offCenter(tracker.target) } : null,
     });
     aligned = decision.shoot || decision.message === 'guide.shooting';
     return decision;
@@ -361,7 +541,8 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
 
   function decisionTick() {
     if (!running) return;
-    if (!paused && !busy && video.readyState >= 2) {
+    const choosing = selectMode === 'loading' || selectMode === 'choosing';
+    if (!paused && !busy && !choosing && video.readyState >= 2) {
       const frame = analyze(video);
       const decision = isPath ? decideWalk(frame) : isOrbit ? decideRing(frame) : decideSphere(frame);
       msg.textContent = t(decision.message);
@@ -374,7 +555,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
 
   function drawLoop() {
     if (!running) return;
-    drawOverlay(overlay, spot, sensors.state, aligned, ring);
+    drawOverlay(overlay, spot, sensors.state, aligned, ring, selectMode === 'off' ? null : outline);
     requestAnimationFrame(drawLoop);
   }
 

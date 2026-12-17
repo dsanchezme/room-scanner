@@ -1300,6 +1300,21 @@ body.uploading .screen {
   flex-direction: column;
   gap: 14px;
 }
+/* Choosing the object to scan: its own buttons replace the shutter row until it is chosen. */
+.select-bar {
+  display: flex;
+  gap: 12px;
+}
+.select-bar[hidden],
+.capture.choosing .controls,
+.capture.choosing .progress-row,
+.capture.choosing .pass-hint {
+  display: none;
+}
+.cap-button.wide {
+  flex: 1;
+  width: auto;
+}
 .pass-hint {
   text-align: center;
   font-weight: 600;

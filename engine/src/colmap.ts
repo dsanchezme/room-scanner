@@ -9,6 +9,8 @@ import { mulMatVec, quatToMat, scale, transpose, type Mat3, type Vec3 } from './
 
 export interface CameraPose {
   imageId: number;
+  /** Camera (intrinsics) of `cameras.txt` the image was taken with. */
+  cameraId: number;
   name: string;
   /** Camera center in world coordinates: −Rᵀt. */
   center: Vec3;
@@ -36,6 +38,7 @@ export function parseImagesTxt(text: string): CameraPose[] {
     const rt = transpose(r);
     poses.push({
       imageId: Number(parts[0]),
+      cameraId: Number(parts[8]),
       name: parts.slice(9).join(' '),
       center: scale(mulMatVec(rt, [tx, ty, tz]), -1),
       right: r[0],
