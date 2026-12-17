@@ -16,6 +16,8 @@ export type PhoneRunStep = PhoneStep | 'segment';
 const SPANS: Record<PhoneRunStep, [number, number]> = {
   segment: [0, 0.5],
   mapper: [0.5, 0.75],
+  // Objects turned in the hand: the photos are placed from their details instead of sensors.
+  spin: [0.5, 0.75],
   shape: [0.75, 0.87],
   texture: [0.87, 0.97],
   analyze: [0.97, 1],

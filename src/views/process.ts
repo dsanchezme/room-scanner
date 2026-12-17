@@ -200,27 +200,22 @@ async function showThisPc(app: HTMLElement, room: Room, hasPhotos: boolean) {
 function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
   const slot = app.querySelector<HTMLElement>('[data-role=this-phone]');
   if (!slot) return;
-  // The visual hull needs each photo's direction, which only walking around the object gives.
+  // Objects turned in the hand are placed from their details, which needs some texture.
   const inHand = profileOf(room).pattern === 'hand';
   const render = (run: PcRun | undefined) => {
     const active = isRunActive(run);
     const status = run ? runText(run) : '';
     slot.innerHTML = `<div class="card send-card">
       <span class="grow"><span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong></span>
-      ${
-        inHand
-          ? `<span class="muted small">${t('process.phone.handNeedsPc')}</span>`
-          : `<span class="muted small">${t('process.phone.object.hint')}</span>
-      <span class="muted small">${t('process.phone.firstTime')}</span>`
-      }
+      <span class="muted small">${t('process.phone.object.hint')}</span>
+      ${inHand ? `<span class="muted small">${t('process.phone.hand.hint')}</span>` : ''}
+      <span class="muted small">${t('process.phone.firstTime')}</span>
       ${status ? `<span class="small" role="status">${escapeHtml(status)}</span>` : ''}
       ${active ? `<progress max="1" value="${run!.progress}"></progress>` : ''}</span>
       ${
         run?.phase === 'done'
           ? `<a class="primary" href="${href({ name: 'view', id: room.id })}">${t('space.cta.view')}</a>`
-          : inHand
-            ? ''
-            : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`
+          : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`
       }
     </div>`;
     slot.querySelector('[data-act=this-phone]')?.addEventListener('click', () => void processOnPhone(room));

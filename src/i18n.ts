@@ -220,9 +220,12 @@ const es = {
     'La primera vez descarga unos 8 MB de herramientas. Deja la app abierta hasta que termine.',
   'phase.segment': 'separando el objeto del fondo',
   'phase.shape': 'formando el objeto',
+  'phase.spin': 'midiendo cuánto giró el objeto entre fotos',
   'error.noSensors': 'faltan fotos con la orientación del teléfono; vuelve a capturar con la guía',
   'error.objectNotFound': 'no se encontró el objeto en suficientes fotos; captura de nuevo con el objeto en el centro',
   'error.modelLoad': 'no se pudieron descargar las herramientas de proceso; revisa la conexión',
+  'error.notPlaced':
+    'no se pudo calcular cómo giraba el objeto entre las fotos; gíralo más despacio, sobre un fondo liso, y con algo de dibujo o textura a la vista',
   'error.phoneFailed': 'el teléfono no pudo terminar (quizá le faltó memoria); cierra otras apps o procesa en un PC',
   'model.warning.phoneShape':
     'Procesado en el teléfono: la forma sale del contorno del objeto, así que los huecos pueden verse rellenos y los colores son aproximados. Para un modelo detallado, procésalo en un PC.',
@@ -491,9 +494,9 @@ const es = {
   'newObject.mode.orbit': 'Caminando alrededor',
   'newObject.mode.orbit.hint': 'Para muebles y objetos grandes.',
   'newObject.mode.hand': 'Girándolo en la mano',
-  'newObject.mode.hand.hint': 'Para objetos pequeños. Se procesa en el PC.',
-  'process.phone.handNeedsPc':
-    'Los objetos girados en la mano se procesan en el PC: el teléfono aún no sabe ubicar las fotos sin caminar alrededor.',
+  'newObject.mode.hand.hint': 'Para objetos pequeños.',
+  'process.phone.hand.hint':
+    'Para saber cuánto giró el objeto entre fotos, compara sus detalles: un objeto liso o de un solo color puede no salir.',
   'guide.centerObject': 'Mantén el objeto en el centro de la pantalla.',
   'select.loading': 'Preparando la detección de objetos…',
   'select.tap': 'Toca el objeto que quieres escanear.',
@@ -745,9 +748,12 @@ const en: Record<MessageKey, string> = {
   'process.phone.firstTime': 'The first time it downloads about 8 MB of tools. Keep the app open until it ends.',
   'phase.segment': 'separating the object from the background',
   'phase.shape': 'shaping the object',
+  'phase.spin': 'measuring how far the object turned between photos',
   'error.noSensors': 'photos without the phone orientation; capture again with the guide',
   'error.objectNotFound': 'the object was not found in enough photos; capture again with the object in the middle',
   'error.modelLoad': 'the processing tools could not be downloaded; check the connection',
+  'error.notPlaced':
+    'could not work out how the object turned between photos; turn it more slowly, against a plain background, with some pattern or texture in view',
   'error.phoneFailed': 'the phone could not finish (maybe out of memory); close other apps or process on a PC',
   'model.warning.phoneShape':
     "Processed on the phone: the shape comes from the object's outline, so hollows may look filled and colors are approximate. For a detailed model, process it on a PC.",
@@ -1010,9 +1016,9 @@ const en: Record<MessageKey, string> = {
   'newObject.mode.orbit': 'Walking around it',
   'newObject.mode.orbit.hint': 'For furniture and large objects.',
   'newObject.mode.hand': 'Turning it in your hand',
-  'newObject.mode.hand.hint': 'For small objects. Processed on the PC.',
-  'process.phone.handNeedsPc':
-    'Objects turned in the hand are processed on the PC: the phone cannot yet place the photos without walking around.',
+  'newObject.mode.hand.hint': 'For small objects.',
+  'process.phone.hand.hint':
+    'To tell how far the object turned between photos it compares their details: a plain or single-color object may not work.',
   'guide.centerObject': 'Keep the object in the middle of the screen.',
   'select.loading': 'Getting object detection ready…',
   'select.tap': 'Tap the object you want to scan.',

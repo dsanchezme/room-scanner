@@ -1,8 +1,18 @@
 /// <reference lib="webworker" />
+import { toGrey } from './features';
+import { buildHandModel, type HandShot } from './hand-object';
+import type { CapturePattern } from './kinds';
 import type { ModelResult } from './model-format';
 import { decodeMaskPng } from './png';
 import type { TapeMeasure } from './scale';
-import { buildObjectModel, PhoneProcessError, type PhoneShot, type PhoneStep, type RgbaImage } from './phone-object';
+import {
+  buildObjectModel,
+  PhoneProcessError,
+  type PhoneCapture,
+  type PhoneShot,
+  type PhoneStep,
+  type RgbaImage,
+} from './phone-object';
 import { MODEL_SIZE, predictionToMask, resizeMask } from './segment';
 import { pixelsOf, SegmentModel } from './segment-model';
 
@@ -11,8 +21,8 @@ import { pixelsOf, SegmentModel } from './segment-model';
  * responsive. Decodes the photos and takes the object's outline in each one: the mask kept when
  * the photo was taken (the object the user chose by tapping it, `selection.ts`), or else the
  * segmentation model's most central object (ONNX Runtime Web, WebAssembly, served by the app
- * itself). Then hands everything to `buildObjectModel`. Nothing leaves the device. Thin: the
- * logic is in the pure modules.
+ * itself). Then hands everything to `buildObjectModel`, or for an object turned in the hand to
+ * `buildHandModel`. Nothing leaves the device. Thin: the logic is in the pure modules.
  */
 
 export interface PhoneJobShot {
@@ -30,6 +40,8 @@ export interface PhoneJob {
   floor: string;
   measures: TapeMeasure[];
   shots: PhoneJobShot[];
+  /** How the photos were taken: 'hand' (turned in front of a still phone) or walking round it. */
+  pattern: CapturePattern;
   /** URL of the segmentation model (`public/models/`). */
   modelUrl: string;
   generator: string;
@@ -44,6 +56,8 @@ export type PhoneWorkerMessage =
 /** Longer side of the photos used for colors, and of the masks used for the shape. */
 const COLOR_SIDE = 384;
 const MASK_SIDE = 192;
+/** Longer side of the grey photos whose details are matched (objects turned in the hand). */
+const GREY_SIDE = 480;
 
 const post = (message: PhoneWorkerMessage, transfer: Transferable[] = []) =>
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(message, transfer);
@@ -73,52 +87,102 @@ async function storedMask(png: Blob, size: { width: number; height: number }) {
   }
 }
 
-async function run(job: PhoneJob) {
-  const located = job.shots.filter(
-    (s): s is PhoneJobShot & { headingDeg: number; pitchDeg: number } => s.headingDeg != null && s.pitchDeg != null,
-  );
-  if (!located.length) throw new PhoneProcessError('noSensors');
-
-  post({ type: 'progress', step: 'segment', fraction: 0 });
-  // The model is loaded only for photos without a usable stored mask.
+/** Loads the segmentation model the first time a photo needs it. */
+function lazyModel(url: string) {
   let model: SegmentModel | null = null;
-  const loadModel = async () => {
-    try {
-      return await SegmentModel.load(job.modelUrl);
-    } catch (error) {
-      console.error('Could not load the segmentation model', error);
-      throw new PhoneProcessError('modelLoad');
-    }
-  };
-
-  const shots: PhoneShot[] = [];
-  for (const [index, shot] of located.entries()) {
-    const probe = await createImageBitmap(shot.blob);
-    const size = { width: probe.width, height: probe.height };
-    probe.close();
-    const colorSize = fit(size.width, size.height, COLOR_SIDE);
-    const maskSize = fit(size.width, size.height, MASK_SIDE);
-    let mask = shot.mask ? await storedMask(shot.mask, maskSize) : null;
-    if (!mask) {
-      model ??= await loadModel();
-      const saliency = await model.saliency(await pixels(shot.blob, MODEL_SIZE, MODEL_SIZE));
-      mask = predictionToMask(saliency, maskSize.width, maskSize.height);
-    }
-    const image: RgbaImage = { ...colorSize, data: await pixels(shot.blob, colorSize.width, colorSize.height) };
-    shots.push({ headingDeg: shot.headingDeg, pitchDeg: shot.pitchDeg, ring: shot.spot, mask, image });
-    post({ type: 'progress', step: 'segment', fraction: (index + 1) / located.length });
-  }
-  await model?.release();
-
-  const { glb, result } = buildObjectModel(
-    { roomId: job.roomId, roomName: job.roomName, floor: job.floor, measures: job.measures, photos: job.shots.length },
-    shots,
-    {
-      generator: job.generator,
-      engineVersion: job.engineVersion,
-      onProgress: (step, fraction) => post({ type: 'progress', step, fraction }),
+  return {
+    async get(): Promise<SegmentModel> {
+      if (model) return model;
+      try {
+        model = await SegmentModel.load(url);
+        return model;
+      } catch (error) {
+        console.error('Could not load the segmentation model', error);
+        throw new PhoneProcessError('modelLoad');
+      }
     },
-  );
+    release: () => model?.release(),
+  };
+}
+
+/** One photo decoded: its size, its colors, and the object's outline at `MASK_SIDE`. */
+async function decode(shot: PhoneJobShot, model: ReturnType<typeof lazyModel>) {
+  const probe = await createImageBitmap(shot.blob);
+  const size = { width: probe.width, height: probe.height };
+  probe.close();
+  const colorSize = fit(size.width, size.height, COLOR_SIDE);
+  const maskSize = fit(size.width, size.height, MASK_SIDE);
+  // The model runs only for photos without a usable stored outline.
+  let mask = shot.mask ? await storedMask(shot.mask, maskSize) : null;
+  if (!mask) {
+    const saliency = await (await model.get()).saliency(await pixels(shot.blob, MODEL_SIZE, MODEL_SIZE));
+    mask = predictionToMask(saliency, maskSize.width, maskSize.height);
+  }
+  const image: RgbaImage = { ...colorSize, data: await pixels(shot.blob, colorSize.width, colorSize.height) };
+  return { size, mask, image };
+}
+
+/** Decodes every photo, reporting progress as the 'segment' step. */
+async function decodeAll<S extends PhoneJobShot, T>(
+  shots: readonly S[],
+  model: ReturnType<typeof lazyModel>,
+  build: (shot: S, decoded: Awaited<ReturnType<typeof decode>>) => Promise<T>,
+): Promise<T[]> {
+  post({ type: 'progress', step: 'segment', fraction: 0 });
+  const out: T[] = [];
+  for (const [index, shot] of shots.entries()) {
+    out.push(await build(shot, await decode(shot, model)));
+    post({ type: 'progress', step: 'segment', fraction: (index + 1) / shots.length });
+  }
+  await model.release();
+  return out;
+}
+
+async function run(job: PhoneJob) {
+  const capture: PhoneCapture = {
+    roomId: job.roomId,
+    roomName: job.roomName,
+    floor: job.floor,
+    measures: job.measures,
+    photos: job.shots.length,
+  };
+  const options = {
+    generator: job.generator,
+    engineVersion: job.engineVersion,
+    onProgress: (step: PhoneStep, fraction: number) => post({ type: 'progress', step, fraction }),
+  };
+  const model = lazyModel(job.modelUrl);
+
+  let built;
+  if (job.pattern === 'hand') {
+    // The phone stood still: the photos are placed from their details, not from the sensors.
+    const shots = await decodeAll<PhoneJobShot, HandShot>(job.shots, model, async (shot, { size, mask, image }) => {
+      const greySize = fit(size.width, size.height, GREY_SIDE);
+      return {
+        turn: shot.spot,
+        pitchDeg: shot.pitchDeg,
+        mask,
+        image,
+        grey: toGrey(await pixels(shot.blob, greySize.width, greySize.height), greySize.width, greySize.height),
+        greyMask: resizeMask(mask, greySize.width, greySize.height),
+      };
+    });
+    built = buildHandModel(capture, shots, options);
+  } else {
+    const located = job.shots.filter(
+      (s): s is PhoneJobShot & { headingDeg: number; pitchDeg: number } => s.headingDeg != null && s.pitchDeg != null,
+    );
+    if (!located.length) throw new PhoneProcessError('noSensors');
+    const shots = await decodeAll(located, model, async (shot, { mask, image }): Promise<PhoneShot> => ({
+      headingDeg: shot.headingDeg,
+      pitchDeg: shot.pitchDeg,
+      ring: shot.spot,
+      mask,
+      image,
+    }));
+    built = buildObjectModel(capture, shots, options);
+  }
+  const { glb, result } = built;
   post({ type: 'done', glb, result }, [glb.buffer]);
 }
 

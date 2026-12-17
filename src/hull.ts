@@ -207,7 +207,7 @@ export function downsample(mask: Mask, maxSide: number): Mask {
  * Half size of a cube around the origin that holds the object: the widest outline, seen from its
  * camera's distance, with a margin; never so big that it reaches the cameras.
  */
-export function gridHalfSize(views: readonly HullView[], cams: readonly Camera[]): number {
+export function gridHalfSize(views: readonly Pick<HullView, 'mask'>[], cams: readonly Camera[]): number {
   let reach = 0;
   let nearest = Infinity;
   cams.forEach((cam, i) => {
@@ -235,7 +235,12 @@ export const voxelCenter = (grid: Grid, i: number) => -grid.half + (i + 0.5) * v
  * outline (0 when fewer than `minViews` see it). Masks are grown by a voxel's size in pixels.
  * Index: x + n·(y + n·z).
  */
-export function carve(views: readonly HullView[], cams: readonly Camera[], grid: Grid, minViews = 3): Float32Array {
+export function carve(
+  views: readonly Pick<HullView, 'mask'>[],
+  cams: readonly Camera[],
+  grid: Grid,
+  minViews = 3,
+): Float32Array {
   const { n } = grid;
   const step = voxelSize(grid);
   const masks = views.map((v, i) => dilate(v.mask, (cams[i].focal * step * 0.5) / Math.hypot(...cams[i].center)));
@@ -361,8 +366,13 @@ const MAX_FOV = 85;
  * `onStep` reports progress (0–1). Masks should be small (about 100 px): the hull is rebuilt
  * many times.
  */
-export function calibrate(views: readonly HullView[], onStep: (fraction: number) => void = () => {}): Calibration {
-  let params = defaultParams(views);
+export function calibrate(
+  views: readonly HullView[],
+  onStep: (fraction: number) => void = () => {},
+  /** A field of view already known (another set of photos from the same camera): kept as it is. */
+  knownFovDeg: number | null = null,
+): Calibration {
+  let params = { ...defaultParams(views), ...(knownFovDeg != null ? { fovDeg: knownFovDeg } : {}) };
   const rings = params.ringRadius
     .map((_, ring) => ring)
     .filter((ring) => ring > 0 && views.some((v) => v.ring === ring));
@@ -395,6 +405,10 @@ export function calibrate(views: readonly HullView[], onStep: (fraction: number)
       );
     }
     const fov = params.fovDeg;
+    if (knownFovDeg != null) {
+      tick();
+      continue;
+    }
     pick(
       pass.fov
         .map((d) => fov + d)

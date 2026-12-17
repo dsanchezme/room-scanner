@@ -1,5 +1,6 @@
 import { listShots, saveModel, type Room } from '../db';
 import { t } from '../i18n';
+import { profileOf } from '../kinds';
 import { phoneProgress, phoneRuns } from '../phone-run';
 import type { PhoneJob, PhoneWorkerMessage } from '../phone-worker';
 import { SEGMENT_MODEL_PATH } from '../segment';
@@ -44,6 +45,7 @@ async function run(room: Room): Promise<void> {
       spot,
       mask: mask ?? null,
     })),
+    pattern: profileOf(room).pattern,
     modelUrl: new URL(SEGMENT_MODEL_PATH, location.href).href,
     generator: `Room Scanner ${__APP_VERSION__} (phone)`,
     engineVersion: `phone-${__APP_VERSION__}`,
