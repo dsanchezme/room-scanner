@@ -1,4 +1,5 @@
 import type { Project, Room } from './db';
+import { OBJECT_LIBRARY_ID } from './objects';
 
 /**
  * Pure rules for keeping projects and spaces in step across devices.
@@ -8,6 +9,8 @@ import type { Project, Room } from './db';
  * writes the result back. Records carry the time of their last change (`updatedAt`); the newer copy
  * of a record wins. Deletions are kept as tombstones, so a space deleted on the phone is also
  * deleted on the PC instead of coming back on the next sync.
+ *
+ * Scanned objects travel the same way as spaces, under the object library's reserved project id.
  *
  * Only metadata travels: names, floors, kinds and tape measurements. Photos travel in the capture
  * .zip that the user saves to Drive, and processed models in their .glb. A project's location never
@@ -185,7 +188,8 @@ export function mergeLibraries(a: Library, b: Library): Library {
     ...emptyLibrary(),
     projects,
     // A space whose project is gone everywhere cannot be shown; it goes with its project.
-    rooms: rooms.filter((r) => liveProjects.has(r.projectId)),
+    // Scanned objects belong to the object library, which has no project record.
+    rooms: rooms.filter((r) => liveProjects.has(r.projectId) || r.projectId === OBJECT_LIBRARY_ID),
     // A record that came back to life no longer needs its tombstone.
     deleted: [...deletedAt.values()].filter((t) => !liveIds.has(t.id)),
   });

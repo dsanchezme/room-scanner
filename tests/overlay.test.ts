@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PREVIEW_VFOV_DEG, toScreen } from '../src/overlay';
+import { orbitMapAngle, PREVIEW_VFOV_DEG, toScreen } from '../src/overlay';
 
 describe('toScreen', () => {
   const W = 400;
@@ -23,5 +23,17 @@ describe('toScreen', () => {
     const level = toScreen({ headingDeg: 0, pitchDeg: 0 }, { headingDeg: 20, pitchDeg: 0 }, W, H);
     const up = toScreen({ headingDeg: 0, pitchDeg: 60 }, { headingDeg: 20, pitchDeg: 60 }, W, H);
     expect(up.x - 200).toBeCloseTo((level.x - 200) / 2);
+  });
+});
+
+describe('orbitMapAngle', () => {
+  it('draws where the user stands at the bottom of the walk map', () => {
+    expect(orbitMapAngle(120, 120)).toBeCloseTo(Math.PI / 2);
+  });
+
+  it('puts the places reached by walking right on the right side', () => {
+    // Walking right turns the camera heading down: a slot at -90° is a quarter walk to the right.
+    expect(orbitMapAngle(10, 280)).toBeCloseTo(0);
+    expect(orbitMapAngle(10, 100)).toBeCloseTo(Math.PI);
   });
 });

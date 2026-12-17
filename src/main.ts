@@ -16,6 +16,7 @@ import { showSpace } from './views/space';
 import { showMeasures } from './views/measures';
 import { showProcess } from './views/process';
 import { showComingSoon, showSettings } from './views/settings';
+import { showObjects } from './views/objects';
 import { mountUploadStatus } from './views/upload-status';
 import { showViewer } from './views/viewer';
 import { showPc } from './views/pc';
@@ -80,8 +81,9 @@ async function route() {
       return;
     }
     case 'objects':
+      return showObjects(app);
     case 'measure':
-      return showComingSoon(app, current.name);
+      return showComingSoon(app);
     case 'settings':
       return showSettings(app, () => void route());
     default:
@@ -90,7 +92,7 @@ async function route() {
 }
 
 /** Screens that only list or show records: safe to redraw when a sync brings changes. */
-const REDRAW_ON_SYNC = new Set(['projects', 'project', 'space', 'settings']);
+const REDRAW_ON_SYNC = new Set(['projects', 'project', 'space', 'objects', 'settings']);
 subscribeSync((_state, outcome) => {
   if (outcome?.changedLocal && REDRAW_ON_SYNC.has(parseRoute(location.hash).name)) void route();
 });

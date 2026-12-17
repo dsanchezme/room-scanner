@@ -1,5 +1,6 @@
 import { listAllRooms, listProjects, newProject, saveProject, type Project, type Room } from '../db';
 import { suggestProject } from '../projects';
+import { isObjectScan } from '../objects';
 import { currentPosition } from '../geo';
 import { resumeCandidate, statusCounts, groupByFloor, type SpaceStatus } from '../status';
 import { t, tn } from '../i18n';
@@ -21,7 +22,8 @@ interface SpaceRow {
 
 export async function showProjects(app: HTMLElement) {
   const projects = await listProjects();
-  const rooms = await listAllRooms();
+  // Scanned objects have their own tab; this one is about projects.
+  const rooms = (await listAllRooms()).filter((room) => !isObjectScan(room));
   const rows: SpaceRow[] = await Promise.all(
     rooms.map(async (room) => {
       const facts = await loadFacts(room);

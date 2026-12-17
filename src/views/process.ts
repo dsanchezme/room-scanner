@@ -5,7 +5,7 @@ import { t, tn } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href, parseRoute } from '../router';
 import { frame, icons, toast, topBar } from '../ui';
-import { formatDate, loadFacts, runText } from './common';
+import { formatDate, loadFacts, runText, tabOfCapture } from './common';
 import { captureProgress } from '../status';
 import { isActive, uploads, type UploadState } from '../uploads';
 import { startDriveUpload } from './upload-status';
@@ -32,7 +32,7 @@ export async function showProcess(app: HTMLElement, id: string) {
   const drive = isGoogleConfigured();
 
   app.innerHTML = frame(
-    'projects',
+    tabOfCapture(room),
     `${topBar({ back: { href: href({ name: 'space', id }), label: room.name } })}
     <header class="page-head"><h1>${t('process.title')}</h1>
       <p class="chips">

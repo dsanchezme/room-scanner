@@ -38,6 +38,12 @@ describe('captureProgress', () => {
     // facade: straight 10, left 8, right 8
     expect(captureProgress('facade', [10, 8, 8]).done).toBe(3);
   });
+
+  it('checks each ring around an object against its own minimum', () => {
+    // object: middle 18, high 9, low 9
+    expect(captureProgress('object', [18, 8, 9])).toEqual({ done: 2, total: 3, shots: 35 });
+    expect(stepStates(facts({ kind: 'object', shotsPerSpot: [24, 12, 12], pendingRequired: 1 })).capture).toBe('done');
+  });
 });
 
 describe('steps', () => {

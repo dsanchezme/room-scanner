@@ -13,17 +13,22 @@ import { icons } from '../ui';
 export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown): Promise<void> {
   const kind = kindOf(room);
   const profile = KIND_PROFILES[kind];
+  const steps = (pattern: 'sphere' | 'orbit') =>
+    `<ol class="coach-steps">${[1, 2, 3]
+      .map(
+        (n) =>
+          `<li><span class="step-marker">${n}</span><span><strong>${t(`coach.${pattern}.${n}` as MessageKey)}</strong><span class="muted">${t(`coach.${pattern}.${n}.hint` as MessageKey)}</span></span></li>`,
+      )
+      .join('')}</ol>`;
   const body =
     profile.pattern === 'sphere'
-      ? `${placesPlan(profile.recommendedSpots)}
-         <ol class="coach-steps">${[1, 2, 3]
-           .map(
-             (n) =>
-               `<li><span class="step-marker">${n}</span><span><strong>${t(`coach.sphere.${n}` as MessageKey)}</strong><span class="muted">${t(`coach.sphere.${n}.hint` as MessageKey)}</span></span></li>`,
-           )
-           .join('')}</ol>
+      ? `${placesPlan(profile.recommendedSpots)}${steps('sphere')}
          ${kind === 'outdoor' ? `<p class="muted">${t('capture.intro.outdoor')}</p>` : ''}`
-      : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
+      : profile.pattern === 'orbit'
+        ? `${orbitPlan()}${steps('orbit')}`
+        : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
+  const tips =
+    kind === 'object' ? t('coach.tips.object') : kind === 'facade' || kind === 'outdoor' ? '' : t('coach.tips');
 
   root.innerHTML = `<div class="coach">
       <div class="topbar"><a class="icon-button" href="${href({ name: 'space', id: room.id })}" aria-label="${t('common.close')}">${icons.close()}</a><span class="muted">${escapeHtml(room.name)}</span></div>
@@ -32,7 +37,7 @@ export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown)
         ${body}
       </main>
       <div class="bottom-action">
-        ${kind === 'facade' || kind === 'outdoor' ? '' : `<p class="muted center small">${t('coach.tips')}</p>`}
+        ${tips ? `<p class="muted center small">${tips}</p>` : ''}
         <button class="primary" data-act="start">${t('coach.start')}</button>
       </div>
     </div>`;
@@ -43,6 +48,32 @@ export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown)
       resolve();
     });
   });
+}
+
+/**
+ * An object seen from the side, the walk around it on the floor, and the phone at its three
+ * heights (1 at chest height highlighted), each looking at the object.
+ */
+function orbitPlan(): string {
+  const heights = [
+    { y: 34, n: 2 },
+    { y: 80, n: 1 },
+    { y: 132, n: 3 },
+  ];
+  const phones = heights
+    .map(
+      ({ y, n }) =>
+        `<line class="sight" x1="283" y1="${y}" x2="178" y2="112"/>` +
+        `<circle cx="298" cy="${y}" r="15" class="${n === 1 ? 'place-now' : 'place-next'}"/>` +
+        `<text x="298" y="${y + 5}" text-anchor="middle" class="${n === 1 ? 'place-now-text' : 'place-next-text'}">${n}</text>`,
+    )
+    .join('');
+  return `<svg class="coach-plan" viewBox="0 0 340 200" role="img" aria-label="${t('coach.orbit.plan')}">
+      <ellipse class="orbit-path" cx="170" cy="160" rx="150" ry="30"/>
+      <rect class="dg-base" x="110" y="100" width="120" height="10" rx="2"/>
+      <rect class="dg-base" x="118" y="110" width="7" height="50"/>
+      <rect class="dg-base" x="215" y="110" width="7" height="50"/>
+      ${phones}</svg>`;
 }
 
 /** Top view of a space with numbered places around it (1 highlighted). */

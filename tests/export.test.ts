@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { archiveName, buildManifest, MANIFEST_VERSION, photoFileName } from '../src/export';
-import { newRoom, type Shot } from '../src/db';
+import { newObject, newRoom, type Shot } from '../src/db';
 
 describe('photoFileName', () => {
   it('zero-pads to at least three digits', () => {
@@ -82,5 +82,16 @@ describe('buildManifest', () => {
         auto: true,
       },
     ]);
+  });
+});
+
+describe('buildManifest for a scanned object', () => {
+  it('tells the engine it is an object captured in rings, with its tape values', () => {
+    const table = newObject('Dining table');
+    table.measures[0].valueCm = 180;
+    const manifest = buildManifest(table, [], new Date(0), 'test-device');
+    expect(manifest.room).toMatchObject({ name: 'Dining table', floor: '', kind: 'object' });
+    expect(manifest.capture).toEqual({ pattern: 'orbit', matcher: 'exhaustive', maskSky: false });
+    expect(manifest.measures[0]).toEqual({ key: 'objectLength', required: true, valueCm: 180, status: 'MEASURED' });
   });
 });

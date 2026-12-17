@@ -1,12 +1,15 @@
 /**
- * The processed model of a space, as the PC engine produces it and the viewer reads it.
+ * The processed model of a space or of a scanned object, as the PC engine produces it and the
+ * viewer reads it.
  *
  * Shared by the engine (`engine/`) and the app. It travels inside the GLB file, in the glTF
  * root `extras.roomScanner`, so one file carries the 3D model and everything known about it.
  * Pure: types, validation and small helpers only.
  *
  * Coordinates are meters, Y up, the floor at y = 0, the room's long axis along X and its short
- * axis along Z, centered on the room. Values are never invented: each dimension says whether it
+ * axis along Z, centered on the room. An object (`kind: 'object'`) uses the same frame: standing
+ * on y = 0, its longest side along X, centered on its footprint; its `outline` is that footprint
+ * and `dimensions` are the object's own sizes. Values are never invented: each dimension says whether it
  * was taped (`MEASURED`), derived from the reconstruction (`ESTIMATED`) or is unknown (`PENDING`).
  */
 
@@ -38,10 +41,19 @@ export interface ModelBox {
   /** Detected sizes are estimates; a box the user sized with a tape would be MEASURED. */
   status: ValueStatus;
   source: 'detected' | 'user';
+  /** For a scanned object placed in the space: its id in the object library, to draw its model. */
+  objectId?: string;
 }
 
 /** Warnings the viewer explains to the user (texts in i18n: `model.warning.<code>`). */
-export const WARNING_CODES = ['fewRegistered', 'noScale', 'scaleDisagrees', 'noScaleRule', 'noObjects'] as const;
+export const WARNING_CODES = [
+  'fewRegistered',
+  'noScale',
+  'scaleDisagrees',
+  'noScaleRule',
+  'noObjects',
+  'objectNotFound',
+] as const;
 export type WarningCode = (typeof WARNING_CODES)[number];
 
 export interface ModelResult {
@@ -95,6 +107,7 @@ function readBox(v: unknown, index: number): ModelBox | null {
     yawDeg: isNum(v.yawDeg) ? v.yawDeg : 0,
     status: isStatus(v.status) ? v.status : 'ESTIMATED',
     source: v.source === 'user' ? 'user' : 'detected',
+    ...(typeof v.objectId === 'string' && v.objectId ? { objectId: v.objectId } : {}),
   };
 }
 

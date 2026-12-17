@@ -59,6 +59,8 @@ Project layout:
 | `src/model-format.ts`     | Pure processed-model format shared by engine and viewer     |
 | `src/glb.ts`              | Pure GLB container reading and writing                      |
 | `src/furniture.ts`        | Pure furniture-box rules (move, turn, keep inside the room) |
+| `src/objects.ts`          | Pure: the object library (objects outside projects)         |
+| `src/orbit.ts`            | Pure guidance for scanning an object (walking around it)    |
 | `src/viewer3d.ts`         | three.js 3D view (lazy-loaded)                              |
 | `src/engine-client.ts`    | Client for the PC engine's local API                        |
 | `src/pc-queue.ts`         | Pure: captures to process, state of processing runs         |
@@ -74,11 +76,12 @@ Project layout:
 - [x] Large-furniture detection (boxes)
 - [x] 3D viewer with plan view and movable furniture; `.glb` download
 - [ ] First run of the engine on a real Windows PC with a real capture
+- [x] Object scanner: walk around an object (e.g. a table in a store), get its scaled model cut out of its surroundings, and place it in a scanned space to check whether it fits
 - [ ] 2D plan export (DXF/SVG), sky masking outdoors, automatic scale for stairs
 
-### Later: object scanner
+### Object scanner
 
-A second mode to scan a single object (e.g. a table seen in a store), then place it in a scanned space to check its size, clearance and fit before buying. See [docs/roadmap.md](docs/roadmap.md).
+The Objects tab scans a single object, for example a table seen in a store: the app guides three rounds around it (chest height, from above, from low down), the PC engine builds its model and cuts it out of the floor and room around it, and one tape value (its longest side) gives it a real scale. A processed object can be placed in any processed space, at its real size, to check whether it fits before buying. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Security and privacy
 

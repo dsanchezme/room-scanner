@@ -1,31 +1,40 @@
-import { deleteModel, getModel, getRoom, saveLayout, saveModel, type StoredModel } from '../db';
+import { deleteModel, getModel, getRoom, listModels, saveLayout, saveModel, type Room, type StoredModel } from '../db';
 import { DriveClient } from '../drive';
-import { boxName, newBox, placeBox, replaceBox, rotateBox, sizeCm } from '../furniture';
+import { boxFromObject, boxName, newBox, placeBox, replaceBox, rotateBox, sizeCm } from '../furniture';
 import { readGlb } from '../glb';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
 import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { resultFromGlbJson, type ModelBox, type ModelResult } from '../model-format';
 import { href } from '../router';
-import { askText, bindMenu, dimensionChip, frame, icons, toast, topBar } from '../ui';
+import { askText, bindMenu, dimensionChip, frame, icons, openSheet, toast, topBar, type MenuItem } from '../ui';
 import type { ColorMode, RoomViewer, ViewMode } from '../viewer3d';
+import { isObjectScan } from '../objects';
+import type { Tab } from '../router';
 
 /**
  * The processed model of a space: its dimensions with their status, warnings, the 3D view and
  * the furniture list. When the model is not on this device yet (it was processed on the PC),
  * it offers to download it from Google Drive. three.js loads only when a model is shown.
+ *
+ * A scanned object shows its sizes and its model, and can be placed in any processed space: it
+ * then appears there as a box of its size with its own model inside, to see whether it fits.
  */
 
 export async function showViewer(app: HTMLElement, id: string) {
   const [room, model] = await Promise.all([getRoom(id), getModel(id)]);
+  const isObject = room ? isObjectScan(room) : model?.result.kind === 'object';
+  const tab: Tab = isObject ? 'objects' : 'projects';
   const back = room
     ? { href: href({ name: 'space', id }), label: room.name }
-    : { href: href({ name: 'pc' }), label: t('pc.title') };
+    : isObject
+      ? { href: href({ name: 'objects' }), label: t('objects.title') }
+      : { href: href({ name: 'pc' }), label: t('pc.title') };
   const name = room?.name ?? model?.result.roomName ?? t('viewer.title');
 
   if (!model) {
     app.innerHTML = frame(
-      'projects',
+      tab,
       `${topBar({ back })}
       <header class="page-head"><h1>${escapeHtml(name)}</h1></header>
       <main class="content">
@@ -42,7 +51,7 @@ export async function showViewer(app: HTMLElement, id: string) {
 
   const { result } = model;
   app.innerHTML = frame(
-    'projects',
+    tab,
     `${topBar({ back, menu: true })}
     <header class="page-head"><h1>${escapeHtml(name)}</h1>
       <p class="chips">${(['length', 'width', 'height'] as const)
@@ -56,25 +65,21 @@ export async function showViewer(app: HTMLElement, id: string) {
           <button role="radio" aria-checked="true" data-color="color">${t('viewer.colors')}</button>
           <button role="radio" aria-checked="false" data-color="flat">${t('viewer.flat')}</button>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="${t('viewer.mode3d')}">
+        ${
+          isObject
+            ? ''
+            : `<div class="segmented" role="radiogroup" aria-label="${t('viewer.mode3d')}">
           <button role="radio" aria-checked="true" data-view="3d">${t('viewer.mode3d')}</button>
           <button role="radio" aria-checked="false" data-view="plan">${t('viewer.modePlan')}</button>
-        </div>
+        </div>`
+        }
       </div>
       <div class="viewer-canvas" data-role="canvas"><p class="muted small viewer-loading">${t('viewer.loading')}</p></div>
-      <p class="muted small">${t('viewer.hint')}</p>
-      <section class="group">
-        <h2 class="section-label">${t('viewer.furniture')}</h2>
-        <ul class="furniture" data-role="furniture"></ul>
-        <div class="actions-row">
-          <button class="secondary" data-act="add">${icons.plus()} ${t('viewer.add')}</button>
-          ${result.objects.length ? `<button class="ghost" data-act="reset">${t('viewer.reset')}</button>` : ''}
-        </div>
-      </section>
+      ${isObject ? placeSection(result) : furnitureSection(result)}
     </main>`,
   );
 
-  bindMenu(app, [
+  const menu: MenuItem[] = [
     { label: t('viewer.download'), run: () => download(model) },
     {
       label: t('viewer.delete'),
@@ -85,9 +90,110 @@ export async function showViewer(app: HTMLElement, id: string) {
         location.hash = back.href;
       },
     },
-  ]);
+  ];
+  bindMenu(app, menu);
 
   const canvas = $<HTMLElement>(app, '[data-role=canvas]');
+  if (isObject) {
+    app.querySelector('[data-act=place]')?.addEventListener('click', () => void openPlaceSheet(id, name, result));
+    return showObjectModel(app, canvas, model);
+  }
+  return showSpaceModel(app, canvas, id, model);
+}
+
+/** The furniture list of a space: boxes to move, turn, name and add. */
+function furnitureSection(result: ModelResult): string {
+  return `<p class="muted small">${t('viewer.hint')}</p>
+      <section class="group">
+        <h2 class="section-label">${t('viewer.furniture')}</h2>
+        <ul class="furniture" data-role="furniture"></ul>
+        <div class="actions-row">
+          <button class="secondary" data-act="add">${icons.plus()} ${t('viewer.add')}</button>
+          ${result.objects.length ? `<button class="ghost" data-act="reset">${t('viewer.reset')}</button>` : ''}
+        </div>
+      </section>`;
+}
+
+/** For an object: place it in a processed space, once its three sizes are known. */
+function placeSection(result: ModelResult): string {
+  const { length, width, height } = result.dimensions;
+  const sized = [length, width, height].every((d) => d.valueCm != null && d.status !== 'PENDING');
+  return `<section class="group">
+      <h2 class="section-label">${t('objects.place')}</h2>
+      <p class="muted small">${t(sized ? 'objects.place.hint' : 'objects.place.noScale')}</p>
+      <button class="secondary" data-act="place" ${sized ? '' : 'disabled'}>${icons.plus()} ${t('objects.place.choose')}</button>
+    </section>`;
+}
+
+/** Lists the processed spaces on this device; the chosen one gets the object as a box. */
+async function openPlaceSheet(objectId: string, objectName: string, object: ModelResult) {
+  const spaces = (await listModels()).filter((m) => m.result.kind !== 'object');
+  const rooms = new Map<string, Room | undefined>(
+    await Promise.all(spaces.map(async (m) => [m.roomId, await getRoom(m.roomId)] as const)),
+  );
+  const label = (m: StoredModel) => rooms.get(m.roomId)?.name || m.result.roomName || t('viewer.title');
+  const { sheet, close } = openSheet(
+    `<div class="sheet-form">
+      <h2>${t('objects.place.title')}</h2>
+      ${
+        spaces.length
+          ? `<div class="options">${spaces
+              .map(
+                (m) =>
+                  `<button class="card row-card" data-space="${escapeHtml(m.roomId)}"><span class="grow"><strong>${escapeHtml(label(m))}</strong></span>${icons.chevron()}</button>`,
+              )
+              .join('')}</div>`
+          : `<p class="muted">${t('objects.place.none')}</p>`
+      }
+      <div class="actions"><button type="button" class="ghost" data-act="cancel">${t('common.cancel')}</button></div>
+    </div>`,
+    t('objects.place.title'),
+  );
+  sheet.querySelectorAll<HTMLButtonElement>('[data-space]').forEach((button) =>
+    button.addEventListener('click', async () => {
+      const space = spaces.find((m) => m.roomId === button.dataset.space);
+      if (!space) return;
+      const box = boxFromObject(objectId, objectName, object, space.objects, space.result.outline);
+      if (!box) return;
+      await saveLayout(space.roomId, [...space.objects, box]);
+      close();
+      toast(t('objects.place.done', { name: label(space) }));
+      location.hash = href({ name: 'view', id: space.roomId });
+    }),
+  );
+}
+
+/** A scanned object on its own: its model, in real colors or the clean grey look. */
+async function showObjectModel(app: HTMLElement, canvas: HTMLElement, model: StoredModel) {
+  const { RoomViewer, webglSupported } = await import('../viewer3d');
+  if (!webglSupported()) {
+    canvas.innerHTML = `<p class="empty">${t('viewer.webgl')}</p>`;
+    return;
+  }
+  canvas.innerHTML = '';
+  const viewer = new RoomViewer(canvas, { onSelect: () => {}, onDrag: () => {}, onDragEnd: () => {} });
+  addEventListener('hashchange', () => viewer.dispose(), { once: true });
+  bindColorToggle(app, viewer);
+  try {
+    await viewer.load(model.glb);
+  } catch (error) {
+    console.error('Could not load the model', error);
+    canvas.innerHTML = `<p class="empty">${t('pc.openFile.failed')}</p>`;
+  }
+}
+
+function bindColorToggle(app: HTMLElement, viewer: RoomViewer) {
+  app.querySelectorAll<HTMLButtonElement>('[data-color]').forEach((button) =>
+    button.addEventListener('click', () => {
+      choose(app, 'data-color', button);
+      viewer.setColorMode(button.dataset.color as ColorMode);
+    }),
+  );
+}
+
+/** A space: its model, the plan view and the furniture boxes, with placed objects inside theirs. */
+async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string, model: StoredModel) {
+  const { result } = model;
   const { RoomViewer, webglSupported } = await import('../viewer3d');
   if (!webglSupported()) {
     canvas.innerHTML = `<p class="empty">${t('viewer.webgl')}</p>`;
@@ -152,12 +258,7 @@ export async function showViewer(app: HTMLElement, id: string) {
     selected = null;
     await persist();
   });
-  app.querySelectorAll<HTMLButtonElement>('[data-color]').forEach((button) =>
-    button.addEventListener('click', () => {
-      choose(app, 'data-color', button);
-      viewer.setColorMode(button.dataset.color as ColorMode);
-    }),
-  );
+  bindColorToggle(app, viewer);
   app.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) =>
     button.addEventListener('click', () => {
       choose(app, 'data-view', button);
@@ -173,6 +274,22 @@ export async function showViewer(app: HTMLElement, id: string) {
     return;
   }
   refresh();
+  await loadPlacedObjects(viewer, boxes);
+  refresh();
+}
+
+/** Loads the models of the scanned objects placed in a space; a missing one stays a plain box. */
+async function loadPlacedObjects(viewer: RoomViewer, boxes: readonly ModelBox[]) {
+  const ids = [...new Set(boxes.map((b) => b.objectId).filter((x): x is string => !!x))];
+  for (const objectId of ids) {
+    const object = await getModel(objectId);
+    if (!object) continue;
+    try {
+      await viewer.setObjectModel(objectId, object.glb);
+    } catch (error) {
+      console.error('Could not load a placed object', error);
+    }
+  }
 }
 
 function choose(app: HTMLElement, attr: string, button: HTMLButtonElement) {

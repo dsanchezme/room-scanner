@@ -1,0 +1,85 @@
+import { getModel, listObjects, newObject, saveRoom, type Room } from '../db';
+import { t, tn } from '../i18n';
+import { escapeHtml, $ } from '../html';
+import { href } from '../router';
+import { frame, icons, openSheet } from '../ui';
+import { loadFacts, spaceStatus, statusLine } from './common';
+
+/**
+ * Objects tab: the library of scanned objects (a table, a chair…). Objects belong to no project;
+ * each one follows the same four steps as a space (capture around it, measure, process, view),
+ * and once processed it can be placed in any processed space to see whether it fits.
+ */
+
+export async function showObjects(app: HTMLElement) {
+  const objects = await listObjects();
+  const rows = await Promise.all(
+    objects.map(async (room) => {
+      const facts = await loadFacts(room);
+      const model = facts.hasModel ? await getModel(room.id) : undefined;
+      return {
+        room,
+        line: statusLine(spaceStatus(facts), facts),
+        size: model ? sizeText(model.result.dimensions) : '',
+      };
+    }),
+  );
+
+  app.innerHTML = frame(
+    'objects',
+    `<header class="page-head"><h1>${t('objects.title')}</h1><p class="muted">${
+      objects.length ? escapeHtml(tn('objects.count', objects.length)) : ''
+    }</p></header>
+    <main class="content">
+      ${
+        objects.length
+          ? rows.map(({ room, line, size }) => objectRow(room, line, size)).join('')
+          : `<div class="soon">
+              <span class="soon-icon">${icons.objects()}</span>
+              <p>${t('objects.empty')}</p>
+            </div>`
+      }
+    </main>
+    <div class="bottom-action"><button class="primary" data-act="new">${icons.plus()}${t('objects.new')}</button></div>`,
+  );
+  $(app, '[data-act=new]').addEventListener('click', () => openNewObject());
+}
+
+/** "120 × 80 × 75 cm" when all three sizes are known, otherwise nothing. */
+function sizeText(dims: Record<'length' | 'width' | 'height', { valueCm: number | null }>): string {
+  const { length, width, height } = dims;
+  if (length.valueCm == null || width.valueCm == null || height.valueCm == null) return '';
+  return t('objects.size', { length: length.valueCm, width: width.valueCm, height: height.valueCm });
+}
+
+function objectRow(room: Room, line: string, size: string) {
+  return `<a class="card row-card" href="${href({ name: 'space', id: room.id })}">
+      <span class="badge badge-accent">${icons.cube()}</span>
+      <span class="grow"><strong>${escapeHtml(room.name)}</strong>${
+        size ? `<span class="muted small">${escapeHtml(size)}</span>` : ''
+      }${line}</span>
+      ${icons.chevron()}
+    </a>`;
+}
+
+function openNewObject() {
+  const { sheet } = openSheet(
+    `<form class="sheet-form">
+      <h2>${t('newObject.title')}</h2>
+      <label class="field">${t('newObject.name')}<input name="name" required maxlength="60" placeholder="${t('newObject.placeholder')}"></label>
+      <p class="muted small">${t('newObject.hint')}</p>
+      <div class="actions">
+        <button class="primary">${t('newObject.submit')}</button>
+        <button type="button" class="ghost" data-act="cancel">${t('common.cancel')}</button>
+      </div>
+    </form>`,
+    t('newObject.title'),
+  );
+  sheet.querySelector('form')!.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = new FormData(e.target as HTMLFormElement);
+    const object = newObject(String(data.get('name')));
+    await saveRoom(object);
+    location.hash = href({ name: 'space', id: object.id });
+  });
+}

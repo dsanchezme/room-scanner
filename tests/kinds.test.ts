@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { KIND_PROFILES, SPACE_KINDS, kindOf } from '../src/kinds';
+import { CAPTURE_KINDS, KIND_PROFILES, SPACE_KINDS, kindOf } from '../src/kinds';
 import { measuresFor, MEASURE_KEYS } from '../src/db';
 
 describe('space kinds', () => {
   it('only uses known measurement keys, without duplicates', () => {
-    for (const kind of SPACE_KINDS) {
+    for (const kind of CAPTURE_KINDS) {
       const keys = KIND_PROFILES[kind].measures.map((m) => m.key);
       expect(new Set(keys).size).toBe(keys.length);
       for (const key of keys) expect(MEASURE_KEYS).toContain(key);
@@ -12,15 +12,39 @@ describe('space kinds', () => {
   });
 
   it('gives every kind at least one required measurement for scale', () => {
-    for (const kind of SPACE_KINDS) expect(KIND_PROFILES[kind].measures.some((m) => m.required)).toBe(true);
+    for (const kind of CAPTURE_KINDS) expect(KIND_PROFILES[kind].measures.some((m) => m.required)).toBe(true);
   });
 
-  it('defines places for sphere kinds and passes for path kinds', () => {
-    for (const kind of SPACE_KINDS) {
+  it('defines places for sphere kinds, passes for path kinds and rings for orbit kinds', () => {
+    for (const kind of CAPTURE_KINDS) {
       const profile = KIND_PROFILES[kind];
       if (profile.pattern === 'sphere') expect(profile.recommendedSpots).toBeGreaterThan(0);
-      else expect(profile.passes.length).toBeGreaterThan(0);
+      else if (profile.pattern === 'path') expect(profile.passes.length).toBeGreaterThan(0);
+      else expect(profile.rings.length).toBeGreaterThan(0);
     }
+  });
+
+  it('keeps the object out of the kinds offered for a space', () => {
+    expect(SPACE_KINDS).not.toContain('object');
+    expect(KIND_PROFILES.object.pattern).toBe('orbit');
+  });
+
+  it('scans an object in rings whose heights do not leave gaps, each with room to spare', () => {
+    const rings = [...KIND_PROFILES.object.rings].sort((a, b) => a.pitchDeg - b.pitchDeg);
+    for (let i = 1; i < rings.length; i++) {
+      expect(rings[i - 1].pitchDeg + rings[i - 1].toleranceDeg).toBeGreaterThanOrEqual(
+        rings[i].pitchDeg - rings[i].toleranceDeg,
+      );
+    }
+    for (const ring of rings) expect(ring.minShots).toBeLessThan(ring.slots);
+  });
+
+  it('asks an object for its longest side, and its width and height as optional', () => {
+    expect(measuresFor('object').map((m) => [m.key, m.required])).toEqual([
+      ['objectLength', true],
+      ['objectWidth', false],
+      ['objectHeight', false],
+    ]);
   });
 
   it('asks stairs for step rise, run and width, and no ceiling-to-floor room size', () => {

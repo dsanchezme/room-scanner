@@ -1,4 +1,4 @@
-import type { ModelBox } from './model-format';
+import type { ModelBox, ModelResult } from './model-format';
 
 /**
  * Furniture boxes in the viewer: moving, turning, adding and naming them. Pure: boxes in,
@@ -62,6 +62,40 @@ export function newBox(existing: readonly ModelBox[], outline: readonly [number,
     yawDeg: 0,
     status: 'ESTIMATED',
     source: 'user',
+  };
+  return placeBox(box, 0, 0, outline);
+}
+
+/**
+ * A box for a scanned object placed in a space: the object's own sizes, in the middle of the
+ * room. Sizes are never guessed: if any of the three is still PENDING (the object's model has
+ * no scale) there is no box. The box is MEASURED only if all three were taped.
+ */
+export function boxFromObject(
+  objectId: string,
+  name: string,
+  object: Pick<ModelResult, 'dimensions'>,
+  existing: readonly ModelBox[],
+  outline: readonly [number, number][],
+): ModelBox | null {
+  const { length, width, height } = object.dimensions;
+  const sizes = [length, width, height];
+  if (sizes.some((d) => d.valueCm == null || d.status === 'PENDING')) return null;
+  let n = existing.length + 1;
+  const ids = new Set(existing.map((b) => b.id));
+  while (ids.has(`object-${n}`)) n++;
+  const box: ModelBox = {
+    id: `object-${n}`,
+    label: name.trim(),
+    x: 0,
+    z: 0,
+    sx: length.valueCm! / 100,
+    sy: height.valueCm! / 100,
+    sz: width.valueCm! / 100,
+    yawDeg: 0,
+    status: sizes.every((d) => d.status === 'MEASURED') ? 'MEASURED' : 'ESTIMATED',
+    source: 'user',
+    objectId,
   };
   return placeBox(box, 0, 0, outline);
 }

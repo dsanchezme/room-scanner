@@ -185,3 +185,279 @@ export function embedResources(glb: Glb, read: (uri: string) => Uint8Array): Glb
   json.images = images;
   return { json, bin };
 }
+
+interface AccessorRef {
+  bufferView?: number;
+  byteOffset?: number;
+  componentType: number;
+  count: number;
+  type: string;
+  min?: number[];
+  max?: number[];
+  sparse?: unknown;
+  [key: string]: unknown;
+}
+interface PrimitiveRef {
+  attributes: Record<string, number>;
+  indices?: number;
+  mode?: number;
+  targets?: Record<string, number>[];
+  [key: string]: unknown;
+}
+interface MeshRef {
+  primitives: PrimitiveRef[];
+  [key: string]: unknown;
+}
+
+const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+const COMPONENT_BYTES: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const FLOAT = 5126;
+const UNSIGNED_SHORT = 5123;
+const UNSIGNED_INT = 5125;
+const TRIANGLES = 4;
+const ELEMENT_ARRAY_BUFFER = 34963;
+
+/**
+ * Keeps only the triangles whose three corners pass `keep` (positions in the mesh's own
+ * coordinates), drops the vertices no triangle uses any more and rewrites the binary chunk without
+ * the old data, so the file shrinks with the mesh. Used to cut a scanned object out of everything
+ * else the photos saw (the floor, walls, other furniture). Textures are kept as they are.
+ *
+ * Handles indexed or plain triangle lists with float positions, any vertex attributes, and one
+ * embedded buffer (run `embedResources` first). Primitives it cannot read (other modes, sparse
+ * or morph-target data) are left untouched; meshes left with no triangles are removed.
+ */
+export function cropTriangles(glb: Glb, keep: (x: number, y: number, z: number) => boolean): Glb {
+  const json: GltfJson = structuredClone(glb.json);
+  const bin = glb.bin;
+  const buffers = (json.buffers ?? []) as BufferRef[];
+  if (!bin || buffers.length !== 1 || buffers[0].uri) throw new Error('cropTriangles needs a self-contained GLB');
+  const accessors = (json.accessors ?? []) as AccessorRef[];
+  const views = (json.bufferViews ?? []) as (BufferViewRef & { byteStride?: number; target?: number })[];
+  const meshes = (json.meshes ?? []) as MeshRef[];
+  const added: { bytes: Uint8Array; byteStride?: number; target?: number }[] = [];
+
+  /** Byte location of element `i` of an accessor. */
+  const locate = (accessor: AccessorRef) => {
+    const view = views[accessor.bufferView!];
+    const size = COMPONENTS[accessor.type] * COMPONENT_BYTES[accessor.componentType];
+    const stride = view.byteStride ?? size;
+    const start = bin.byteOffset + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+    return { size, at: (i: number) => start + i * stride };
+  };
+  const data = new DataView(bin.buffer);
+  const readIndex = (accessor: AccessorRef, i: number, at: (i: number) => number) => {
+    if (accessor.componentType === UNSIGNED_INT) return data.getUint32(at(i), true);
+    if (accessor.componentType === UNSIGNED_SHORT) return data.getUint16(at(i), true);
+    return data.getUint8(at(i));
+  };
+  const addAccessor = (accessor: AccessorRef) => accessors.push(accessor) - 1;
+  const addView = (bytes: Uint8Array, byteStride?: number, target?: number) => {
+    added.push({ bytes, byteStride, target });
+    return views.length + added.length - 1;
+  };
+
+  const readable = (p: PrimitiveRef) =>
+    (p.mode ?? TRIANGLES) === TRIANGLES &&
+    !p.targets?.length &&
+    p.attributes.POSITION !== undefined &&
+    accessors[p.attributes.POSITION].componentType === FLOAT &&
+    accessors[p.attributes.POSITION].type === 'VEC3' &&
+    [p.indices, ...Object.values(p.attributes)].every(
+      (i) => i === undefined || (accessors[i].bufferView !== undefined && !accessors[i].sparse),
+    );
+
+  for (const mesh of meshes) {
+    mesh.primitives = mesh.primitives.flatMap((primitive): PrimitiveRef[] => {
+      if (!readable(primitive)) return [primitive];
+      const positions = accessors[primitive.attributes.POSITION];
+      const pos = locate(positions);
+      const inside = new Uint8Array(positions.count);
+      for (let v = 0; v < positions.count; v++) {
+        const at = pos.at(v);
+        inside[v] = keep(data.getFloat32(at, true), data.getFloat32(at + 4, true), data.getFloat32(at + 8, true))
+          ? 1
+          : 0;
+      }
+      const indexAccessor = primitive.indices === undefined ? null : accessors[primitive.indices];
+      const indexAt = indexAccessor ? locate(indexAccessor).at : null;
+      const corner = (i: number) => (indexAccessor ? readIndex(indexAccessor, i, indexAt!) : i);
+      const corners = indexAccessor ? indexAccessor.count : positions.count;
+
+      const remap = new Int32Array(positions.count).fill(-1);
+      const order: number[] = [];
+      const triangles: number[] = [];
+      for (let i = 0; i + 2 < corners; i += 3) {
+        const tri = [corner(i), corner(i + 1), corner(i + 2)];
+        if (!tri.every((v) => v < positions.count && inside[v])) continue;
+        for (const v of tri) {
+          if (remap[v] < 0) remap[v] = order.push(v) - 1;
+          triangles.push(remap[v]);
+        }
+      }
+      if (!triangles.length) return [];
+
+      const attributes: Record<string, number> = {};
+      for (const [name, index] of Object.entries(primitive.attributes)) {
+        const source = accessors[index];
+        const { size, at } = locate(source);
+        const stride = Math.ceil(size / 4) * 4; // vertex attributes are 4-byte aligned
+        const bytes = new Uint8Array(order.length * stride);
+        order.forEach((v, k) => bytes.set(new Uint8Array(bin.buffer, at(v), size), k * stride));
+        const copy: AccessorRef = { ...source, bufferView: addView(bytes, stride !== size ? stride : undefined) };
+        delete copy.byteOffset;
+        delete copy.min;
+        delete copy.max;
+        copy.count = order.length;
+        if (name === 'POSITION') Object.assign(copy, bounds(bytes, order.length, stride));
+        attributes[name] = addAccessor(copy);
+      }
+      const wide = order.length > 0xffff;
+      const indexBytes = new Uint8Array(triangles.length * (wide ? 4 : 2));
+      const out = new DataView(indexBytes.buffer);
+      triangles.forEach((v, k) => (wide ? out.setUint32(k * 4, v, true) : out.setUint16(k * 2, v, true)));
+      const indices = addAccessor({
+        bufferView: addView(indexBytes, undefined, ELEMENT_ARRAY_BUFFER),
+        componentType: wide ? UNSIGNED_INT : UNSIGNED_SHORT,
+        count: triangles.length,
+        type: 'SCALAR',
+      });
+      return [{ ...primitive, attributes, indices }];
+    });
+  }
+
+  // Meshes with nothing left go, and the nodes that drew them stop pointing at them.
+  const meshIndex = new Map<number, number>();
+  json.meshes = meshes.filter((mesh, i) => {
+    if (!mesh.primitives.length) return false;
+    meshIndex.set(i, meshIndex.size);
+    return true;
+  });
+  for (const node of json.nodes ?? []) {
+    if (typeof node.mesh !== 'number') continue;
+    if (meshIndex.has(node.mesh)) node.mesh = meshIndex.get(node.mesh);
+    else delete node.mesh;
+  }
+  return repack({ json, bin }, accessors, views, added);
+}
+
+/** Bounds of float VEC3 data, as glTF requires on POSITION accessors. */
+function bounds(bytes: Uint8Array, count: number, stride: number) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let v = 0; v < count; v++) {
+    for (let c = 0; c < 3; c++) {
+      const value = view.getFloat32(v * stride + c * 4, true);
+      min[c] = Math.min(min[c], value);
+      max[c] = Math.max(max[c], value);
+    }
+  }
+  return { min, max };
+}
+
+/**
+ * Rewrites the binary chunk with only the data still used: accessors no mesh, skin or animation
+ * refers to are dropped, then buffer views no accessor or image refers to. Indices are renumbered.
+ */
+function repack(
+  glb: Glb,
+  accessors: AccessorRef[],
+  views: (BufferViewRef & { byteStride?: number; target?: number })[],
+  added: { bytes: Uint8Array; byteStride?: number; target?: number }[],
+): Glb {
+  const json = glb.json;
+  const usedAccessors = new Set<number>();
+  for (const mesh of (json.meshes ?? []) as MeshRef[]) {
+    for (const p of mesh.primitives) {
+      Object.values(p.attributes).forEach((i) => usedAccessors.add(i));
+      if (p.indices !== undefined) usedAccessors.add(p.indices);
+      p.targets?.forEach((target) => Object.values(target).forEach((i) => usedAccessors.add(i)));
+    }
+  }
+  for (const skin of (json.skins ?? []) as { inverseBindMatrices?: number }[]) {
+    if (skin.inverseBindMatrices !== undefined) usedAccessors.add(skin.inverseBindMatrices);
+  }
+  for (const animation of (json.animations ?? []) as { samplers?: { input: number; output: number }[] }[]) {
+    animation.samplers?.forEach((s) => usedAccessors.add(s.input).add(s.output));
+  }
+  const accessorIndex = new Map<number, number>();
+  const keptAccessors = accessors.filter((_, i) => {
+    if (!usedAccessors.has(i)) return false;
+    accessorIndex.set(i, accessorIndex.size);
+    return true;
+  });
+  const renumber = (i: number) => accessorIndex.get(i)!;
+  for (const mesh of (json.meshes ?? []) as MeshRef[]) {
+    for (const p of mesh.primitives) {
+      for (const name of Object.keys(p.attributes)) p.attributes[name] = renumber(p.attributes[name]);
+      if (p.indices !== undefined) p.indices = renumber(p.indices);
+      p.targets?.forEach((target) => Object.keys(target).forEach((name) => (target[name] = renumber(target[name]))));
+    }
+  }
+  for (const skin of (json.skins ?? []) as { inverseBindMatrices?: number }[]) {
+    if (skin.inverseBindMatrices !== undefined) skin.inverseBindMatrices = renumber(skin.inverseBindMatrices);
+  }
+  for (const animation of (json.animations ?? []) as { samplers?: { input: number; output: number }[] }[]) {
+    animation.samplers?.forEach((s) => Object.assign(s, { input: renumber(s.input), output: renumber(s.output) }));
+  }
+
+  const images = (json.images ?? []) as ImageRef[];
+  const allViews = [
+    ...views.map((view) => ({
+      ...view,
+      bytes: glb.bin!.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength),
+    })),
+    ...added.map(({ bytes, byteStride, target }) => ({
+      buffer: 0,
+      byteLength: bytes.length,
+      byteStride,
+      target,
+      bytes,
+    })),
+  ];
+  const usedViews = new Set<number>();
+  keptAccessors.forEach((a) => a.bufferView !== undefined && usedViews.add(a.bufferView));
+  images.forEach((image) => image.bufferView !== undefined && usedViews.add(image.bufferView));
+
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  const viewIndex = new Map<number, number>();
+  const newViews: BufferViewRef[] = [];
+  allViews.forEach((view, i) => {
+    if (!usedViews.has(i)) return;
+    const { bytes, byteStride, target, ...rest } = view;
+    viewIndex.set(i, newViews.length);
+    newViews.push({
+      ...rest,
+      buffer: 0,
+      byteOffset: length,
+      byteLength: bytes.length,
+      ...(byteStride !== undefined ? { byteStride } : {}),
+      ...(target !== undefined ? { target } : {}),
+    });
+    parts.push(bytes);
+    length += bytes.length;
+    const pad = pad4(length);
+    if (pad) {
+      parts.push(new Uint8Array(pad));
+      length += pad;
+    }
+  });
+  for (const accessor of keptAccessors) {
+    if (accessor.bufferView !== undefined) accessor.bufferView = viewIndex.get(accessor.bufferView);
+  }
+  for (const image of images) {
+    if (image.bufferView !== undefined) image.bufferView = viewIndex.get(image.bufferView);
+  }
+  const bin = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) {
+    bin.set(part, at);
+    at += part.length;
+  }
+  json.accessors = keptAccessors;
+  json.bufferViews = newViews;
+  json.buffers = [{ byteLength: length }];
+  return { json, bin };
+}

@@ -4,6 +4,7 @@ import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href } from '../router';
 import { frame, icons, measureChip, topBar } from '../ui';
+import { tabOfCapture } from './common';
 
 /**
  * Tape measurements, one at a time: a drawing of where to measure, one big field, and the list
@@ -26,7 +27,7 @@ export async function showMeasures(app: HTMLElement, id: string, requestedIndex:
   const nextHref = isLast ? href({ name: 'space', id }) : href({ name: 'measures', id, index: index + 1 });
 
   app.innerHTML = frame(
-    'projects',
+    tabOfCapture(room),
     `${topBar({
       back: { href: href({ name: 'space', id }), label: room.name },
       aside: `<span class="saved-note">${icons.check()}${t('measures.autosave')}</span>`,

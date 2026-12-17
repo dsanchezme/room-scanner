@@ -3,11 +3,26 @@ import { kindOf } from '../kinds';
 import { filledSteps, spaceStatus, type SpaceFacts, type SpaceStatus } from '../status';
 import { getLocale, t, tn, type MessageKey } from '../i18n';
 import type { PcRun } from '../pc-queue';
+import type { DriveProject } from '../drive';
+import { isObjectScan, OBJECT_LIBRARY_ID } from '../objects';
+import type { Tab } from '../router';
 import { stepBars } from '../ui';
 
 /** Helpers shared by the screens. */
 
 export const projectName = (p: Project) => p.name || t('project.unnamed');
+
+/** The tab a space's screens belong to: Objects for a scanned object, Projects otherwise. */
+export const tabOfCapture = (room: Room): Tab => (isObjectScan(room) ? 'objects' : 'projects');
+
+/**
+ * The Drive folder a capture goes in: its project's, or "Objects" for the object library. Folders
+ * are matched by this id, so the name is only what a new folder is called.
+ */
+export function driveFolderOf(room: Room, project: Project | undefined): DriveProject {
+  if (room.projectId === OBJECT_LIBRARY_ID) return { id: OBJECT_LIBRARY_ID, name: t('objects.folder') };
+  return { id: room.projectId, name: project ? projectName(project) : t('project.unnamed') };
+}
 
 /** Reads what the status rules need about a space (photo counts per place, no photos). */
 export async function loadFacts(room: Room): Promise<SpaceFacts> {
