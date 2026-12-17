@@ -1,7 +1,7 @@
 import { getLocale, setLocale, t, type Locale } from '../i18n';
 import { getAccessToken, isGoogleConfigured, signOut, wantsGoogle } from '../google-auth';
 import { $ } from '../html';
-import { frame, icons, toast } from '../ui';
+import { frame, icons, loadingLine, spinner, toast, withBusy } from '../ui';
 import { href } from '../router';
 import { formatBytes } from '../format';
 import { needsDriveOrganizing, organizeDrive } from './upload-status';
@@ -56,14 +56,15 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
       rerender();
     }),
   );
-  app.querySelector('[data-act=google-out]')?.addEventListener('click', async () => {
-    await signOut();
+  app.querySelector<HTMLButtonElement>('[data-act=google-out]')?.addEventListener('click', async (e) => {
+    await withBusy(e.currentTarget as HTMLButtonElement, t('settings.drive.disconnecting'), signOut);
     toast(t('settings.drive.disconnected'));
     rerender();
   });
-  app.querySelector('[data-act=google-in]')?.addEventListener('click', async () => {
+  app.querySelector<HTMLButtonElement>('[data-act=google-in]')?.addEventListener('click', async (e) => {
     try {
-      await getAccessToken(); // consent popup: needs this click
+      // consent popup: needs this click
+      await withBusy(e.currentTarget as HTMLButtonElement, t('settings.drive.connecting'), getAccessToken);
       rerender();
       await organizeDrive().catch((error) => console.error('Organizing Drive failed', error));
     } catch (error) {
@@ -72,11 +73,11 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
     }
   });
   app.querySelector<HTMLButtonElement>('[data-act=sync]')?.addEventListener('click', async (e) => {
-    const button = e.currentTarget as HTMLButtonElement;
-    button.disabled = true;
     try {
-      await getAccessToken(); // may open Google's popup: needs this click
-      await ensureSync();
+      await withBusy(e.currentTarget as HTMLButtonElement, t('sync.running'), async () => {
+        await getAccessToken(); // may open Google's popup: needs this click
+        await ensureSync();
+      });
     } catch (error) {
       console.error('Google sign-in failed', error);
     }
@@ -84,16 +85,16 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
     rerender();
   });
   app.querySelector<HTMLButtonElement>('[data-act=organize]')?.addEventListener('click', async (e) => {
-    const button = e.currentTarget as HTMLButtonElement;
-    button.disabled = true;
     try {
-      await getAccessToken(); // may open Google's popup: needs this click
-      if (!(await organizeDrive())) toast(t('settings.organize.nothing'));
+      const moved = await withBusy(e.currentTarget as HTMLButtonElement, t('settings.organize.running'), async () => {
+        await getAccessToken(); // may open Google's popup: needs this click
+        return organizeDrive();
+      });
+      if (!moved) toast(t('settings.organize.nothing'));
       rerender();
     } catch (error) {
       console.error('Organizing Drive failed', error);
       toast(t('drive.failed'), true);
-      button.disabled = false;
     }
   });
   void showStorage($(app, '[data-role=storage]'));
@@ -107,8 +108,13 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
  */
 async function showEngineGoogle(slot: HTMLElement) {
   if (!engineKnown()) return;
+  slot.innerHTML = loadingLine(t('engine.checking'), 'card');
   const health = await probeEngine();
-  if (!slot.isConnected || !health?.google?.configured) return;
+  if (!slot.isConnected) return;
+  if (!health?.google?.configured) {
+    slot.innerHTML = '';
+    return;
+  }
   renderEngineGoogle(slot, health);
 }
 
@@ -128,7 +134,7 @@ function syncRow() {
           ? t('sync.last', { date: formatDateTime(lastSyncedAt) })
           : t('sync.never');
   return `<div class="card send-card">
-      <span class="grow"><strong>${t('sync.title')}</strong><span class="muted small">${status}</span></span>
+      <span class="grow"><strong>${t('sync.title')}</strong><span class="muted small${phase === 'syncing' ? ' loading-line' : ''}">${phase === 'syncing' ? spinner() : ''}${status}</span></span>
       <button class="secondary" data-act="sync"${phase === 'syncing' ? ' disabled' : ''}>${t('sync.now')}</button>
     </div>`;
 }

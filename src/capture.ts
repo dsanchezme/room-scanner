@@ -11,7 +11,7 @@ import { angleDiff } from './sensors';
 import { drawOverlay } from './overlay';
 import { t, type MessageKey } from './i18n';
 import { $ } from './html';
-import { icons, openSheet, toast } from './ui';
+import { icons, openSheet, spinner, toast } from './ui';
 import { encodeMaskPng } from './png';
 import {
   follow,
@@ -95,7 +95,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         <span class="cap-chip"><span class="spot-label"></span><span class="segs" aria-hidden="true"></span></span>
         <span class="round-spacer"></span>
       </div>
-      <div class="guide" role="status"><span class="arrow"></span><span class="msg">${t('capture.starting')}</span></div>
+      <div class="guide" role="status"><span class="arrow"></span>${spinner()}<span class="msg">${t('capture.starting')}</span></div>
       <div class="cap-bottom">
         <div class="select-bar" hidden>
           ${isHand ? '' : `<button class="cap-button wide" data-act="skip-select">${t('select.skip')}</button>`}
@@ -115,6 +115,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   const video = $<HTMLVideoElement>(root, 'video');
   const overlay = $<HTMLCanvasElement>(root, '.overlay');
   const msg = $(root, '.msg');
+  const working = $(root, '.guide .spinner');
+  /** Shows the spinner next to the guide text while the app waits (camera, model, saving). */
+  const setWorking = (on: boolean) => working.classList.toggle('hidden', !on);
   const arrowEl = $(root, '.arrow');
   const spotLabel = $(root, '.spot-label');
   const segs = $(root, '.segs');
@@ -169,6 +172,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     stream?.getTracks().forEach((track) => track.stop());
     if (pendingOutlines.size) {
       msg.textContent = t('select.saving');
+      setWorking(true);
       await Promise.race([Promise.allSettled([...pendingOutlines]), sleep(SAVE_OUTLINES_MS)]);
     }
     selector?.stop();
@@ -186,10 +190,12 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   } catch (error) {
     console.error('getUserMedia failed', error);
     msg.textContent = t('capture.noCamera');
+    setWorking(false);
     return;
   }
   video.srcObject = stream;
   await video.play();
+  setWorking(false);
 
   const ImageCaptureCtor = (window as unknown as { ImageCapture?: new (track: MediaStreamTrack) => ImageCaptureLike })
     .ImageCapture;
@@ -217,14 +223,17 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     selector = new Selector();
     setChoosing(true);
     msg.textContent = t('select.loading');
+    setWorking(true);
     selector.ready.then(
       () => {
         if (selectMode !== 'loading') return;
         selectMode = 'choosing';
+        setWorking(false);
         msg.textContent = t('select.tap');
       },
       (error: unknown) => {
         console.warn('Object detection unavailable', error);
+        setWorking(false);
         if (selectMode === 'off') return;
         stopSelecting();
         // In the hand the object cannot be scanned without its outline: say so and shoot nothing.
@@ -253,6 +262,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       frame,
     );
     msg.textContent = t('select.finding');
+    setWorking(true);
     startSelect.disabled = true;
     const bitmap = await createImageBitmap(video);
     try {
@@ -263,6 +273,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     } finally {
       bitmap.close();
       selecting = false;
+      setWorking(false);
     }
     if (selectMode !== 'choosing') return; // skipped meanwhile
     outline = chosen ? { mask: chosen.mask, frame } : null;

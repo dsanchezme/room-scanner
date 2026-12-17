@@ -9,6 +9,7 @@ import { getRoom } from './db';
 import { openCapture } from './capture';
 import { getLocale } from './i18n';
 import { $ } from './html';
+import { screenLoading } from './ui';
 import { href, parseRoute } from './router';
 import { showProjects } from './views/projects';
 import { showProject } from './views/project';
@@ -60,7 +61,17 @@ document.documentElement.lang = getLocale();
 
 const app = $<HTMLElement>(document, '#app');
 
+/** Draws the screen of the current route, with a loader if it takes a while. */
 async function route() {
+  const done = screenLoading(app);
+  try {
+    await drawRoute();
+  } finally {
+    done();
+  }
+}
+
+async function drawRoute() {
   const current = parseRoute(location.hash);
   window.scrollTo(0, 0);
   switch (current.name) {

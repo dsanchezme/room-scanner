@@ -22,6 +22,9 @@ const es = {
   'common.cancel': 'Cancelar',
   'common.close': 'Cerrar',
   'common.comingSoon': 'Próximamente',
+  'common.loading': 'Cargando…',
+  'common.saving': 'Guardando…',
+  'common.deleting': 'Borrando…',
 
   'projects.title': 'Proyectos',
   'projects.new': 'Nuevo proyecto',
@@ -246,6 +249,9 @@ const es = {
   'drive.failed': 'No se pudo guardar en Drive. Revisa la conexión e intenta de nuevo.',
   'upload.preparing': 'Preparando «{name}» para Drive…',
   'upload.progress': 'Subiendo «{name}» a Drive… {percent} %',
+  'activity.phone': 'Procesando «{name}» en este teléfono… {percent} %',
+  'activity.pc': 'Procesando «{name}» en este PC… {percent} %',
+  'activity.more': 'y {count} más',
   'upload.done': '«{name}» quedó guardado en tu Drive, en la carpeta de su proyecto dentro de "Room Scanner".',
   'upload.failed': 'No se pudo subir «{name}» a Drive. Ábrelo en Procesar para intentar de nuevo.',
   'drive.organized': 'Drive ordenado: {count} archivos movidos a la carpeta de su proyecto.',
@@ -265,6 +271,9 @@ const es = {
   'settings.organize': 'Ordenar Drive por proyecto',
   'settings.organize.hint': 'Mueve los .zip subidos antes a la carpeta de su proyecto. Se hace una vez.',
   'settings.organize.run': 'Ordenar',
+  'settings.organize.running': 'Ordenando…',
+  'settings.drive.connecting': 'Conectando con Google…',
+  'settings.drive.disconnecting': 'Desconectando…',
   'settings.organize.nothing': 'Tu Drive ya estaba ordenado.',
 
   'space.photos.elsewhere': 'Las fotos de este espacio se tomaron en otro dispositivo y están en tu Drive.',
@@ -367,6 +376,8 @@ const es = {
   'pc.openFile.hint':
     'Un modelo de esta app o de otra (Polycam, KIRI…). Si no trae escala, sus medidas quedan PENDIENTES.',
   'pc.openFile.failed': 'No se pudo abrir el archivo: no es un modelo .glb válido.',
+  'pc.openFile.opening': 'Abriendo el modelo…',
+  'pc.drive.loading': 'Buscando capturas en Drive…',
   // {inbox} and {models} are folder names, in the language of the engine's setup.
   'pc.inbox':
     'Sin Drive: copia el .zip en Documentos\\Room Scanner\\{inbox} y el modelo aparece en Documentos\\Room Scanner\\{models}.',
@@ -399,6 +410,7 @@ const es = {
   'error.cancelled': 'cancelado',
   'viewer.title': 'Modelo 3D',
   'viewer.loading': 'Cargando el modelo…',
+  'viewer.downloading': 'Descargando el modelo de Drive…',
   'viewer.none': 'Aún no hay un modelo 3D de este espacio en este equipo.',
   'viewer.checkingDrive': 'Buscando el modelo en Google Drive…',
   'viewer.fromDrive': 'Descargar el modelo de Drive',
@@ -550,6 +562,9 @@ const en: Record<MessageKey, string> = {
   'common.cancel': 'Cancel',
   'common.close': 'Close',
   'common.comingSoon': 'Coming soon',
+  'common.loading': 'Loading…',
+  'common.saving': 'Saving…',
+  'common.deleting': 'Deleting…',
 
   'projects.title': 'Projects',
   'projects.new': 'New project',
@@ -774,6 +789,9 @@ const en: Record<MessageKey, string> = {
   'drive.failed': 'Could not save to Drive. Check the connection and try again.',
   'upload.preparing': 'Preparing "{name}" for Drive…',
   'upload.progress': 'Uploading "{name}" to Drive… {percent} %',
+  'activity.phone': 'Processing "{name}" on this phone… {percent} %',
+  'activity.pc': 'Processing "{name}" on this PC… {percent} %',
+  'activity.more': 'and {count} more',
   'upload.done': '"{name}" is saved to your Drive, in its project\'s folder inside "Room Scanner".',
   'upload.failed': 'Could not upload "{name}" to Drive. Open it in Process to try again.',
   'drive.organized': 'Drive tidied up: {count} files moved to their project folder.',
@@ -793,6 +811,9 @@ const en: Record<MessageKey, string> = {
   'settings.organize': 'Organize Drive by project',
   'settings.organize.hint': 'Moves .zip files uploaded earlier into their project folder. Done once.',
   'settings.organize.run': 'Organize',
+  'settings.organize.running': 'Organizing…',
+  'settings.drive.connecting': 'Connecting to Google…',
+  'settings.drive.disconnecting': 'Disconnecting…',
   'settings.organize.nothing': 'Your Drive was already organized.',
 
   'space.photos.elsewhere': "This space's photos were taken on another device and are in your Drive.",
@@ -892,6 +913,8 @@ const en: Record<MessageKey, string> = {
   'pc.openFile.hint':
     'A model from this app or another one (Polycam, KIRI…). If it has no scale, its sizes stay PENDING.',
   'pc.openFile.failed': 'Could not open the file: it is not a valid .glb model.',
+  'pc.openFile.opening': 'Opening the model…',
+  'pc.drive.loading': 'Looking for captures in Drive…',
   // {inbox} and {models} are folder names, in the language of the engine's setup.
   'pc.inbox':
     'Without Drive: copy the .zip into Documents\\Room Scanner\\{inbox} and the model appears in Documents\\Room Scanner\\{models}.',
@@ -924,6 +947,7 @@ const en: Record<MessageKey, string> = {
   'error.cancelled': 'canceled',
   'viewer.title': '3D model',
   'viewer.loading': 'Loading the model…',
+  'viewer.downloading': 'Downloading the model from Drive…',
   'viewer.none': 'There is no 3D model of this space on this device yet.',
   'viewer.checkingDrive': 'Looking for the model in Google Drive…',
   'viewer.fromDrive': 'Download the model from Drive',

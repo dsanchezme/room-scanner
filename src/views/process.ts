@@ -5,7 +5,7 @@ import { getAccessToken, isGoogleConfigured } from '../google-auth';
 import { t, tn } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href, parseRoute } from '../router';
-import { frame, icons, toast, topBar } from '../ui';
+import { frame, icons, loadingLine, spinner, toast, topBar, withBusy } from '../ui';
 import { formatDate, loadFacts, runText, tabOfCapture } from './common';
 import { captureProgress } from '../status';
 import { isActive, uploads, type UploadState } from '../uploads';
@@ -109,11 +109,13 @@ const isCurrent = (id: string) => {
 function showUpload(button: HTMLButtonElement, state: UploadState | undefined) {
   const running = isActive(state);
   button.disabled = running || button.dataset.enabled !== 'true';
-  button.textContent = !running
+  const text = !running
     ? t('drive.save')
     : state!.phase === 'preparing'
       ? t('process.preparing')
       : t('drive.saving', { percent: state!.percent });
+  button.innerHTML = running ? `${spinner()}<span>${escapeHtml(text)}</span>` : escapeHtml(text);
+  button.classList.toggle('busy', running);
   button.setAttribute('aria-busy', String(running));
 }
 
@@ -128,33 +130,27 @@ function driveCard(room: Room, enabled: boolean) {
 }
 
 async function exportZip(room: Room, button: HTMLButtonElement) {
-  const label = button.textContent;
-  button.disabled = true;
-  button.textContent = t('process.preparing');
   try {
-    if (await shareOrDownload(await buildRoomZip(room))) {
+    const zip = await withBusy(button, t('process.preparing'), () => buildRoomZip(room));
+    if (await shareOrDownload(zip)) {
       room.exportedAt = Date.now();
       await saveRoom(room);
     }
   } catch (error) {
     console.error('Export failed', error);
-  } finally {
-    button.disabled = false;
-    button.textContent = label;
   }
 }
 
 /** Signs in if needed (the popup needs this click), then starts the background upload. */
 async function saveToDrive(room: Room, button: HTMLButtonElement) {
-  button.disabled = true;
   try {
-    await getAccessToken();
+    await withBusy(button, t('settings.drive.connecting'), getAccessToken);
   } catch (error) {
     console.error('Google sign-in failed', error);
     toast(t('drive.failed'), true);
-    button.disabled = false;
     return;
   }
+  button.disabled = true; // until the upload tracker takes over the button
   startDriveUpload(room); // progress and the outcome come through the tracker
 }
 
@@ -167,7 +163,12 @@ async function showThisPc(app: HTMLElement, room: Room, hasPhotos: boolean) {
   const slot = app.querySelector<HTMLElement>('[data-role=this-pc]');
   if (!slot) return;
   const setupLink = `<a class="link-button" href="${href({ name: 'pc' })}">${t('process.thisPc.setup')}</a>`;
-  if (!engineKnown() || !(await probeEngine())) {
+  if (!engineKnown()) {
+    slot.innerHTML = setupLink;
+    return;
+  }
+  slot.innerHTML = loadingLine(t('engine.checking'), 'muted');
+  if (!(await probeEngine())) {
     slot.innerHTML = setupLink;
     return;
   }
@@ -176,7 +177,7 @@ async function showThisPc(app: HTMLElement, room: Room, hasPhotos: boolean) {
     const status = run ? runText(run) : '';
     slot.innerHTML = `<div class="card send-card">
       <span class="grow"><strong>${t('process.thisPc')}</strong><span class="muted small">${t('process.thisPc.hint')}</span>
-      ${status ? `<span class="small" role="status">${escapeHtml(status)}</span>` : ''}
+      ${status ? `<span class="small${active ? ' loading-line' : ''}" role="status">${active ? spinner() : ''}<span>${escapeHtml(status)}</span></span>` : ''}
       ${active ? `<progress max="1" value="${run!.progress}"></progress>` : ''}</span>
       ${
         run?.phase === 'done'
@@ -210,7 +211,7 @@ function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
       <span class="muted small">${t('process.phone.object.hint')}</span>
       ${inHand ? `<span class="muted small">${t('process.phone.hand.hint')}</span>` : ''}
       <span class="muted small">${t('process.phone.firstTime')}</span>
-      ${status ? `<span class="small" role="status">${escapeHtml(status)}</span>` : ''}
+      ${status ? `<span class="small${active ? ' loading-line' : ''}" role="status">${active ? spinner() : ''}<span>${escapeHtml(status)}</span></span>` : ''}
       ${active ? `<progress max="1" value="${run!.progress}"></progress>` : ''}</span>
       ${
         run?.phase === 'done'

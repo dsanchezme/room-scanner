@@ -194,3 +194,85 @@ export function askText(title: string, label: string, value: string): Promise<st
     });
   });
 }
+
+/*
+ * Loading feedback. Whenever the app waits for something (Google, Drive, the engine, the
+ * database, the camera, a model), the user sees a spinner and a line saying what it is doing.
+ * Screen readers hear it too (`role="status"`, `aria-busy`). The spinner stops turning when the
+ * system asks for reduced motion, but stays visible.
+ */
+
+/** A small turning circle in the current text colour. Decorative: pair it with text. */
+export const spinner = () => '<span class="spinner" aria-hidden="true"></span>';
+
+/** A line with a spinner and what is happening, e.g. "Connecting to the engine…". */
+export function loadingLine(text: string, className = ''): string {
+  return `<p class="loading-line small${className ? ` ${className}` : ''}" role="status">${spinner()}<span>${escapeHtml(text)}</span></p>`;
+}
+
+/**
+ * Runs `work` while `button` is disabled, marked busy and shows a spinner with `text`; then puts
+ * the button back as it was. Returns (or throws) what `work` does.
+ */
+export async function withBusy<T>(button: HTMLButtonElement, text: string, work: () => Promise<T>): Promise<T> {
+  const content = button.innerHTML;
+  const disabled = button.disabled;
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  button.classList.add('busy');
+  button.innerHTML = `${spinner()}<span>${escapeHtml(text)}</span>`;
+  try {
+    return await work();
+  } finally {
+    button.innerHTML = content;
+    button.disabled = disabled;
+    button.removeAttribute('aria-busy');
+    button.classList.remove('busy');
+  }
+}
+
+/**
+ * A toast with a spinner that stays while `work` runs, for actions started from a menu (no
+ * button of their own). Returns (or throws) what `work` does.
+ */
+export async function withBusyToast<T>(text: string, work: () => Promise<T>): Promise<T> {
+  const el = document.createElement('div');
+  el.className = 'toast busy-toast';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `${spinner()}<span>${escapeHtml(text)}</span>`;
+  document.body.append(el);
+  try {
+    return await work();
+  } finally {
+    el.remove();
+  }
+}
+
+/** Wait this long before showing the screen loader, so quick screens do not flicker. */
+export const SCREEN_LOADING_DELAY_MS = 250;
+
+/**
+ * Covers `app` with a spinner and "Loading…" if the next screen takes a while to draw. Call it
+ * before a screen starts loading; call the returned function when it is done. The loader also
+ * goes away as soon as the screen draws anything into `app`, even if it keeps loading parts of
+ * itself (those show their own loading lines).
+ */
+export function screenLoading(app: HTMLElement): () => void {
+  let loader: HTMLElement | null = null;
+  const done = () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    loader?.remove();
+    loader = null;
+  };
+  const observer = new MutationObserver(done);
+  observer.observe(app, { childList: true });
+  const timer = setTimeout(() => {
+    loader = document.createElement('div');
+    loader.className = 'screen-loading';
+    loader.innerHTML = loadingLine(t('common.loading'));
+    loader.setAttribute('aria-busy', 'true');
+    document.body.append(loader);
+  }, SCREEN_LOADING_DELAY_MS);
+  return done;
+}
