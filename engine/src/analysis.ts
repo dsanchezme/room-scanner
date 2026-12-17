@@ -12,7 +12,8 @@ import {
   type Mat3,
   type Vec3,
 } from './math';
-import type { Dimension, ModelBox, ModelResult, WarningCode } from '../../src/model-format';
+import type { ModelBox, ModelResult, WarningCode } from '../../src/model-format';
+import { dimension, solveScale, type ScaleSample, type TapeMeasure } from '../../src/scale';
 
 /**
  * Turns a reconstruction (arbitrary scale and orientation) into a room in meters: finds which
@@ -27,10 +28,8 @@ const HIGH = 0.98;
 /** Points used for the orientation search; more adds time, not accuracy. */
 const SEARCH_POINTS = 20_000;
 
-export interface TapeMeasure {
-  key: string;
-  valueCm: number | null;
-}
+// Scale and dimension rules are shared with processing on the phone.
+export { dimension, solveScale, type ScaleSample, type TapeMeasure } from '../../src/scale';
 
 export interface AnalysisInput {
   /** Dense points, x y z interleaved, in reconstruction units. */
@@ -134,11 +133,6 @@ export function wallAngle(points: Float32Array): number {
 }
 
 /** A tape value and the reconstruction length it corresponds to, for one scale estimate. */
-interface ScaleSample {
-  key: string;
-  meters: number;
-  modelUnits: number;
-}
 
 /** Room extents in reconstruction units, after alignment (X is the long side). */
 interface Extents {
@@ -186,29 +180,6 @@ export function scaleSamples(kind: string, measures: readonly TapeMeasure[], ext
     if (width != null) samples.push({ key: 'facadeWidth', meters: width, modelUnits: ext.long });
   }
   return samples.filter((s) => s.modelUnits > 0);
-}
-
-/** Meters per model unit from the samples: their median, with how much they disagree. */
-export function solveScale(samples: readonly ScaleSample[]): ModelResult['scale'] {
-  if (!samples.length) return { status: 'PENDING', factor: null, sources: [], spread: null };
-  const factors = samples.map((s) => s.meters / s.modelUnits);
-  const factor = median(factors);
-  const spread = (Math.max(...factors) - Math.min(...factors)) / factor;
-  return {
-    status: 'ESTIMATED',
-    factor,
-    sources: samples.map((s) => s.key),
-    spread: Math.round(spread * 1000) / 1000,
-  };
-}
-
-const cm = (meters: number) => Math.round(meters * 100);
-
-/** A dimension: the tape value if there is one, else the model's length scaled, else PENDING. */
-export function dimension(tapeCm: number | null | undefined, modelUnits: number, factor: number | null): Dimension {
-  if (tapeCm != null && tapeCm > 0) return { valueCm: tapeCm, status: 'MEASURED' };
-  if (factor != null && modelUnits > 0) return { valueCm: cm(modelUnits * factor), status: 'ESTIMATED' };
-  return { valueCm: null, status: 'PENDING' };
 }
 
 /**

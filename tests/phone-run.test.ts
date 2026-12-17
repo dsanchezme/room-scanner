@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { phoneProgress, phoneRuns } from '../src/phone-run';
+import { PcRunTracker } from '../src/pc-queue';
+
+describe('phoneProgress', () => {
+  it('runs from 0 to 1 through the steps in order', () => {
+    expect(phoneProgress('segment', 0)).toBe(0);
+    expect(phoneProgress('segment', 1)).toBe(phoneProgress('mapper', 0));
+    expect(phoneProgress('mapper', 1)).toBe(phoneProgress('shape', 0));
+    expect(phoneProgress('shape', 1)).toBe(phoneProgress('texture', 0));
+    expect(phoneProgress('texture', 1)).toBe(phoneProgress('analyze', 0));
+    expect(phoneProgress('analyze', 1)).toBe(1);
+    expect(phoneProgress('mapper', 2)).toBe(phoneProgress('mapper', 1));
+    expect(phoneProgress('mapper', -1)).toBe(phoneProgress('mapper', 0));
+  });
+});
+
+describe('phone runs', () => {
+  it('show the overall progress as given, unlike PC runs', () => {
+    const id = 'object-progress';
+    expect(phoneRuns.begin(id, 'Sample chair')).toBe(true);
+    expect(phoneRuns.begin(id, 'Sample chair')).toBe(false); // one run per object at a time
+    phoneRuns.update(id, 'process', 0.4, 'segment');
+    expect(phoneRuns.get(id)).toMatchObject({ phase: 'process', progress: 0.4, enginePhase: 'segment' });
+    phoneRuns.fail(id, 'objectNotFound');
+    expect(phoneRuns.get(id)).toMatchObject({ phase: 'failed', error: 'objectNotFound' });
+
+    const pc = new PcRunTracker();
+    pc.begin(id, 'Sample chair');
+    pc.update(id, 'process', 0.4);
+    expect(pc.get(id)!.progress).toBeCloseTo(0.1 + 0.85 * 0.4);
+  });
+});

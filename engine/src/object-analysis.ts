@@ -12,6 +12,7 @@ import {
 import type { CameraPose } from './colmap';
 import { median, mulMat, mulMatVec, quantileSorted, rotationBetween, rotY, type Mat3, type Vec3 } from './math';
 import type { ModelResult, WarningCode } from '../../src/model-format';
+import { objectScaleSamples } from '../../src/scale';
 
 /**
  * Turns the reconstruction of a scanned object (photos taken walking around it) into the object
@@ -194,21 +195,8 @@ const sortedAxis = (points: Float32Array, axis: number) => {
   return out.sort();
 };
 
-/** Pairs each tape value with the object's matching size (length = longest horizontal side). */
-export function objectScaleSamples(
-  measures: readonly TapeMeasure[],
-  ext: { long: number; short: number; height: number },
-) {
-  const pairs = [
-    { key: 'objectLength', modelUnits: ext.long },
-    { key: 'objectWidth', modelUnits: ext.short },
-    { key: 'objectHeight', modelUnits: ext.height },
-  ];
-  return pairs.flatMap(({ key, modelUnits }) => {
-    const cm = measures.find((m) => m.key === key)?.valueCm;
-    return cm != null && cm > 0 && modelUnits > 0 ? [{ key, meters: cm / 100, modelUnits }] : [];
-  });
-}
+// Shared with processing on the phone.
+export { objectScaleSamples } from '../../src/scale';
 
 export function analyzeObject(input: {
   points: Float32Array;

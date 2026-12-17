@@ -213,6 +213,19 @@ const es = {
   'process.phone': 'En este teléfono',
   'process.phone.hint':
     'Sin otro equipo, más lento. Plano, alturas, puertas y muebles; modelo 3D liviano. Aún no está disponible.',
+  'process.phone.object.hint':
+    'Sin otro equipo y sin enviar las fotos a ningún lado. Más lento y más liviano: la forma sale del contorno del objeto en cada foto, así que los huecos (por ejemplo, debajo de una mesa) pueden verse rellenos.',
+  'process.phone.start': 'Procesar aquí',
+  'process.phone.firstTime':
+    'La primera vez descarga unos 8 MB de herramientas. Deja la app abierta hasta que termine.',
+  'phase.segment': 'separando el objeto del fondo',
+  'phase.shape': 'formando el objeto',
+  'error.noSensors': 'faltan fotos con la orientación del teléfono; vuelve a capturar con la guía',
+  'error.objectNotFound': 'no se encontró el objeto en suficientes fotos; captura de nuevo con el objeto en el centro',
+  'error.modelLoad': 'no se pudieron descargar las herramientas de proceso; revisa la conexión',
+  'error.phoneFailed': 'el teléfono no pudo terminar (quizá le faltó memoria); cierra otras apps o procesa en un PC',
+  'model.warning.phoneShape':
+    'Procesado en el teléfono: la forma sale del contorno del objeto, así que los huecos pueden verse rellenos y los colores son aproximados. Para un modelo detallado, procésalo en un PC.',
   'process.pc': 'En un PC',
   'process.pc.hint': 'Más rápido, con tarjeta gráfica si hay. Además, un modelo 3D denso con colores reales.',
   'process.howToPc': 'Cómo llevarlo al PC',
@@ -683,6 +696,18 @@ const en: Record<MessageKey, string> = {
   'process.phone': 'On this phone',
   'process.phone.hint':
     'No other device needed, slower. Plan, heights, doors and furniture; a light 3D model. Not available yet.',
+  'process.phone.object.hint':
+    "No other device needed, and the photos go nowhere. Slower and lighter: the shape comes from the object's outline in each photo, so hollows (under a table, for example) may look filled.",
+  'process.phone.start': 'Process here',
+  'process.phone.firstTime': 'The first time it downloads about 8 MB of tools. Keep the app open until it ends.',
+  'phase.segment': 'separating the object from the background',
+  'phase.shape': 'shaping the object',
+  'error.noSensors': 'photos without the phone orientation; capture again with the guide',
+  'error.objectNotFound': 'the object was not found in enough photos; capture again with the object in the middle',
+  'error.modelLoad': 'the processing tools could not be downloaded; check the connection',
+  'error.phoneFailed': 'the phone could not finish (maybe out of memory); close other apps or process on a PC',
+  'model.warning.phoneShape':
+    "Processed on the phone: the shape comes from the object's outline, so hollows may look filled and colors are approximate. For a detailed model, process it on a PC.",
   'process.pc': 'On a PC',
   'process.pc.hint': 'Faster, using the graphics card if there is one. Also a dense 3D model with real colors.',
   'process.howToPc': 'How to get it to the PC',

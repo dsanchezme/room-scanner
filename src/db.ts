@@ -94,8 +94,8 @@ export interface StoredModel {
   /** The user's furniture layout; starts as the detected boxes. */
   objects: ModelBox[];
   receivedAt: number;
-  /** Where it came from: this PC's engine, Google Drive, or a file the user opened. */
-  source: 'engine' | 'drive' | 'file';
+  /** Where it came from: this PC's engine, Google Drive, a file the user opened, or this phone. */
+  source: 'engine' | 'drive' | 'file' | 'phone';
   /** Drive file id and its modified time, to notice a newer model there. */
   driveFileId?: string;
   driveModifiedTime?: string;

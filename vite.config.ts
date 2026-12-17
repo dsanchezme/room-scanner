@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  // The phone-processing worker imports ONNX Runtime, which needs ES module workers.
+  worker: { format: 'es' },
   // three.js (~640 kB) is its own chunk, loaded only when a 3D model is shown.
   build: { chunkSizeWarningLimit: 700 },
   plugins: [
@@ -11,7 +17,19 @@ export default defineConfig({
       includeAssets: ['icon.svg'],
       // Fonts are self-hosted (Latin subset only), so the app looks the same offline.
       // The PC engine installer is a download, never served from the app shell.
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,woff2}'], navigateFallbackDenylist: [/^\/engine\//] },
+      // Processing on the phone needs ONNX Runtime's WebAssembly (~15 MB) and the segmentation
+      // model (~4.5 MB): too big to download with every update, so they are cached on first use.
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        navigateFallbackDenylist: [/^\/engine\//],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => /\.wasm$/.test(url.pathname) || url.pathname.startsWith('/models/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'phone-processing', expiration: { maxEntries: 8 } },
+          },
+        ],
+      },
       manifest: {
         name: 'Room Scanner',
         short_name: 'Room Scanner',

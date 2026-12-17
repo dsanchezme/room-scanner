@@ -53,6 +53,7 @@ export const WARNING_CODES = [
   'noScaleRule',
   'noObjects',
   'objectNotFound',
+  'phoneShape',
 ] as const;
 export type WarningCode = (typeof WARNING_CODES)[number];
 

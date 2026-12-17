@@ -70,6 +70,9 @@ export class PcRunTracker {
   private readonly runs = new Map<string, PcRun>();
   private readonly listeners = new Set<RunListener>();
 
+  /** `progressOf` turns a phase and its own progress into the run's (phone runs differ). */
+  constructor(private readonly progressOf: (phase: PcPhase, fraction: number) => number = runProgress) {}
+
   get(roomId: string): PcRun | undefined {
     return this.runs.get(roomId);
   }
@@ -97,7 +100,7 @@ export class PcRunTracker {
   update(roomId: string, phase: PcPhase, fraction = 0, enginePhase: string | null = null) {
     const run = this.runs.get(roomId);
     if (!run || !isRunActive(run)) return;
-    this.set({ ...run, phase, progress: runProgress(phase, fraction), enginePhase });
+    this.set({ ...run, phase, progress: this.progressOf(phase, fraction), enginePhase });
   }
 
   fail(roomId: string, error: string) {

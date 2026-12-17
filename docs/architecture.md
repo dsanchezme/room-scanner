@@ -47,7 +47,7 @@ In the orbit pattern the user walks around the object in three rings: at chest h
 
 ## Processing location: user's choice
 
-Processing can run on the phone (slower, lighter result, no computer needed) or on a PC (faster, dense mesh). See [roadmap](roadmap.md#where-processing-runs-the-user-decides).
+Processing can run on the phone (slower, lighter result, no computer needed) or on a PC (faster, dense mesh). See [roadmap](roadmap.md#where-processing-runs-the-user-decides). On the phone this works for scanned objects so far: a module worker (`phone-worker.ts`) cuts the object out of each photo with a small segmentation model and builds its visual hull (`segment.ts`, `hull.ts`, `mesh.ts`, `phone-object.ts`, all pure and unit tested, including an end-to-end test on a rendered table); `views/phone-runner.ts` starts it and saves the model like one from a PC, and `phone-run.ts` tracks its progress for every screen. The runtime's WebAssembly and the model (`public/models/`) are cached on first use, not precached with the app. Details: [roadmap](roadmap.md#processing-an-object-on-the-phone).
 
 ## PC processing engine: GPU optional
 
