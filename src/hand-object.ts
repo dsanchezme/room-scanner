@@ -305,7 +305,8 @@ export function placeHandPhotos(
   const features: Feature[][] = shots.map((s) => detectFeatures(s.grey, s.greyMask));
   onStep(0.1);
   const turns = [...new Set(shots.map((s) => s.turn))].sort((a, b) => a - b);
-  const share = 0.8 / turns.length;
+  // Progress: details 10 %, placing each turn 60 % in all, lining the later turns up 30 %.
+  const share = 0.6 / turns.length;
   const membersOf = (t: number) => shots.map((s, i) => (s.turn === t ? i : -1)).filter((i) => i >= 0);
   // The first turn sets the lens; later turns, lined up with it, may have fewer photos.
   const first = placeTurn(null, MIN_VIEWS, lens, shots, membersOf(turns[0]), features, (f) => onStep(0.1 + share * f));
@@ -329,15 +330,20 @@ export function placeHandPhotos(
   const grid = { n: ALIGN_GRID, half: gridHalfSize(first.views, first.cams) };
   const voxels = keptVoxels(carve(first.views, first.cams, grid), grid);
   const step = voxelSize(grid);
-  for (const later of placed.slice(1)) {
-    if (!later || !voxels.length) continue;
-    const every = Math.max(1, Math.floor(later.members.length / ALIGN_VIEWS));
-    const sample = later.members.map((_, k) => k).filter((k) => k % every === 0);
+  const later = placed.slice(1);
+  for (const [n, turn] of later.entries()) {
+    const done = (f: number) => onStep(0.7 + (0.3 * (n + f)) / later.length);
+    if (!turn || !voxels.length) {
+      done(1);
+      continue;
+    }
+    const every = Math.max(1, Math.floor(turn.members.length / ALIGN_VIEWS));
+    const sample = turn.members.map((_, k) => k).filter((k) => k % every === 0);
     const score = (g: Rot) =>
-      sample.reduce((sum, k) => sum + overlapWith(later.views[k].mask, turnCamera(later.cams[k], g), voxels, step), 0) /
+      sample.reduce((sum, k) => sum + overlapWith(turn.views[k].mask, turnCamera(turn.cams[k], g), voxels, step), 0) /
       sample.length;
-    const { g } = alignTurn(score);
-    later.members.forEach((i, k) => (out[i] = turnCamera(later.cams[k], g)));
+    const { g } = alignTurn(score, undefined, done);
+    turn.members.forEach((i, k) => (out[i] = turnCamera(turn.cams[k], g)));
   }
   onStep(1);
   return out;

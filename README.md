@@ -64,6 +64,9 @@ Project layout:
 | `src/selection.ts`        | Pure: choosing the object by tapping it, following it       |
 | `src/png.ts`              | Pure: object outlines as PNG files (app and engine)         |
 | `src/hand.ts`             | Pure guidance for scanning a small object in the hand       |
+| `src/features.ts`         | Pure: corners in a photo, matched between photos            |
+| `src/turntable.ts`        | Pure: how far an object turned in the hand between photos   |
+| `src/hand-object.ts`      | Pure: a model of an object turned in the hand, on the phone |
 | `src/viewer3d.ts`         | three.js 3D view (lazy-loaded)                              |
 | `src/engine-client.ts`    | Client for the PC engine's local API                        |
 | `src/pc-queue.ts`         | Pure: captures to process, state of processing runs         |

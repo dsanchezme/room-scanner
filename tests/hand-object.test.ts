@@ -77,6 +77,7 @@ describe('buildHandModel', () => {
     const flipped = expRot([deg(180), 0, 0]);
     for (let k = 0; k < 12; k++) shots.push(shot(2, mul(tilt, mul(expRot([0, deg(30 * k), 0]), flipped)), o));
 
+    const spin: number[] = [];
     const { result } = buildHandModel(
       {
         roomId: 'o1',
@@ -86,12 +87,16 @@ describe('buildHandModel', () => {
         photos: shots.length,
       },
       shots,
-      { generator: 'test', engineVersion: 'test' },
+      { generator: 'test', engineVersion: 'test', onProgress: (step, f) => step === 'spin' && spin.push(f) },
     );
     expect(result.dimensions.length).toEqual({ valueCm: 12, status: 'MEASURED' });
     expect(result.stats.registered).toBeGreaterThanOrEqual(30);
     // A shape from outlines is a little fat; within 20 % of the truth.
     expect(Math.abs(result.dimensions.height.valueCm! - 10)).toBeLessThanOrEqual(2);
     expect(Math.abs(result.dimensions.width.valueCm! - 8)).toBeLessThanOrEqual(1.6);
+    // The user sees the slow step move forward, never back.
+    expect(spin.length).toBeGreaterThan(20);
+    expect(spin.every((f, i) => i === 0 || f >= spin[i - 1])).toBe(true);
+    expect(spin.at(-1)).toBe(1);
   }, 120_000);
 });

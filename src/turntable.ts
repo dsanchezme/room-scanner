@@ -202,13 +202,17 @@ export function cubeRotations(): Rot[] {
  * outlines with the first turn's shape) highest. Scores the 24 ways of holding a box, then
  * refines the best `keep` of them by smaller and smaller tilts.
  */
-export function alignTurn(score: (g: Rot) => number, keep = 24): { g: Rot; score: number } {
+export function alignTurn(
+  score: (g: Rot) => number,
+  keep = 24,
+  onStep: (fraction: number) => void = () => {},
+): { g: Rot; score: number } {
   const scored = cubeRotations()
     .map((g) => ({ g, score: score(g) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, keep);
   let best = scored[0];
-  for (const start of scored) {
+  for (const [n, start] of scored.entries()) {
     let current = start;
     for (const deg of [20, 10, 5, 2.5]) {
       let improved = true;
@@ -229,6 +233,7 @@ export function alignTurn(score: (g: Rot) => number, keep = 24): { g: Rot; score
       }
     }
     if (current.score > best.score) best = current;
+    onStep((n + 1) / scored.length);
   }
   return best;
 }
