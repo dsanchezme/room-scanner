@@ -16,6 +16,9 @@ import {
   screenToFrame,
   selectAt,
   selectParts,
+  cropAround,
+  cutByCrop,
+  inCrop,
   targetOf,
   TargetTracker,
   type NormPoint,
@@ -267,5 +270,47 @@ describe('selectParts', () => {
     expect(calls).toHaveLength(2);
     expect(found.target.box.w).toBeCloseTo(0.2, 1);
     expect(await selectParts([{ x: 0.1, y: 0.1 }], frame, fakeModel([top]))).toBeNull();
+  });
+});
+
+describe('outlining from a close crop', () => {
+  const portrait = { width: 864, height: 1920 };
+
+  it('crops a square round the object, twice its size, inside the frame', () => {
+    const crop = cropAround({ x: 0.45, y: 0.48, w: 0.1, h: 0.03 }, portrait);
+    expect(crop.w * portrait.width).toBeCloseTo(crop.h * portrait.height, 5);
+    expect(crop.w * portrait.width).toBeCloseTo(0.3 * 864, 5); // at least 30 % of the short side
+    expect(crop.x + crop.w / 2).toBeCloseTo(0.5, 5);
+    const edge = cropAround({ x: 0.9, y: 0.0, w: 0.1, h: 0.05 }, portrait);
+    expect(edge.x + edge.w).toBeLessThanOrEqual(1);
+    expect(edge.y).toBe(0);
+  });
+
+  it("puts the crop's outline back in place, finer than outlining the whole frame", async () => {
+    const box = { x: 0.48, y: 0.49, w: 0.04, h: 0.02 };
+    const crop = cropAround(box, portrait);
+    // The fake model sees the crop: the object's rectangle in crop shares.
+    const inCropBox = {
+      x: (box.x - crop.x) / crop.w,
+      y: (box.y - crop.y) / crop.h,
+      w: box.w / crop.w,
+      h: box.h / crop.h,
+    };
+    const size = { width: 461, height: 1024 };
+    const found = (await selectParts([{ x: 0.5, y: 0.5 }], portrait, inCrop(fakeModel([inCropBox]), crop), 1024))!;
+    expect(found.target.box.x).toBeCloseTo(box.x, 2);
+    expect(found.target.box.w).toBeCloseTo(box.w, 2);
+    expect(found.mask.width).toBe(size.width);
+    expect(cutByCrop(found.target.box, crop)).toBe(false);
+    // A point outside the crop finds nothing.
+    expect(await selectParts([{ x: 0.05, y: 0.05 }], portrait, inCrop(fakeModel([inCropBox]), crop))).toBeNull();
+  });
+
+  it('notices an object the crop cut', () => {
+    const crop = { x: 0.2, y: 0.3, w: 0.5, h: 0.2 };
+    expect(cutByCrop({ x: 0.2, y: 0.35, w: 0.1, h: 0.1 }, crop)).toBe(true);
+    expect(cutByCrop({ x: 0.3, y: 0.35, w: 0.1, h: 0.1 }, crop)).toBe(false);
+    // An edge of the frame is not a cut.
+    expect(cutByCrop({ x: 0, y: 0.35, w: 0.1, h: 0.1 }, { ...crop, x: 0 })).toBe(false);
   });
 });

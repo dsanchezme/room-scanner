@@ -179,6 +179,14 @@ describe('decideAr', () => {
     expect(decideAr({ ...rest, aim: null, pitchDeg: null }).message).toBe('guide.ringDone');
   });
 
+  it('asks to come closer to a small object without stopping, and to step back when it does not fit', () => {
+    const at = { ...rest, pitchDeg: middle.pitchDeg };
+    expect(decideAr({ ...at, fill: 0.5 }).message).toBe('guide.shooting');
+    expect(decideAr({ ...at, fill: 0.1 })).toEqual({ shoot: true, message: 'guide.arCloser', arrow: null });
+    expect(decideAr({ ...at, fill: 0.9 })).toEqual({ shoot: false, message: 'guide.arBack', arrow: null });
+    expect(decideAr({ ...at, fill: null }).shoot).toBe(true);
+  });
+
   it('uses the height AR measures and keeps the object in the picture', () => {
     expect(decideAr({ ...rest, pitchDeg: middle.pitchDeg }).shoot).toBe(true);
     expect(decideAr({ ...rest, pitchDeg: -80 }).message).toBe('guide.orbitLower');

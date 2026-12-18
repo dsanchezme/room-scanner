@@ -186,7 +186,16 @@ export function decideMat(input: MatInput, cfg = ORBIT_GUIDANCE): GuidanceDecisi
 export interface ArInput extends Omit<OrbitInput, 'sensorsAvailable' | 'pitchDeg'> {
   /** The camera's height round the object as a pitch, from AR tracking; null while tracking is lost. */
   pitchDeg: number | null;
+  /** Share of the picture's width the object spans (`fillShare` in `ar.ts`), when its size is known. */
+  fill?: number | null;
 }
+
+/**
+ * How much of the picture the object should fill, as a share of its width [ESTIMATED]: below
+ * `low` its outline has few pixels (a small object seen from far), so the user is asked to come
+ * closer while photos still go on; above `high` parts of it fall outside, so nothing is shot.
+ */
+export const AR_FILL = { low: 0.2, high: 0.8 } as const;
 
 /**
  * Guidance with AR tracking: the orbit's rules, with where the camera is round the object and its
@@ -195,5 +204,11 @@ export interface ArInput extends Omit<OrbitInput, 'sensorsAvailable' | 'pitchDeg
 export function decideAr(input: ArInput, cfg = ORBIT_GUIDANCE): GuidanceDecision {
   if (input.pitchDeg == null)
     return input.aim ? wait('guide.arLost') : decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: 0 }, cfg);
-  return decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: input.pitchDeg }, cfg);
+  const decision = decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: input.pitchDeg }, cfg);
+  if (input.fill == null || !input.aim || input.target?.lost) return decision;
+  if (input.fill > AR_FILL.high) return wait('guide.arBack');
+  // Too far is a hint, not a stop: the photo is still worth taking.
+  if (input.fill < AR_FILL.low && (decision.shoot || decision.message === 'guide.shooting'))
+    return { ...decision, message: 'guide.arCloser' };
+  return decision;
 }

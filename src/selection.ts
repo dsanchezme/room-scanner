@@ -349,3 +349,61 @@ export async function selectParts(
   const closed = { ...joined, data: erodedMask(dilate(joined, 1), 1) };
   return selection(closed);
 }
+
+/**
+ * A part of the frame around the object, to outline it from a closer picture: its box grown
+ * `grow` times about its middle, made square in pixels, at least `minShare` of the frame's
+ * shorter side, and kept inside the frame. Shares of the frame.
+ */
+export function cropAround(box: NormRect, frame: Size, grow = 2, minShare = 0.3): NormRect {
+  const short = Math.min(frame.width, frame.height);
+  const side = Math.min(short, Math.max(minShare * short, box.w * frame.width * grow, box.h * frame.height * grow));
+  const w = side / frame.width;
+  const h = side / frame.height;
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  return {
+    x: Math.min(1 - w, Math.max(0, cx - w / 2)),
+    y: Math.min(1 - h, Math.max(0, cy - h / 2)),
+    w,
+    h,
+  };
+}
+
+/**
+ * An `OutlineAt` over the whole frame that outlines only `crop` of it, from a picture of that part
+ * (`outlineCrop`): the object fills more of the model's input, so its outline is finer. A point
+ * outside the crop finds nothing; the crop's outline is put back in place in a mask of the frame.
+ */
+export function inCrop(outlineCrop: OutlineAt, crop: NormRect): OutlineAt {
+  return async (point, size) => {
+    const empty = { width: size.width, height: size.height, data: new Uint8Array(size.width * size.height) };
+    const inside = { x: (point.x - crop.x) / crop.w, y: (point.y - crop.y) / crop.h };
+    if (inside.x < 0 || inside.x > 1 || inside.y < 0 || inside.y > 1) return empty;
+    const x0 = Math.round(crop.x * size.width);
+    const y0 = Math.round(crop.y * size.height);
+    const cw = Math.max(1, Math.min(size.width - x0, Math.round(crop.w * size.width)));
+    const ch = Math.max(1, Math.min(size.height - y0, Math.round(crop.h * size.height)));
+    const part = await outlineCrop(inside, { width: cw, height: ch });
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        const v = part.data[Math.floor((y * part.height) / ch) * part.width + Math.floor((x * part.width) / cw)];
+        if (v) empty.data[(y0 + y) * size.width + x0 + x] = 1;
+      }
+    }
+    return empty;
+  };
+}
+
+/**
+ * Whether the object's box reaches an edge of the crop that is not an edge of the frame: then the
+ * crop cut it, and it is outlined again from the whole frame.
+ */
+export function cutByCrop(box: NormRect, crop: NormRect, slack = 0.01): boolean {
+  return (
+    (crop.x > 0 && box.x <= crop.x + slack) ||
+    (crop.y > 0 && box.y <= crop.y + slack) ||
+    (crop.x + crop.w < 1 && box.x + box.w >= crop.x + crop.w - slack) ||
+    (crop.y + crop.h < 1 && box.y + box.h >= crop.y + crop.h - slack)
+  );
+}

@@ -28,6 +28,8 @@ export interface ArTarget {
   point: Vec3;
   /** Height of the surface it stands on (meters), or null when it could not be found. */
   floorY: number | null;
+  /** How wide it looked from the tap, meters [ESTIMATED]: for guiding the distance. */
+  width?: number;
 }
 
 export const cameraCenter = (place: ArPlace): Vec3 => [place.view[12], place.view[13], place.view[14]];
@@ -191,12 +193,24 @@ export function middleGuess(place: ArPlace, front: Vec3, widthShare: number, flo
   const c = cameraCenter(place);
   const away: Vec3 = [front[0] - c[0], 0, front[2] - c[2]];
   const flat = Math.hypot(away[0], away[2]);
-  const distance = Math.hypot(front[0] - c[0], front[1] - c[1], front[2] - c[2]);
-  // Width in meters at that distance: the picture spans 2/p0 of the distance across.
-  const width = (widthShare * 2 * distance) / place.projection[0];
+  const width = widthAt(place, front, widthShare);
   const inset = flat > 1e-6 ? Math.min(0.3, width / 3) / flat : 0;
   const y = floorY != null && front[1] > floorY ? (front[1] + floorY) / 2 : front[1];
   return [front[0] + away[0] * inset, y, front[2] + away[2] * inset];
+}
+
+/** How wide something `widthShare` of the picture across is, in meters, at `point` (a camera picture spans 2/p0 of the distance). */
+export function widthAt(place: ArPlace, point: Vec3, widthShare: number): number {
+  const c = cameraCenter(place);
+  const distance = Math.hypot(point[0] - c[0], point[1] - c[1], point[2] - c[2]);
+  return (widthShare * 2 * distance) / place.projection[0];
+}
+
+/** The share of the picture's width an object `width` meters wide at `point` spans, seen from `place`. */
+export function fillShare(place: ArPlace, point: Vec3, width: number): number {
+  const c = cameraCenter(place);
+  const distance = Math.hypot(point[0] - c[0], point[1] - c[1], point[2] - c[2]);
+  return distance > 1e-6 ? (width * place.projection[0]) / (2 * distance) : 1;
 }
 
 /**

@@ -62,7 +62,11 @@ export function scaleFromReference(
   };
 }
 
-const cm = (meters: number) => Math.round(meters * 100);
+/**
+ * Centimeters as shown: to the millimeter below a meter (a small object's 4 cm and 3.5 cm differ
+ * by an eighth), to the centimeter above, where millimeters are noise.
+ */
+const cm = (meters: number) => (meters < 1 ? Math.round(meters * 1000) / 10 : Math.round(meters * 100));
 
 /** A dimension: the tape value if there is one, else the model's length scaled, else PENDING. */
 export function dimension(tapeCm: number | null | undefined, modelUnits: number, factor: number | null): Dimension {
