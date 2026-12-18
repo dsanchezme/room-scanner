@@ -4,8 +4,10 @@ import {
   belowBox,
   cameraCenter,
   middleGuess,
+  expectedBox,
   fillShare,
   objectPoint,
+  plausibleOutline,
   projectPoint,
   promptPoints,
   RayMeet,
@@ -31,6 +33,7 @@ import {
   inCrop,
   type NormRect,
   type NormPoint,
+  type OutlineAt,
   type Selection,
   type Size,
 } from '../selection';
@@ -65,6 +68,8 @@ const PHOTO_QUALITY = 0.92;
  * object keeps its detail: a 4 cm box at 30 cm spans about 150 of these pixels, not 35.
  */
 const AR_MASK_SIDE = 1024;
+/** Side of the crop round a tap, as a share of the picture's shorter side [ESTIMATED]. */
+const TAP_CROP = 0.35;
 
 type Mode = 'loading' | 'choosing' | 'capturing';
 
@@ -227,8 +232,12 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
       );
       const bitmap = await bitmapOf(frame);
       try {
-        const outline = selector.over(bitmap);
-        const tapped = await selectAt(point, size, outline);
+        // A small object far away is a few pixels of the picture: it is looked for in a close crop
+        // round the tap first, and in the whole picture when the crop finds nothing or cuts it.
+        const nearTap = cropAround({ ...point, w: 0, h: 0 }, size, 2, TAP_CROP);
+        const tapped = await outlineNear(bitmap, size, nearTap, (outline) =>
+          selectAt(point, size, outline, AR_MASK_SIDE),
+        );
         if (!tapped) {
           msg.textContent = t('select.none');
           return;
@@ -240,7 +249,11 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
           return;
         }
         // Outline it again from the tap and the points where it stands, to take in all its faces.
-        const selection = (await selectParts([point, ...prompts(frame.place, found)], size, outline)) ?? tapped;
+        const points = [point, ...prompts(frame.place, found)];
+        const selection =
+          (await outlineNear(bitmap, size, cropAround(tapped.target.box, size), (outline) =>
+            selectParts(points, size, outline, AR_MASK_SIDE),
+          )) ?? tapped;
         chosen = { selection, frame: size, target: found };
       } finally {
         bitmap.close();
@@ -348,9 +361,15 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
     if (!target || !at) return;
     const size = { width: frame.width, height: frame.height };
     const points = prompts(frame.place, target, at);
-    const whole = () => selectParts(points, size, selector.over(blob), AR_MASK_SIDE);
-    const crop = lastBox ? cropAround(lastBox, size) : null;
-    const job = (crop ? outlineInCrop(blob, size, crop, points) : whole())
+    const width = target.width ?? null;
+    // An outline that cannot be the object (a square of a patterned table) is no outline.
+    const find = async (outline: OutlineAt) => {
+      const found = await selectParts(points, size, outline, AR_MASK_SIDE);
+      return found && plausibleOutline(frame.place, at, width, found.target.box, size) ? found : null;
+    };
+    // Crop round where the object should show, from its middle and width, else where it was last.
+    const expected = width != null ? expectedBox(frame.place, at, width, size) : lastBox;
+    const job = (expected ? outlineNear(blob, size, cropAround(expected, size), find) : find(selector.over(blob)))
       .then(async (found) => {
         if (!found) return;
         const { x, y, box } = found.target;
@@ -363,22 +382,30 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
     void job.finally(() => pendingOutlines.delete(job));
   }
 
-  /** The object outlined from a close crop round where it was; from the whole photo when the crop cut it or missed it. */
-  async function outlineInCrop(blob: Blob, size: Size, crop: NormRect, points: NormPoint[]) {
+  /**
+   * Outlines the object with `find`, first over a close crop of the picture (the outline model
+   * then sees a small object large), then over the whole picture when the crop missed it or cut it.
+   */
+  async function outlineNear(
+    source: ImageBitmap | Blob,
+    size: Size,
+    crop: NormRect,
+    find: (outline: OutlineAt) => Promise<Selection | null>,
+  ): Promise<Selection | null> {
     const picture = await createImageBitmap(
-      blob,
+      source,
       Math.round(crop.x * size.width),
       Math.round(crop.y * size.height),
       Math.round(crop.w * size.width),
       Math.round(crop.h * size.height),
     );
     try {
-      const found = await selectParts(points, size, inCrop(selector.over(picture), crop), AR_MASK_SIDE);
+      const found = await find(inCrop(selector.over(picture), crop));
       if (found && !cutByCrop(found.target.box, crop)) return found;
     } finally {
       picture.close();
     }
-    return selectParts(points, size, selector.over(blob), AR_MASK_SIDE);
+    return find(selector.over(source));
   }
 
   function updateHud() {

@@ -259,3 +259,43 @@ export class RayMeet {
     return [solve(0), solve(1), solve(2)];
   }
 }
+
+/**
+ * Whether an outline found in a photo can be the object: its box's middle near where the object's
+ * middle shows, and its width not far from the object's width as seen from there. The outline
+ * model sometimes takes a square of a patterned table, or the table itself, for a small object;
+ * such an outline would cut the shape (every outline must hold the object) and pull the middle
+ * found from the outlines (`RayMeet`) away. Shares of the photo `frame`; `width` in meters, or
+ * null when unknown (then only the place is checked) [ESTIMATED tolerances].
+ */
+export function plausibleOutline(
+  place: ArPlace,
+  middle: Vec3,
+  width: number | null,
+  box: { x: number; y: number; w: number; h: number },
+  frame: { width: number; height: number },
+): boolean {
+  const at = projectPoint(place, middle);
+  if (!at) return false;
+  const fill = width != null ? fillShare(place, middle, width) : null;
+  // Distances in shares of the photo's width, across and down.
+  const reach = 0.5 * (fill ?? 0.3) + 0.03;
+  const dx = Math.abs(box.x + box.w / 2 - at.x);
+  const dy = (Math.abs(box.y + box.h / 2 - at.y) * frame.height) / frame.width;
+  if (dx > reach || dy > reach) return false;
+  return fill == null || (box.w >= 0.45 * fill && box.w <= 2.2 * fill);
+}
+
+/** Where an object `width` meters wide round `middle` should show in a photo (shares), as a square in pixels; null behind the camera. */
+export function expectedBox(
+  place: ArPlace,
+  middle: Vec3,
+  width: number,
+  frame: { width: number; height: number },
+): { x: number; y: number; w: number; h: number } | null {
+  const at = projectPoint(place, middle);
+  if (!at) return null;
+  const w = fillShare(place, middle, width);
+  const h = (w * frame.width) / frame.height;
+  return { x: at.x - w / 2, y: at.y - h / 2, w, h };
+}

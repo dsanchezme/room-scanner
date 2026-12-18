@@ -182,7 +182,9 @@ describe('decideAr', () => {
   it('asks to come closer to a small object without stopping, and to step back when it does not fit', () => {
     const at = { ...rest, pitchDeg: middle.pitchDeg };
     expect(decideAr({ ...at, fill: 0.5 }).message).toBe('guide.shooting');
-    expect(decideAr({ ...at, fill: 0.1 })).toEqual({ shoot: true, message: 'guide.arCloser', arrow: null });
+    expect(decideAr({ ...at, fill: 0.15 })).toEqual({ shoot: true, message: 'guide.arCloser', arrow: null });
+    // So small that its outline would be a guess: nothing is shot until the user comes closer.
+    expect(decideAr({ ...at, fill: 0.08 })).toEqual({ shoot: false, message: 'guide.arCloser', arrow: null });
     expect(decideAr({ ...at, fill: 0.9 })).toEqual({ shoot: false, message: 'guide.arBack', arrow: null });
     expect(decideAr({ ...at, fill: null }).shoot).toBe(true);
   });
