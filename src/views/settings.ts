@@ -43,6 +43,10 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
         <a class="card send-card" href="${href({ name: 'pc' })}">${icons.pc()}<strong class="grow">${t('engine.open')}</strong>${icons.chevron()}</a>
       </section>
       <section class="group">
+        <h2 class="section-label">${t('settings.lab')}</h2>
+        <a class="card send-card" href="${href({ name: 'arTest' })}"><strong class="grow">${t('settings.arTest')}</strong>${icons.chevron()}</a>
+      </section>
+      <section class="group">
         <h2 class="section-label">${t('settings.storage')}</h2>
         <div class="card storage" data-role="storage"><span class="muted small">${t('settings.storage.hint')}</span></div>
       </section>

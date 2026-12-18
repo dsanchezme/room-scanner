@@ -93,6 +93,10 @@ The PC engine matches features between photos (COLMAP) and builds a dense mesh (
 
 Limits, said in the viewer (warning `phoneShape`): hollows that no photo sees through (the space under a table top between its legs, seen only from the sides and above) can come out filled; colors are approximate; dimensions other than the taped one are `ESTIMATED`. On synthetic captures (a 120 × 60 × 75 cm table, compass errors up to 8°) width comes out within 15 % and height within 20 % [ESTIMATED from tests, not yet measured on a real capture]. The first run downloads about 8 MB (WebAssembly and model, compressed), cached afterwards. ONNX Runtime runs single-threaded: threads would need cross-origin isolation, which Google sign-in does not allow. WebGPU is not used: the model is small, and the WebGPU build of the runtime is twice the download.
 
+### Scanning objects with the phone's AR tracking (testing)
+
+ARCore, through WebXR in Android Chrome, knows where the phone is from the room itself, so it could place each photo without the scan mat. Whether it is good enough depends on the phone: Settings → Tests → "Test augmented reality tracking" (`views/ar-test.ts`, numbers in `ar-stats.ts`) opens a session, asks the user to walk round a table for about 20 seconds, and reports the share of frames tracked, the frame rate, the largest jump, and the camera picture's size (WebXR Raw Camera Access). The verdict is "good" with at least 90 % tracked, no jump over 5 cm and a camera picture of at least 720 px on its short side [ESTIMATED]. A capture mode is built only if the Galaxy A22 passes. Nothing is recorded or sent.
+
 ### Object from a single photo (planned, after the object scanner)
 
 For furniture the user does not have in front of them (for example a table seen online), generate an approximate 3D model from one photo and place it in a scanned space.

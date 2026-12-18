@@ -14,6 +14,7 @@ describe('router', () => {
     ['#/space/s1/process', { name: 'process', id: 's1' }],
     ['#/space/s1/view', { name: 'view', id: 's1' }],
     ['#/pc', { name: 'pc' }],
+    ['#/ar-test', { name: 'arTest' }],
     ['#/capture/s1', { name: 'capture', id: 's1' }],
     ['#/settings', { name: 'settings' }],
     ['#/objects', { name: 'objects' }],
@@ -34,6 +35,7 @@ describe('router', () => {
       { name: 'capture', id: 'x' },
       { name: 'view', id: 'file-1' },
       { name: 'pc' },
+      { name: 'arTest' },
       { name: 'settings' },
     ];
     for (const route of routes) expect(parseRoute(href(route))).toEqual(route);
@@ -44,6 +46,7 @@ describe('router', () => {
     expect(tabOf({ name: 'settings' })).toBe('settings');
     expect(tabOf({ name: 'capture', id: 'x' })).toBeNull();
     expect(tabOf({ name: 'pc' })).toBe('settings');
+    expect(tabOf({ name: 'arTest' })).toBe('settings');
     expect(tabOf({ name: 'view', id: 'x' })).toBe('projects');
   });
 });

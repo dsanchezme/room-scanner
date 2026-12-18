@@ -20,6 +20,7 @@ import { showComingSoon, showSettings } from './views/settings';
 import { showObjects } from './views/objects';
 import { mountUploadStatus } from './views/upload-status';
 import { showViewer } from './views/viewer';
+import { showArTest } from './views/ar-test';
 import { showPc } from './views/pc';
 import { startAutoMode } from './views/pc-runner';
 import { pcRuns, type PcRunTracker } from './pc-queue';
@@ -87,6 +88,8 @@ async function drawRoute() {
       return showViewer(app, current.id);
     case 'pc':
       return showPc(app);
+    case 'arTest':
+      return showArTest(app);
     case 'capture': {
       const room = await getRoom(current.id);
       if (room) return openCapture(app, room, () => (location.hash = href({ name: 'space', id: current.id })));
