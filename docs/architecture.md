@@ -82,7 +82,7 @@ Two checks during the capture:
 
 ### On the scan mat (mat pattern)
 
-The most reliable way to scan a small object, and the default when creating one: "On the scan mat" (`Room.objectMode = 'mat'`, `MAT_PROFILE` in `kinds.ts`). The user prints a sheet (A4 or Letter, made on the device by `mat-pdf.ts`, no download) with a ring of 20 to 22 square markers (ArUco MIP 36h12, 28 mm, `mat.ts` has their places) round a free middle where the object stands, and a 10 cm bar to check the print scale. The ids differ between A4 and Letter, so the photos say which sheet was used.
+The way to scan an object on phones without AR tracking (on phones with it, only for developers): "On the scan mat" (`Room.objectMode = 'mat'`, `MAT_PROFILE` in `kinds.ts`). The user prints a sheet (A4 or Letter, made on the device by `mat-pdf.ts`, no download) with a ring of 20 to 22 square markers (ArUco MIP 36h12, 28 mm, `mat.ts` has their places) round a free middle where the object stands, and a 10 cm bar to check the print scale. The ids differ between A4 and Letter, so the photos say which sheet was used.
 
 Every photo that shows two or more markers says exactly where the camera was, whatever the object looks like, so plain and single-color objects (which the hand pattern cannot place) work, and the mat gives the scale: no tape value is required. The sheet may lie on a table while the user walks round it, or turn on a plate in front of a still phone.
 
@@ -96,7 +96,7 @@ Every photo that shows two or more markers says exactly where the camera was, wh
 
 ### With AR tracking (ar pattern)
 
-Where the browser offers it (Android Chrome with ARCore: WebXR `immersive-ar` with `camera-access`, `dom-overlay` and `hit-test`), "With augmented reality" (`Room.objectMode = 'ar'`, `AR_PROFILE` in `kinds.ts`) is offered first when creating an object. The phone's AR tracking says where the camera is for every photo, in meters, whatever the object looks like: no mat, no compass. The object stands on a table and the user walks round it (it does not work for an object turned in the hand: AR follows the phone, not the object).
+Where the browser offers it (Android Chrome with ARCore: WebXR `immersive-ar` with `camera-access`, `dom-overlay` and `hit-test`), "With augmented reality" (`Room.objectMode = 'ar'`, `AR_PROFILE` in `kinds.ts`) is the only way offered when creating an object (the scan mat, the compass orbit and turning it in the hand show only with developer options). The phone's AR tracking says where the camera is for every photo, in meters, whatever the object looks like: no mat, no compass. The object stands on a table and the user walks round it (it does not work for an object turned in the hand: AR follows the phone, not the object).
 
 - Session (`ar-session.ts`, thin): the camera shows through a cleared WebGL layer and the capture controls are the DOM overlay. The camera picture is read on request inside the frame callback: the camera texture is drawn into a framebuffer of the size asked for (a 96 × 128 thumbnail for sharpness, the full picture, 864 × 1920 on a Galaxy A22, for a photo) and read back, with the pose of the same frame (`Shot.ar`: the view's `transform.matrix` and `projectionMatrix`). The texture follows the GL convention (first row at the bottom), so rows are flipped (`flipRows`).
 - Choosing the object: the tap is outlined (MagicTouch); a hit test just below the outline's box finds the table in front of its base, and the ray through the outline gives a point at its front (`objectPoint`), pushed back by a third of its width and lowered half way (`middleGuess`): `Room.arTarget`. The outline is made again from the tap and points at the middle and half way down (`promptPoints`, `selectParts` in `selection.ts`), because the outline model often stops where a plain object's lit top meets its shaded side.
@@ -117,7 +117,7 @@ On a phone with AR tracking (Android Chrome with ARCore), a new indoor room is s
 
 ### Fewer choices
 
-- Objects: on a phone with AR, AR is chosen and the other ways (scan mat, in the hand) fold under "Other ways"; the compass orbit, which AR replaces, shows only with developer options. Without AR the four ways stay as they were (the compass orbit is then the only way to scan furniture).
+- Objects: on a phone with AR, AR is the only way offered; the scan mat, the compass orbit and turning it in the hand show only with developer options. Without AR the scan mat is the default, the compass orbit stays (the only way to scan furniture there), and turning it in the hand is for developers only (it fails on small or plain objects). When processing fails for an object captured another way, "Scan again another way" switches it to AR (or the mat), keeping its name and measurements.
 - Settings → For developers (`dev.ts`, off by default) holds the AR tracking test.
 - A test fails if a UI string is no longer used anywhere (`tests/i18n.test.ts`).
 
