@@ -4,6 +4,8 @@ import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href } from '../router';
 import { icons } from '../ui';
+import { MAT_PAPERS, type MatPaper } from '../mat';
+import { downloadMat } from './mat-sheet';
 
 /**
  * The screen before the camera opens: a picture and three short steps instead of a paragraph
@@ -13,7 +15,7 @@ import { icons } from '../ui';
 export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown): Promise<void> {
   const kind = kindOf(room);
   const profile = profileOf(room);
-  const steps = (pattern: 'sphere' | 'orbit' | 'hand') =>
+  const steps = (pattern: 'sphere' | 'orbit' | 'hand' | 'mat') =>
     `<ol class="coach-steps">${[1, 2, 3]
       .map(
         (n) =>
@@ -28,20 +30,24 @@ export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown)
         ? `${orbitPlan()}${steps('orbit')}`
         : profile.pattern === 'hand'
           ? steps('hand')
-          : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
+          : profile.pattern === 'mat'
+            ? `${matPlan()}${steps('mat')}${matDownloads()}`
+            : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
   const tips =
     profile.pattern === 'hand'
       ? t('coach.tips.hand')
-      : kind === 'object'
-        ? t('coach.tips.object')
-        : kind === 'facade' || kind === 'outdoor'
-          ? ''
-          : t('coach.tips');
+      : profile.pattern === 'mat'
+        ? t('coach.tips.mat')
+        : kind === 'object'
+          ? t('coach.tips.object')
+          : kind === 'facade' || kind === 'outdoor'
+            ? ''
+            : t('coach.tips');
 
   root.innerHTML = `<div class="coach">
       <div class="topbar"><a class="icon-button" href="${href({ name: 'space', id: room.id })}" aria-label="${t('common.close')}">${icons.close()}</a><span class="muted">${escapeHtml(room.name)}</span></div>
       <main class="content">
-        <h1>${t(profile.pattern === 'hand' ? 'coach.title.hand' : (`coach.title.${kind}` as MessageKey))}</h1>
+        <h1>${t(profile.pattern === 'hand' ? 'coach.title.hand' : profile.pattern === 'mat' ? 'coach.title.mat' : (`coach.title.${kind}` as MessageKey))}</h1>
         ${body}
       </main>
       <div class="bottom-action">
@@ -50,6 +56,7 @@ export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown)
       </div>
     </div>`;
 
+  wireMatDownloads(root);
   return new Promise((resolve) => {
     $(root, '[data-act=start]').addEventListener('click', () => {
       onStart();
@@ -82,6 +89,47 @@ function orbitPlan(): string {
       <rect class="dg-base" x="118" y="110" width="7" height="50"/>
       <rect class="dg-base" x="215" y="110" width="7" height="50"/>
       ${phones}</svg>`;
+}
+
+/**
+ * The scan mat seen from the side: the sheet on a table, the object on it, and the phone at its
+ * three heights (1 highlighted), each looking at the object.
+ */
+function matPlan(): string {
+  const heights = [
+    { x: 292, y: 40, n: 2 },
+    { x: 300, y: 92, n: 1 },
+    { x: 304, y: 132, n: 3 },
+  ];
+  const phones = heights
+    .map(
+      ({ x, y, n }) =>
+        `<line class="sight" x1="${x - 15}" y1="${y}" x2="170" y2="138"/>` +
+        `<circle cx="${x}" cy="${y}" r="15" class="${n === 1 ? 'place-now' : 'place-next'}"/>` +
+        `<text x="${x}" y="${y + 5}" text-anchor="middle" class="${n === 1 ? 'place-now-text' : 'place-next-text'}">${n}</text>`,
+    )
+    .join('');
+  return `<svg class="coach-plan" viewBox="0 0 340 200" role="img" aria-label="${t('coach.mat.plan')}">
+      <rect class="dg-base" x="30" y="160" width="280" height="8" rx="2"/>
+      <rect class="mat-sheet" x="95" y="152" width="150" height="6"/>
+      <rect class="dg-base" x="150" y="122" width="40" height="30" rx="3"/>
+      ${phones}</svg>`;
+}
+
+/** Links to the printable scan mat, in both paper sizes. */
+export function matDownloads(): string {
+  return `<p class="muted small">${t('mat.print.intro')}</p>
+    <div class="actions-row">${MAT_PAPERS.map(
+      (paper) =>
+        `<button type="button" class="secondary" data-mat-paper="${paper}">${t(`mat.print.${paper}`)}</button>`,
+    ).join('')}</div>`;
+}
+
+/** Wires the scan mat links inside `root` (any screen that shows `matDownloads`). */
+export function wireMatDownloads(root: HTMLElement) {
+  root
+    .querySelectorAll<HTMLButtonElement>('[data-mat-paper]')
+    .forEach((button) => button.addEventListener('click', () => downloadMat(button.dataset.matPaper as MatPaper)));
 }
 
 /** Top view of a space with numbered places around it (1 highlighted). */

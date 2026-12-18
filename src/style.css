@@ -1165,6 +1165,12 @@ button.busy {
   stroke-width: 1.5;
   stroke-dasharray: 3 4;
 }
+.coach-plan .mat-sheet {
+  fill: #f4f4f4;
+  stroke: #111;
+  stroke-width: 3;
+  stroke-dasharray: 8 5;
+}
 .coach-plan .place-now {
   fill: var(--accent);
 }
@@ -1586,4 +1592,9 @@ progress {
   .viewer-canvas {
     height: min(70vh, 760px);
   }
+}
+
+.mat-downloads .actions-row,
+.coach .actions-row {
+  margin-top: 6px;
 }

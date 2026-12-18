@@ -1,4 +1,4 @@
-import { profileOf, type CaptureKind, type ObjectMode } from './kinds';
+import { hasRings, profileOf, type CaptureKind, type ObjectMode } from './kinds';
 import { DEFAULT_ROWS } from './spots';
 
 /**
@@ -40,7 +40,7 @@ export function captureProgress(
 ): CaptureProgress {
   const profile = profileOf(typeof space === 'string' ? { kind: space } : space);
   const shots = shotsPerSpot.reduce((sum, n) => sum + n, 0);
-  if (profile.pattern === 'orbit') {
+  if (hasRings(profile.pattern)) {
     // Ring i needs rings[i].minShots, as the passes of the path pattern.
     const done = profile.rings.filter((ring, i) => (shotsPerSpot[i] ?? 0) >= ring.minShots).length;
     return { done, total: profile.rings.length, shots };

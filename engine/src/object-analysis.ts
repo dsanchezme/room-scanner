@@ -12,7 +12,7 @@ import {
 import type { CameraPose } from './colmap';
 import { median, mulMat, mulMatVec, quantileSorted, rotationBetween, rotY, type Mat3, type Vec3 } from './math';
 import type { ModelResult, WarningCode } from '../../src/model-format';
-import { objectScaleSamples } from '../../src/scale';
+import { MAT_SCALE_KEY, objectScaleSamples, scaleFromReference } from '../../src/scale';
 
 /**
  * Turns the reconstruction of a scanned object (photos taken walking around it) into the object
@@ -214,6 +214,8 @@ export function analyzeObject(input: {
    * when known (`silhouette.ts`); otherwise the camera's own viewing direction is used.
    */
   targets?: readonly (Vec3 | null)[];
+  /** Meters per reconstruction unit from the scan mat (`scaleFromCenters`), for an object photographed on it. */
+  matFactor?: number | null;
 }): ObjectAnalysis {
   if (input.points.length < 30) throw new Error('Too few points to measure the object');
   const up = estimateUp(input.cameras);
@@ -229,11 +231,18 @@ export function analyzeObject(input: {
   const ground = aim && radius > 0 ? supportHeight(p1, aim, radius) : null;
   const found = aim && ground != null ? locateObject(p1, aim, radius, ground) : null;
   if (!aim || ground == null || !found) return notFound(p1, upright, aim, input.measures);
-  return measureObject(found.points, ground, upright, input.measures, {
-    margin: radius * CELL,
-    // Just above the surface, so the floor goes and the feet of the object stay.
-    minY: radius * BIN * 0.5,
-  });
+  return measureObject(
+    found.points,
+    ground,
+    upright,
+    input.measures,
+    {
+      margin: radius * CELL,
+      // Just above the surface, so the floor goes and the feet of the object stay.
+      minY: radius * BIN * 0.5,
+    },
+    input.matFactor ?? null,
+  );
 }
 
 /**
@@ -293,6 +302,8 @@ function measureObject(
   upright: Mat3,
   measures: readonly TapeMeasure[],
   box: { margin: number; minY: number },
+  /** Meters per unit from the scan mat; the tape then only checks it. */
+  matFactor: number | null = null,
 ): ObjectAnalysis {
   const tape = tapeOf(measures);
   let yaw = wallAngle(points);
@@ -313,7 +324,9 @@ function measureObject(
   const ext = { long: x1 - x0, short: z1 - z0, height: top - ground };
 
   const warnings: WarningCode[] = [];
-  const scaleInfo = solveScale(objectScaleSamples(measures, ext));
+  const samples = objectScaleSamples(measures, ext);
+  const scaleInfo =
+    matFactor != null ? scaleFromReference({ key: MAT_SCALE_KEY, factor: matFactor }, samples) : solveScale(samples);
   if (scaleInfo.factor == null) warnings.push('noScale');
   else if ((scaleInfo.spread ?? 0) > 0.1) warnings.push('scaleDisagrees');
   const f = scaleInfo.factor;

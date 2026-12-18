@@ -33,6 +33,8 @@ export interface Capture {
     spot?: number;
     target?: { x: number; y: number } | null;
     mask?: string | null;
+    /** Scan mat captures (pattern `mat`): the camera center the mat gave, meters, if it placed the photo. */
+    mat?: { center: [number, number, number] } | null;
   }[];
 }
 
@@ -49,6 +51,14 @@ export const PHOTO_PATH = /^photos\/[\w-]{1,64}\.jpe?g$/i;
 export const MASK_PATH = /^masks\/[\w-]{1,64}\.png$/i;
 
 const share = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+
+/** A camera center from the scan mat, if the manifest gives a sound one (within 10 m of the mat). */
+function parseMat(raw: unknown): { center: [number, number, number] } | null {
+  const center = (raw as { center?: unknown } | null)?.center;
+  if (!Array.isArray(center) || center.length !== 3) return null;
+  const ok = center.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 10);
+  return ok ? { center: [center[0], center[1], center[2]] as [number, number, number] } : null;
+}
 
 /** The object's center in a photo, if the manifest gives a sound one. */
 function parseTarget(raw: unknown): { x: number; y: number } | null {
@@ -73,6 +83,7 @@ export function parseManifest(raw: unknown): Capture {
     spot?: unknown;
     target?: unknown;
     mask?: unknown;
+    mat?: unknown;
   };
   const photos = (m.shots as RawShot[]).map((s, i) => {
     if (typeof s?.file !== 'string' || !PHOTO_PATH.test(s.file)) {
@@ -88,6 +99,7 @@ export function parseManifest(raw: unknown): Capture {
       spot: Number.isInteger(s.spot) && (s.spot as number) >= 0 ? (s.spot as number) : 0,
       target: parseTarget(s.target),
       mask: typeof s.mask === 'string' ? s.mask : null,
+      mat: parseMat(s.mat),
     };
   });
   if (new Set(photos.map((p) => p.file)).size !== photos.length) throw new ManifestError('Duplicate photo names');

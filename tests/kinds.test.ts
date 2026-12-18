@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CAPTURE_KINDS, HAND_PROFILE, KIND_PROFILES, SPACE_KINDS, kindOf, profileOf } from '../src/kinds';
+import {
+  CAPTURE_KINDS,
+  HAND_PROFILE,
+  hasRings,
+  KIND_PROFILES,
+  MAT_PROFILE,
+  SPACE_KINDS,
+  kindOf,
+  profileOf,
+} from '../src/kinds';
 import { measuresFor, MEASURE_KEYS } from '../src/db';
 
 describe('space kinds', () => {
@@ -75,5 +84,20 @@ describe('profileOf', () => {
     expect(HAND_PROFILE.pattern).toBe('hand');
     expect(HAND_PROFILE.turns.map((t) => t.id)).toEqual(['upright', 'side', 'flipped']);
     expect(HAND_PROFILE.measures).toEqual(KIND_PROFILES.object.measures);
+  });
+});
+
+describe('the scan mat plan', () => {
+  it('goes round the object in rings, read from the mat, and needs no tape', () => {
+    expect(profileOf({ kind: 'object', objectMode: 'mat' })).toBe(MAT_PROFILE);
+    expect(profileOf({ kind: 'room', objectMode: 'mat' })).toBe(KIND_PROFILES.room);
+    expect(MAT_PROFILE.pattern).toBe('mat');
+    expect(hasRings('mat')).toBe(true);
+    expect(hasRings('orbit')).toBe(true);
+    expect(hasRings('hand')).toBe(false);
+    expect(MAT_PROFILE.rings.map((r) => r.id)).toEqual(['middle', 'high', 'low']);
+    // Markers seen from too low cannot be read.
+    expect(Math.max(...MAT_PROFILE.rings.map((r) => r.pitchDeg + r.toleranceDeg))).toBeLessThanOrEqual(-14);
+    expect(MAT_PROFILE.measures.every((m) => !m.required)).toBe(true);
   });
 });

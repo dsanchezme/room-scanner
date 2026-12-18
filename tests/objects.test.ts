@@ -37,6 +37,14 @@ describe('object library', () => {
     expect(isObjectScan(newObject('Chair'))).toBe(true);
     expect(newObject('Mug', 0, 'hand').objectMode).toBe('hand');
     expect(newObject('Chair').objectMode).toBeUndefined();
+    const block = newObject('Block', 0, 'mat');
+    expect(block.objectMode).toBe('mat');
+    // The mat gives the scale: no tape value is required.
+    expect(block.measures.map((m) => [m.key, m.required])).toEqual([
+      ['objectLength', false],
+      ['objectWidth', false],
+      ['objectHeight', false],
+    ]);
     expect(isObjectScan(newRoom('p1', 'Kitchen', '1'))).toBe(false);
   });
 });

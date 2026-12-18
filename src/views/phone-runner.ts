@@ -38,12 +38,13 @@ async function run(room: Room): Promise<void> {
     roomName: room.name,
     floor: room.floor,
     measures: room.measures.map(({ key, valueCm }) => ({ key, valueCm })),
-    shots: shots.map(({ blob, headingDeg, pitchDeg, spot, mask }) => ({
+    shots: shots.map(({ blob, headingDeg, pitchDeg, spot, mask, mat }) => ({
       blob,
       headingDeg,
       pitchDeg,
       spot,
       mask: mask ?? null,
+      mat: mat ?? null,
     })),
     pattern: profileOf(room).pattern,
     modelUrl: new URL(SEGMENT_MODEL_PATH, location.href).href,

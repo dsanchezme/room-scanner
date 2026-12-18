@@ -134,3 +134,44 @@ describe('buildManifest for an object chosen by tapping it', () => {
     expect(buildManifest(newObject('Mug', 0, 'hand'), [], new Date(0), 'd').capture.pattern).toBe('hand');
   });
 });
+
+describe('buildManifest on the scan mat', () => {
+  it('writes where the mat placed each photo, for the engine to take the scale from', async () => {
+    const { MAT_LAYOUTS, markerCorners, projectMat, cameraCenter } = await import('../src/mat');
+    const { poseLookingAt } = await import('./synthetic-mat');
+    const object = newObject('Sample block', 0, 'mat');
+    const layout = MAT_LAYOUTS.letter;
+    const poses = Array.from({ length: 6 }, (_, i) => poseLookingAt(i * 60, -40, 0.45, [0, 0, 0]));
+    const shots: Shot[] = poses.map((pose, i) => ({
+      id: `s${i}`,
+      roomId: object.id,
+      blob: new Blob(),
+      width: 1600,
+      height: 1200,
+      takenAt: i,
+      headingDeg: null,
+      pitchDeg: null,
+      spot: 0,
+      sharpness: 1,
+      stepsSinceLast: 0,
+      auto: true,
+      mat: layout.markers.map((m) => ({
+        id: m.id,
+        corners: markerCorners(layout, m).map((p) => {
+          const [x, y] = projectMat(pose, 0.8, p)!;
+          return [x * 1600 + 800, y * 1600 + 600] as [number, number];
+        }),
+      })),
+    }));
+    shots.push({ ...shots[0], id: 'blind', mat: [] });
+    const manifest = buildManifest(object, shots, new Date(0), 'd');
+    expect(manifest.capture.pattern).toBe('mat');
+    poses.forEach((pose, i) => {
+      const truth = cameraCenter(pose);
+      manifest.shots[i].mat!.center.forEach((v, k) => expect(Math.abs(v - truth[k])).toBeLessThan(0.002));
+    });
+    expect(manifest.shots[6].mat).toBeNull();
+    // Other captures carry no mat field at all.
+    expect('mat' in buildManifest(newObject('Chair', 0), [shots[0]], new Date(0), 'd').shots[0]).toBe(false);
+  });
+});

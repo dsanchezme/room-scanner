@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { GeoPoint } from './projects';
-import { KIND_PROFILES, type CaptureKind, type ObjectMode } from './kinds';
+import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode } from './kinds';
+import type { MatSighting } from './mat';
 import { OBJECT_LIBRARY_ID } from './objects';
 import type { ModelBox, ModelResult } from './model-format';
 import { stampOf, type LocalPlan, type LocalState, type Tombstone } from './sync';
@@ -90,6 +91,11 @@ export interface Shot {
   target?: { x: number; y: number; box: { x: number; y: number; w: number; h: number } };
   /** That object's outline in this photo (PNG, black and white, `png.ts`); added once computed. */
   mask?: Blob;
+  /**
+   * Scan mat captures: the mat's markers found in this photo (`mat.ts`), corners in the photo's
+   * pixels; added once computed. An empty list means the photo was looked at and shows none.
+   */
+  mat?: MatSighting[];
 }
 
 /**
@@ -267,7 +273,12 @@ export function newRoom(
 /** A new scanned object in the object library: no project, no floor. */
 export function newObject(name: string, now = Date.now(), mode: ObjectMode = 'orbit'): Room {
   const object = newRoom(OBJECT_LIBRARY_ID, name, '', 'object', now);
-  return mode === 'hand' ? { ...object, objectMode: 'hand' } : object;
+  if (mode === 'orbit') return object;
+  const withMode: Room = { ...object, objectMode: mode };
+  return {
+    ...withMode,
+    measures: profileOf(withMode).measures.map(({ key, required }) => ({ key, required, valueCm: null })),
+  };
 }
 
 /** Scanned objects of the library, newest first. */
@@ -416,6 +427,15 @@ export async function setShotMask(id: string, target: NonNullable<Shot['target']
   const tx = (await db()).transaction('shots', 'readwrite');
   const shot = await tx.store.get(id);
   if (shot) await tx.store.put({ ...shot, target, mask });
+  await tx.done;
+  return !!shot;
+}
+
+/** Keeps the scan mat's markers found in a photo (`Shot.mat`). False if the photo is gone. */
+export async function setShotMat(id: string, sightings: MatSighting[]) {
+  const tx = (await db()).transaction('shots', 'readwrite');
+  const shot = await tx.store.get(id);
+  if (shot) await tx.store.put({ ...shot, mat: sightings });
   await tx.done;
   return !!shot;
 }

@@ -14,6 +14,7 @@ import { parsePly } from './ply';
 import { parseCamerasTxt, SilhouetteFilter, targetDirection, type SilhouetteView } from './silhouette';
 import { decodeMaskPng, encodeMaskPng } from '../../src/png';
 import { resizeMask } from '../../src/segment';
+import { scaleFromCenters } from '../../src/mat';
 import type { Capture } from './manifest';
 import { candidates, runProgram } from './runner';
 import type { FileJobStore } from './store';
@@ -122,6 +123,7 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
               cameras,
               measures: capture.measures,
               targets: chosen.targets,
+              matFactor: matScale(capture, cameras),
             });
         crop = object.crop;
         analysis = object;
@@ -234,6 +236,21 @@ export async function writeColmapMasks(
 }
 
 /** The cameras of the photos of the first turn (`spot` 0). */
+/**
+ * For an object photographed on the scan mat, meters per unit of COLMAP's model: where the mat
+ * and COLMAP each put the same cameras (`scaleFromCenters`). Null for other captures, or when
+ * too few photos have both.
+ */
+export function matScale(capture: Capture, cameras: readonly CameraPose[]): number | null {
+  if (capture.pattern !== 'mat') return null;
+  const byName = new Map(capture.photos.map((p) => [p.file.slice('photos/'.length), p]));
+  const pairs = cameras.flatMap((pose) => {
+    const center = byName.get(pose.name)?.mat?.center;
+    return center ? [{ model: pose.center, mat: center }] : [];
+  });
+  return scaleFromCenters(pairs);
+}
+
 export function firstTurn(capture: Capture, cameras: readonly CameraPose[]): CameraPose[] {
   const first = new Set(capture.photos.filter((p) => (p.spot ?? 0) === 0).map((p) => p.file.slice('photos/'.length)));
   return cameras.filter((c) => first.has(c.name));
