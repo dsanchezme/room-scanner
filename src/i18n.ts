@@ -630,6 +630,12 @@ const es = {
   'arCapture.startOver.body':
     'Las fotos anteriores se ubicaron en otra sesión de realidad aumentada y no se pueden combinar con las nuevas. Al empezar se borran.',
   'arCapture.startOver.go': 'Borrar y empezar',
+  'process.rescan': 'Escanear de nuevo con otro método',
+  'process.rescan.title': '¿Escanear de nuevo?',
+  'process.rescan.body':
+    'Este objeto se escaneará con realidad aumentada (o con el tapete si el teléfono no la tiene): el objeto sobre una mesa y tú caminando alrededor. Se conservan el nombre y las medidas; las fotos actuales se borran.',
+  'process.rescan.go': 'Borrar fotos y escanear',
+  'process.phone.retry': 'Intentar de nuevo',
   'process.phone.ar.hint':
     'Sin otro equipo y sin enviar las fotos a ningún lado. La realidad aumentada ubica cada foto y da el tamaño real; la forma sale del contorno del objeto, así que los huecos pueden verse rellenos.',
   'process.phone.hand.hint':
@@ -1287,6 +1293,12 @@ const en: Record<MessageKey, string> = {
   'arCapture.startOver.body':
     'The earlier photos were placed in another augmented reality session and cannot be combined with new ones. Starting deletes them.',
   'arCapture.startOver.go': 'Delete and start',
+  'process.rescan': 'Scan again another way',
+  'process.rescan.title': 'Scan again?',
+  'process.rescan.body':
+    'This object will be scanned with augmented reality (or with the scan mat if the phone has none): the object on a table while you walk round it. Its name and measurements are kept; the current photos are deleted.',
+  'process.rescan.go': 'Delete photos and scan',
+  'process.phone.retry': 'Try again',
   'process.phone.ar.hint':
     "No other equipment, and the photos are not sent anywhere. Augmented reality places each photo and gives the real size; the shape comes from the object's outline, so hollows may come out filled.",
   'process.phone.hand.hint':

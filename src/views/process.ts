@@ -1,11 +1,12 @@
 import { profileOf } from '../kinds';
-import { getRoom, saveRoom, type Room } from '../db';
+import { deleteShots, getRoom, saveRoom, withObjectMode, type Room } from '../db';
 import { buildRoomZip, shareOrDownload } from '../export';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
 import { t, tn } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href, parseRoute } from '../router';
-import { frame, icons, loadingLine, spinner, toast, topBar, withBusy } from '../ui';
+import { frame, icons, loadingLine, openSheet, spinner, toast, topBar, withBusy } from '../ui';
+import { ArSession } from '../ar-session';
 import { formatDate, loadFacts, runText, tabOfCapture } from './common';
 import { captureProgress } from '../status';
 import { isActive, uploads, type UploadState } from '../uploads';
@@ -218,14 +219,51 @@ function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
       ${
         run?.phase === 'done'
           ? `<a class="primary" href="${href({ name: 'view', id: room.id })}">${t('space.cta.view')}</a>`
-          : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`
+          : run?.phase === 'failed' && pattern !== 'ar'
+            ? `<span class="actions"><button class="primary" data-act="rescan">${t('process.rescan')}</button>
+               <button class="secondary" data-act="this-phone">${t('process.phone.retry')}</button></span>`
+            : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`
       }
     </div>`;
     slot.querySelector('[data-act=this-phone]')?.addEventListener('click', () => void processOnPhone(room));
+    slot.querySelector('[data-act=rescan]')?.addEventListener('click', () => void rescan(room));
   };
   render(phoneRuns.get(room.id));
   const stop = phoneRuns.subscribe((run) => {
     if (!slot.isConnected) return stop();
     if (run.roomId === room.id) render(run);
   });
+}
+
+/**
+ * A way of capturing that failed for this object is not a dead end: it is scanned again the
+ * surest way this phone has (AR tracking, else the scan mat), keeping its name and measurements.
+ * The old photos are deleted, after the user agrees.
+ */
+async function rescan(room: Room) {
+  const title = t('process.rescan.title');
+  const { sheet, close } = openSheet(
+    `<div class="sheet-form">
+      <h2>${title}</h2>
+      <p class="muted">${t('process.rescan.body')}</p>
+      <div class="actions">
+        <button class="primary" data-act="go">${t('process.rescan.go')}</button>
+        <button class="secondary" data-act="cancel">${t('common.cancel')}</button>
+      </div>
+    </div>`,
+    title,
+  );
+  const go = sheet.querySelector<HTMLButtonElement>('[data-act=go]')!;
+  go.addEventListener(
+    'click',
+    () =>
+      void withBusy(go, t('common.saving'), async () => {
+        const mode = (await ArSession.supported()) ? 'ar' : 'mat';
+        await deleteShots(room.id);
+        await saveRoom(withObjectMode(room, mode));
+        phoneRuns.forget(room.id);
+        close();
+        location.hash = href({ name: 'capture', id: room.id });
+      }),
+  );
 }

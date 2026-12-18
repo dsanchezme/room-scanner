@@ -115,6 +115,11 @@ export class PcRunTracker {
     this.set({ ...run, phase: 'done', progress: 1, enginePhase: null });
   }
 
+  /** Forgets a space's run that is over (its capture is being redone). */
+  forget(roomId: string) {
+    if (!isRunActive(this.runs.get(roomId))) this.runs.delete(roomId);
+  }
+
   private set(run: PcRun) {
     this.runs.set(run.roomId, run);
     this.listeners.forEach((listener) => listener(run));

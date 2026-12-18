@@ -297,6 +297,24 @@ export function newObject(name: string, now = Date.now(), mode: ObjectMode = 'or
   };
 }
 
+/**
+ * The object set to be scanned another way (after a way that failed for it): the measurements its
+ * new way asks for keep the values already taken, and where an AR capture found it is dropped.
+ */
+export function withObjectMode(object: Room, mode: ObjectMode): Room {
+  const switched: Room = { ...object, objectMode: mode };
+  delete switched.arTarget;
+  const taken = new Map(object.measures.map((m) => [m.key, m.valueCm]));
+  return {
+    ...switched,
+    measures: profileOf(switched).measures.map(({ key, required }) => ({
+      key,
+      required,
+      valueCm: taken.get(key) ?? null,
+    })),
+  };
+}
+
 /** Scanned objects of the library, newest first. */
 export function listObjects() {
   return listRooms(OBJECT_LIBRARY_ID);

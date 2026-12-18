@@ -82,7 +82,7 @@ function openNewObject() {
             <span><strong>${t('newObject.mode.mat')}</strong><span class="muted small">${t('newObject.mode.mat.hint')}</span></span></label>
           <label class="kind-option" data-role="orbit-option"><input type="radio" name="mode" value="orbit">
             <span><strong>${t('newObject.mode.orbit')}</strong><span class="muted small">${t('newObject.mode.orbit.hint')}</span></span></label>
-          <label class="kind-option"><input type="radio" name="mode" value="hand">
+          <label class="kind-option" data-role="hand-option" ${isDeveloper() ? '' : 'hidden'}><input type="radio" name="mode" value="hand">
             <span><strong>${t('newObject.mode.hand')}</strong><span class="muted small">${t('newObject.mode.hand.hint')}</span></span></label>
           </div>
         </details>
@@ -97,8 +97,9 @@ function openNewObject() {
     t('newObject.title'),
   );
   wireMatDownloads(sheet);
-  // Where the browser has AR tracking (Android Chrome with ARCore) it is chosen for the user and the
-  // other ways fold away; the compass orbit, which AR replaces, then shows only to developers.
+  // Where the browser has AR tracking (Android Chrome with ARCore) it is the only way offered: it
+  // places every photo whatever the object looks like. The other ways (the scan mat for phones
+  // without AR, the compass orbit, turning it in the hand) then show only to developers.
   void ArSession.supported().then((supported) => {
     const option = sheet.querySelector<HTMLElement>('[data-role=ar-option]');
     if (!supported || !option) return;
@@ -107,7 +108,10 @@ function openNewObject() {
     const others = sheet.querySelector<HTMLDetailsElement>('.other-modes')!;
     others.open = false;
     others.querySelector('summary')!.hidden = false;
-    if (!isDeveloper()) sheet.querySelector<HTMLElement>('[data-role=orbit-option]')!.hidden = true;
+    if (!isDeveloper()) {
+      others.hidden = true;
+      sheet.querySelector<HTMLElement>('.mat-downloads')!.hidden = true;
+    }
   });
   sheet.querySelector('form')!.addEventListener('submit', async (e) => {
     e.preventDefault();
