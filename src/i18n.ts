@@ -573,6 +573,36 @@ const es = {
   'process.phone.mat.hint':
     'Sin otro equipo y sin enviar las fotos a ningún lado. El tapete ubica cada foto y da el tamaño real; la forma sale del contorno del objeto, así que los huecos pueden verse rellenos.',
   'error.noMat': 'el tapete no se vio en suficientes fotos; deja ver al menos dos cuadros en cada foto',
+  'error.noAr': 'muy pocas fotos tienen la ubicación de la realidad aumentada; escanea de nuevo',
+  'newObject.mode.ar': 'Con realidad aumentada',
+  'newObject.mode.ar.hint':
+    'El teléfono sabe dónde está en cada foto y mide el tamaño real. Pon el objeto sobre una mesa y camina alrededor.',
+  'coach.title.ar': 'Escanea el objeto con realidad aumentada, en 3 vueltas',
+  'coach.ar.1': 'Pon el objeto sobre una mesa',
+  'coach.ar.1.hint': 'Con buena luz y espacio para caminar alrededor. Una mesa con algo de textura ayuda.',
+  'coach.ar.2': 'Mueve el teléfono, luego toca el objeto',
+  'coach.ar.2.hint': 'Mueve el teléfono despacio unos segundos para que encuentre la mesa, y toca el objeto.',
+  'coach.ar.3': 'Da 3 vueltas a unos 30 a 50 cm',
+  'coach.ar.3.hint': 'A la altura del pecho, desde arriba y más abajo. Sigue la flecha: las fotos se toman solas.',
+  'coach.tips.ar':
+    'Hazlo de una vez: si cierras la cámara, la próxima vez se empieza de nuevo. No hace falta cinta métrica.',
+  'guide.arLost': 'El teléfono perdió su ubicación. Muévelo despacio apuntando a la mesa.',
+  'arCapture.starting': 'Abriendo la realidad aumentada…',
+  'arCapture.unsupported':
+    'Este teléfono o navegador no ofrece realidad aumentada con acceso a la cámara. Elige otro modo para este objeto.',
+  'arCapture.failed':
+    'No se pudo abrir la realidad aumentada. Cierra otras aplicaciones de cámara e inténtalo de nuevo.',
+  'arCapture.noDetection':
+    'No se pudo cargar la detección de objetos, así que no se puede escanear. Cierra e inténtalo de nuevo.',
+  'arCapture.locating': 'Ubicando el objeto sobre la mesa…',
+  'arCapture.noSurface':
+    'No se encontró la mesa bajo el objeto. Mueve el teléfono despacio para que la vea y vuelve a tocar el objeto.',
+  'arCapture.startOver.title': '¿Empezar de nuevo?',
+  'arCapture.startOver.body':
+    'Las fotos anteriores se ubicaron en otra sesión de realidad aumentada y no se pueden combinar con las nuevas. Al empezar se borran.',
+  'arCapture.startOver.go': 'Borrar y empezar',
+  'process.phone.ar.hint':
+    'Sin otro equipo y sin enviar las fotos a ningún lado. La realidad aumentada ubica cada foto y da el tamaño real; la forma sale del contorno del objeto, así que los huecos pueden verse rellenos.',
   'process.phone.hand.hint':
     'Para saber cuánto giró el objeto entre fotos, compara sus detalles: un objeto liso o de un solo color puede no salir.',
   'guide.centerObject': 'Mantén el objeto en el centro de la pantalla.',
@@ -1172,6 +1202,33 @@ const en: Record<MessageKey, string> = {
   'process.phone.mat.hint':
     "No other device needed, and the photos go nowhere. The mat places each photo and gives the real size; the shape comes from the object's outline, so hollows may look filled.",
   'error.noMat': 'the mat was not seen in enough photos; keep at least two squares in view in every photo',
+  'error.noAr': 'too few photos have their place from augmented reality; scan again',
+  'newObject.mode.ar': 'With augmented reality',
+  'newObject.mode.ar.hint':
+    'The phone knows where it is for every photo and measures the real size. Put the object on a table and walk round it.',
+  'coach.title.ar': 'Scan the object with augmented reality, in 3 rounds',
+  'coach.ar.1': 'Put the object on a table',
+  'coach.ar.1.hint': 'In good light, with room to walk round it. A table with some pattern helps.',
+  'coach.ar.2': 'Move the phone, then tap the object',
+  'coach.ar.2.hint': 'Move the phone slowly for a few seconds so it finds the table, then tap the object.',
+  'coach.ar.3': 'Go round it 3 times, 30 to 50 cm away',
+  'coach.ar.3.hint': 'At chest height, from above and lower down. Follow the arrow: the photos take themselves.',
+  'coach.tips.ar': 'Do it in one go: if you close the camera, it starts over next time. No tape measure needed.',
+  'guide.arLost': 'The phone lost track of where it is. Move it slowly, pointing at the table.',
+  'arCapture.starting': 'Starting augmented reality…',
+  'arCapture.unsupported':
+    'This phone or browser does not offer augmented reality with camera access. Choose another mode for this object.',
+  'arCapture.failed': 'Augmented reality could not start. Close other camera apps and try again.',
+  'arCapture.noDetection': 'Object detection could not load, so nothing can be scanned. Close and try again.',
+  'arCapture.locating': 'Finding where the object stands on the table…',
+  'arCapture.noSurface':
+    'The table under the object was not found. Move the phone slowly so it sees it, then tap the object again.',
+  'arCapture.startOver.title': 'Start over?',
+  'arCapture.startOver.body':
+    'The earlier photos were placed in another augmented reality session and cannot be combined with new ones. Starting deletes them.',
+  'arCapture.startOver.go': 'Delete and start',
+  'process.phone.ar.hint':
+    "No other equipment, and the photos are not sent anywhere. Augmented reality places each photo and gives the real size; the shape comes from the object's outline, so hollows may come out filled.",
   'process.phone.hand.hint':
     'To tell how far the object turned between photos it compares their details: a plain or single-color object may not work.',
   'guide.centerObject': 'Keep the object in the middle of the screen.',

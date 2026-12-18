@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { GeoPoint } from './projects';
 import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode } from './kinds';
+import type { ArPlace, ArTarget } from './ar';
 import type { MatSighting } from './mat';
 import { OBJECT_LIBRARY_ID } from './objects';
 import type { ModelBox, ModelResult } from './model-format';
@@ -68,6 +69,8 @@ export interface Room {
   exportedAt?: number;
   /** Last change to the space or its photos (epoch ms); set by `saveRoom`. */
   updatedAt?: number;
+  /** AR captures: where the chosen object is in the AR session's space (`ar.ts`). */
+  arTarget?: ArTarget;
 }
 
 export interface Shot {
@@ -96,6 +99,8 @@ export interface Shot {
    * pixels; added once computed. An empty list means the photo was looked at and shows none.
    */
   mat?: MatSighting[];
+  /** AR captures: where the camera was and its lens, from the phone's AR tracking (`ar.ts`). */
+  ar?: ArPlace;
 }
 
 /**
@@ -438,6 +443,14 @@ export async function setShotMat(id: string, sightings: MatSighting[]) {
   if (shot) await tx.store.put({ ...shot, mat: sightings });
   await tx.done;
   return !!shot;
+}
+
+/** Deletes every photo of a space (an AR capture starting over), in one transaction. */
+export async function deleteShots(roomId: string) {
+  const tx = (await db()).transaction('shots', 'readwrite');
+  for (const key of await tx.store.index('byRoom').getAllKeys(roomId)) await tx.store.delete(key);
+  await tx.done;
+  changed();
 }
 
 export async function listShots(roomId: string) {

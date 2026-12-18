@@ -35,6 +35,7 @@ import type { Mask } from './hull';
 import { resizeMask } from './segment';
 import { objectDetails, textureVerdict, TEXTURE_SIDE } from './texture';
 import { showCoach } from './views/coach';
+import { openArCapture } from './views/ar-capture';
 
 /**
  * Guided capture screen. Three patterns, chosen by the kind of capture (`kinds.ts`):
@@ -49,6 +50,8 @@ import { showCoach } from './views/coach';
  *   - mat:    the orbit's rings round an object standing on the printed scan mat; where the
  *             camera is comes from the mat's markers in the preview (`MatTracker`), and every
  *             photo is searched for them in the background (`MatFinder`) for processing.
+ *   - ar:     the orbit's rings with the phone's AR tracking; a screen of its own
+ *             (`views/ar-capture.ts`), because the camera belongs to the AR session.
  * Stores every photo locally and draws the AR overlay.
  */
 
@@ -82,6 +85,7 @@ interface ImageCaptureLike {
 export async function openCapture(root: HTMLElement, room: Room, onExit: () => void) {
   const kind = kindOf(room);
   const profile = profileOf(room);
+  if (profile.pattern === 'ar') return openArCapture(root, room, onExit);
   const isPath = profile.pattern === 'path';
   const isOrbit = profile.pattern === 'orbit';
   const isHand = profile.pattern === 'hand';

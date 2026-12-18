@@ -41,6 +41,8 @@ export function solveScale(samples: readonly ScaleSample[]): ModelResult['scale'
 
 /** Key of the scan mat as a source of the scale (`mat.ts`). */
 export const MAT_SCALE_KEY = 'scanMat';
+/** Scale source of AR captures: the phone's AR tracking works in meters. */
+export const AR_SCALE_KEY = 'arTracking';
 
 /**
  * The scale given by a reference of known size (the printed scan mat): its factor is used as

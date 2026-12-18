@@ -175,3 +175,37 @@ describe('buildManifest on the scan mat', () => {
     expect('mat' in buildManifest(newObject('Chair', 0), [shots[0]], new Date(0), 'd').shots[0]).toBe(false);
   });
 });
+
+describe('buildManifest with AR tracking', () => {
+  it('writes where AR tracking put each camera, and null for a photo without it', () => {
+    const object = newObject('Sample block', 0, 'ar');
+    const base: Shot = {
+      id: 's0',
+      roomId: object.id,
+      blob: new Blob(),
+      width: 864,
+      height: 1920,
+      takenAt: 0,
+      headingDeg: null,
+      pitchDeg: null,
+      spot: 0,
+      sharpness: 1,
+      stepsSinceLast: 0,
+      auto: true,
+    };
+    const view = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.123456, 1.2, -0.4, 1];
+    const manifest = buildManifest(
+      object,
+      [
+        { ...base, ar: { view, projection: [] } },
+        { ...base, id: 's1' },
+      ],
+      new Date(0),
+      'd',
+    );
+    expect(manifest.capture.pattern).toBe('ar');
+    expect(manifest.shots[0].ar).toEqual({ center: [0.1235, 1.2, -0.4] });
+    expect(manifest.shots[1].ar).toBeNull();
+    expect('ar' in manifest.shots[0] && !('mat' in manifest.shots[0])).toBe(true);
+  });
+});

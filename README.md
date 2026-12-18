@@ -89,7 +89,7 @@ Project layout:
 
 ### Object scanner
 
-The Objects tab scans a single object, for example a table seen in a store: the app guides three rounds around it (chest height, from above, from low down), the PC engine builds its model and cuts it out of the floor and room around it, and one tape value (its longest side) gives it a real scale. A processed object can be placed in any processed space, at its real size, to check whether it fits before buying. See [docs/roadmap.md](docs/roadmap.md).
+The Objects tab scans a single object, for example a table seen in a store: the app guides three rounds around it (chest height, from above, from low down), the PC engine builds its model and cuts it out of the floor and room around it, and one tape value (its longest side) gives it a real scale. A processed object can be placed in any processed space, at its real size, to check whether it fits before buying. On Android phones with ARCore, the default way is with augmented reality: the phone measures where it is for every photo, so no tape value or printed mat is needed. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Security and privacy
 

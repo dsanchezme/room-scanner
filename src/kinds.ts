@@ -12,6 +12,7 @@ import type { MeasureKey } from './db';
  * | facade  | walking path along the sidewalk, 3 passes | facade width            | sequential, mask the sky  |
  * | object  | orbit: walk around it, 3 rings of heights | longest side (+ others) | exhaustive, crop object   |
  * | object  | on the scan mat (`MAT_PROFILE`): 3 rings  | none required           | exhaustive, mat scale     |
+ * | object  | with AR tracking (`AR_PROFILE`): 3 rings  | none required           | exhaustive, AR scale      |
  *
  * An `object` is not a space: it is a single thing (a table, a chair) scanned on its own, kept
  * in the object library rather than in a project (see `objects.ts`). A small object can instead
@@ -25,7 +26,7 @@ export type SpaceKind = (typeof SPACE_KINDS)[number];
 export const CAPTURE_KINDS = [...SPACE_KINDS, 'object'] as const;
 export type CaptureKind = (typeof CAPTURE_KINDS)[number];
 
-export type CapturePattern = 'sphere' | 'path' | 'orbit' | 'hand' | 'mat';
+export type CapturePattern = 'sphere' | 'path' | 'orbit' | 'hand' | 'mat' | 'ar';
 
 /** One walk of a path capture. `facingOffsetDeg` is relative to the heading at the start of the first pass. */
 export interface PathPass {
@@ -163,9 +164,12 @@ export const KIND_PROFILES: Record<CaptureKind, KindProfile> = {
   },
 };
 
-/** How a scanned object is captured: walking around it, turning it in the hand, or on the scan mat. */
-export type ObjectMode = 'orbit' | 'hand' | 'mat';
-export const OBJECT_MODES: readonly ObjectMode[] = ['mat', 'orbit', 'hand'];
+/**
+ * How a scanned object is captured: walking around it with AR tracking, on the scan mat, walking
+ * around it with the compass, or turning it in the hand.
+ */
+export type ObjectMode = 'orbit' | 'hand' | 'mat' | 'ar';
+export const OBJECT_MODES: readonly ObjectMode[] = ['ar', 'mat', 'orbit', 'hand'];
 
 /**
  * A small object turned in the hand in front of a still phone. The sensors cannot say how far
@@ -208,15 +212,34 @@ export const MAT_PROFILE: KindProfile = {
   ],
 };
 
+/**
+ * An object walked round with the phone's AR tracking (ARCore through WebXR, `ar.ts`): it knows
+ * where the phone is from the room itself, in meters, so the object needs no texture, no mat and
+ * no tape. The rings are the orbit's, with the camera's place round the object read from the
+ * tracking instead of the compass.
+ */
+export const AR_PROFILE: KindProfile = {
+  ...MAT_PROFILE,
+  pattern: 'ar',
+  rings: [
+    { id: 'middle', pitchDeg: -35, toleranceDeg: 10, slots: 24, minShots: 18 },
+    { id: 'high', pitchDeg: -60, toleranceDeg: 12, slots: 12, minShots: 9 },
+    { id: 'low', pitchDeg: -15, toleranceDeg: 8, slots: 12, minShots: 9 },
+  ],
+};
+
 /** The capture plan of a space or object, taking an object's mode into account. */
 export function profileOf(space: { kind?: CaptureKind; objectMode?: ObjectMode }): KindProfile {
   const kind = kindOf(space);
   if (kind !== 'object') return KIND_PROFILES[kind];
-  return space.objectMode === 'hand' ? HAND_PROFILE : space.objectMode === 'mat' ? MAT_PROFILE : KIND_PROFILES.object;
+  if (space.objectMode === 'hand') return HAND_PROFILE;
+  if (space.objectMode === 'mat') return MAT_PROFILE;
+  if (space.objectMode === 'ar') return AR_PROFILE;
+  return KIND_PROFILES.object;
 }
 
-/** Whether the pattern goes round the object in rings (walking, or on the scan mat). */
-export const hasRings = (pattern: CapturePattern) => pattern === 'orbit' || pattern === 'mat';
+/** Whether the pattern goes round the object in rings (walking, on the scan mat, or with AR tracking). */
+export const hasRings = (pattern: CapturePattern) => pattern === 'orbit' || pattern === 'mat' || pattern === 'ar';
 
 /** Spaces saved before kinds existed are rooms. */
 export function kindOf(space: { kind?: CaptureKind }): CaptureKind {

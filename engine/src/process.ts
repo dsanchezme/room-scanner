@@ -15,6 +15,7 @@ import { parseCamerasTxt, SilhouetteFilter, targetDirection, type SilhouetteView
 import { decodeMaskPng, encodeMaskPng } from '../../src/png';
 import { resizeMask } from '../../src/segment';
 import { scaleFromCenters } from '../../src/mat';
+import { AR_SCALE_KEY, MAT_SCALE_KEY } from '../../src/scale';
 import type { Capture } from './manifest';
 import { candidates, runProgram } from './runner';
 import type { FileJobStore } from './store';
@@ -124,6 +125,7 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
               measures: capture.measures,
               targets: chosen.targets,
               matFactor: matScale(capture, cameras),
+              scaleKey: capture.pattern === 'ar' ? AR_SCALE_KEY : MAT_SCALE_KEY,
             });
         crop = object.crop;
         analysis = object;
@@ -237,15 +239,16 @@ export async function writeColmapMasks(
 
 /** The cameras of the photos of the first turn (`spot` 0). */
 /**
- * For an object photographed on the scan mat, meters per unit of COLMAP's model: where the mat
- * and COLMAP each put the same cameras (`scaleFromCenters`). Null for other captures, or when
- * too few photos have both.
+ * For an object photographed on the scan mat or walked round with AR tracking, meters per unit
+ * of COLMAP's model: where the mat (or AR) and COLMAP each put the same cameras
+ * (`scaleFromCenters`). Null for other captures, or when too few photos have both.
  */
 export function matScale(capture: Capture, cameras: readonly CameraPose[]): number | null {
-  if (capture.pattern !== 'mat') return null;
+  if (capture.pattern !== 'mat' && capture.pattern !== 'ar') return null;
   const byName = new Map(capture.photos.map((p) => [p.file.slice('photos/'.length), p]));
   const pairs = cameras.flatMap((pose) => {
-    const center = byName.get(pose.name)?.mat?.center;
+    const photo = byName.get(pose.name);
+    const center = capture.pattern === 'ar' ? photo?.ar?.center : photo?.mat?.center;
     return center ? [{ model: pose.center, mat: center }] : [];
   });
   return scaleFromCenters(pairs);

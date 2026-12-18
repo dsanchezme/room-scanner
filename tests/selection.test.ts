@@ -15,6 +15,7 @@ import {
   pickTracked,
   screenToFrame,
   selectAt,
+  selectParts,
   targetOf,
   TargetTracker,
   type NormPoint,
@@ -224,5 +225,47 @@ describe('following the object', () => {
     expect(offCenter({ x: 0.5, y: 0.5 })).toBe(0);
     expect(offCenter({ x: 1, y: 0.5 })).toBe(1);
     expect(offCenter({ x: 0.5, y: 0.25 })).toBe(0.5);
+  });
+});
+
+describe('selectParts', () => {
+  // A box seen from above: its lit top and its shaded side meet with a pixel-wide crack between them.
+  const top = { x: 0.4, y: 0.4, w: 0.2, h: 0.1 };
+  const side = { x: 0.4, y: 0.503, w: 0.2, h: 0.08 };
+  const table = { x: 0, y: 0, w: 1, h: 1 };
+
+  it('joins the faces outlined from several points and closes the crack between them', async () => {
+    const found = (await selectParts(
+      [
+        { x: 0.5, y: 0.45 },
+        { x: 0.5, y: 0.55 },
+      ],
+      frame,
+      fakeModel([top, side]),
+    ))!;
+    expect(found.target.box.y).toBeCloseTo(0.4, 1);
+    expect(found.target.box.y + found.target.box.h).toBeCloseTo(0.583, 1);
+    // One solid region: the crack is gone.
+    const column = Math.floor(0.5 * found.mask.width);
+    const rows = Array.from({ length: found.mask.height }, (_, y) => found.mask.data[y * found.mask.width + column]);
+    const first = rows.indexOf(1);
+    const last = rows.lastIndexOf(1);
+    expect(rows.slice(first, last + 1).every((v) => v === 1)).toBe(true);
+  });
+
+  it('skips points off the frame or on nothing, and a region that took the table', async () => {
+    const calls: NormPoint[] = [];
+    const found = (await selectParts(
+      [
+        { x: 0.5, y: 0.45 },
+        { x: 1.2, y: 0.5 },
+        { x: 0.9, y: 0.9 },
+      ],
+      frame,
+      fakeModel([top, table], calls),
+    ))!;
+    expect(calls).toHaveLength(2);
+    expect(found.target.box.w).toBeCloseTo(0.2, 1);
+    expect(await selectParts([{ x: 0.1, y: 0.1 }], frame, fakeModel([top]))).toBeNull();
   });
 });

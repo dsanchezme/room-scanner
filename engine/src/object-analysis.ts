@@ -214,8 +214,10 @@ export function analyzeObject(input: {
    * when known (`silhouette.ts`); otherwise the camera's own viewing direction is used.
    */
   targets?: readonly (Vec3 | null)[];
-  /** Meters per reconstruction unit from the scan mat (`scaleFromCenters`), for an object photographed on it. */
+  /** Meters per reconstruction unit from the scan mat or AR tracking (`scaleFromCenters`). */
   matFactor?: number | null;
+  /** Where `matFactor` comes from: the scan mat by default, or AR tracking. */
+  scaleKey?: string;
 }): ObjectAnalysis {
   if (input.points.length < 30) throw new Error('Too few points to measure the object');
   const up = estimateUp(input.cameras);
@@ -242,6 +244,7 @@ export function analyzeObject(input: {
       minY: radius * BIN * 0.5,
     },
     input.matFactor ?? null,
+    input.scaleKey,
   );
 }
 
@@ -302,8 +305,9 @@ function measureObject(
   upright: Mat3,
   measures: readonly TapeMeasure[],
   box: { margin: number; minY: number },
-  /** Meters per unit from the scan mat; the tape then only checks it. */
+  /** Meters per unit from the scan mat or AR tracking; the tape then only checks it. */
   matFactor: number | null = null,
+  scaleKey = MAT_SCALE_KEY,
 ): ObjectAnalysis {
   const tape = tapeOf(measures);
   let yaw = wallAngle(points);
@@ -326,7 +330,7 @@ function measureObject(
   const warnings: WarningCode[] = [];
   const samples = objectScaleSamples(measures, ext);
   const scaleInfo =
-    matFactor != null ? scaleFromReference({ key: MAT_SCALE_KEY, factor: matFactor }, samples) : solveScale(samples);
+    matFactor != null ? scaleFromReference({ key: scaleKey, factor: matFactor }, samples) : solveScale(samples);
   if (scaleInfo.factor == null) warnings.push('noScale');
   else if ((scaleInfo.spread ?? 0) > 0.1) warnings.push('scaleDisagrees');
   const f = scaleInfo.factor;

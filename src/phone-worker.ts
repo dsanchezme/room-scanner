@@ -7,7 +7,9 @@ import { decodeMaskPng } from './png';
 import type { TapeMeasure } from './scale';
 import type { MatSighting } from './mat';
 import { MatDetector } from './mat-detect';
+import type { ArPlace, ArTarget } from './ar';
 import {
+  buildArModel,
   buildMatModel,
   buildObjectModel,
   PhoneProcessError,
@@ -16,6 +18,7 @@ import {
   type PhoneStep,
   type RgbaImage,
   type MatShot,
+  type ArShot,
 } from './phone-object';
 import { MODEL_SIZE, predictionToMask, resizeMask } from './segment';
 import { pixelsOf, SegmentModel } from './segment-model';
@@ -38,6 +41,8 @@ export interface PhoneJobShot {
   mask: Blob | null;
   /** Scan mat captures: the markers found in the photo when it was taken, if that finished. */
   mat?: MatSighting[] | null;
+  /** AR captures: where the photo was taken from. */
+  ar?: ArPlace | null;
 }
 
 export interface PhoneJob {
@@ -52,6 +57,8 @@ export interface PhoneJob {
   modelUrl: string;
   generator: string;
   engineVersion: string;
+  /** AR captures: where the object is in the session's space. */
+  arTarget?: ArTarget | null;
 }
 
 export type PhoneWorkerMessage =
@@ -177,6 +184,19 @@ async function run(job: PhoneJob) {
       return { view: { ...size, sightings }, mask, image };
     });
     built = buildMatModel(capture, shots, options);
+  } else if (job.pattern === 'ar') {
+    // AR tracking placed the photos, in meters.
+    const placed = job.shots.filter((s): s is PhoneJobShot & { ar: ArPlace } => !!s.ar);
+    const shots = await decodeAll<PhoneJobShot & { ar: ArPlace }, ArShot>(
+      placed,
+      model,
+      async (shot, { mask, image }) => ({
+        place: shot.ar,
+        mask,
+        image,
+      }),
+    );
+    built = buildArModel(capture, shots, job.arTarget ?? null, options);
   } else if (job.pattern === 'hand') {
     // The phone stood still: the photos are placed from their details, not from the sensors.
     const shots = await decodeAll<PhoneJobShot, HandShot>(job.shots, model, async (shot, { size, mask, image }) => {

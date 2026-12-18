@@ -38,14 +38,16 @@ async function run(room: Room): Promise<void> {
     roomName: room.name,
     floor: room.floor,
     measures: room.measures.map(({ key, valueCm }) => ({ key, valueCm })),
-    shots: shots.map(({ blob, headingDeg, pitchDeg, spot, mask, mat }) => ({
+    shots: shots.map(({ blob, headingDeg, pitchDeg, spot, mask, mat, ar }) => ({
       blob,
       headingDeg,
       pitchDeg,
       spot,
       mask: mask ?? null,
       mat: mat ?? null,
+      ar: ar ?? null,
     })),
+    arTarget: room.arTarget ?? null,
     pattern: profileOf(room).pattern,
     modelUrl: new URL(SEGMENT_MODEL_PATH, location.href).href,
     generator: `Room Scanner ${__APP_VERSION__} (phone)`,

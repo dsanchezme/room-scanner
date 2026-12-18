@@ -15,7 +15,7 @@ import { downloadMat } from './mat-sheet';
 export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown): Promise<void> {
   const kind = kindOf(room);
   const profile = profileOf(room);
-  const steps = (pattern: 'sphere' | 'orbit' | 'hand' | 'mat') =>
+  const steps = (pattern: 'sphere' | 'orbit' | 'hand' | 'mat' | 'ar') =>
     `<ol class="coach-steps">${[1, 2, 3]
       .map(
         (n) =>
@@ -32,22 +32,26 @@ export function showCoach(root: HTMLElement, room: Room, onStart: () => unknown)
           ? steps('hand')
           : profile.pattern === 'mat'
             ? `${matPlan()}${steps('mat')}${matDownloads()}`
-            : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
+            : profile.pattern === 'ar'
+              ? `${orbitPlan()}${steps('ar')}`
+              : `<p class="coach-text">${t(`capture.intro.${kind}` as MessageKey)}</p>`;
   const tips =
     profile.pattern === 'hand'
       ? t('coach.tips.hand')
       : profile.pattern === 'mat'
         ? t('coach.tips.mat')
-        : kind === 'object'
-          ? t('coach.tips.object')
-          : kind === 'facade' || kind === 'outdoor'
-            ? ''
-            : t('coach.tips');
+        : profile.pattern === 'ar'
+          ? t('coach.tips.ar')
+          : kind === 'object'
+            ? t('coach.tips.object')
+            : kind === 'facade' || kind === 'outdoor'
+              ? ''
+              : t('coach.tips');
 
   root.innerHTML = `<div class="coach">
       <div class="topbar"><a class="icon-button" href="${href({ name: 'space', id: room.id })}" aria-label="${t('common.close')}">${icons.close()}</a><span class="muted">${escapeHtml(room.name)}</span></div>
       <main class="content">
-        <h1>${t(profile.pattern === 'hand' ? 'coach.title.hand' : profile.pattern === 'mat' ? 'coach.title.mat' : (`coach.title.${kind}` as MessageKey))}</h1>
+        <h1>${t(profile.pattern === 'hand' ? 'coach.title.hand' : profile.pattern === 'mat' ? 'coach.title.mat' : profile.pattern === 'ar' ? 'coach.title.ar' : (`coach.title.${kind}` as MessageKey))}</h1>
         ${body}
       </main>
       <div class="bottom-action">
