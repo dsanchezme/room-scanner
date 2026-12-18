@@ -7,6 +7,7 @@ import {
   MIN_SHOTS_PER_PLACE,
   nextStep,
   resumeCandidate,
+  resumeStep,
   spaceStatus,
   statusCounts,
   stepStates,
@@ -163,5 +164,29 @@ describe('captureProgress on the scan mat', () => {
       total: 3,
       shots: 30,
     });
+  });
+});
+
+describe('resumeStep', () => {
+  const hand = { kind: 'object', objectMode: 'hand' } as const;
+
+  it('finishes the first unfinished turn instead of adding one the plan does not count', () => {
+    // Turned upright and on its side, then reopened twice without finishing upside down.
+    expect(resumeStep(hand, [24, 16, 6, 2])).toBe(2);
+    expect(captureProgress(hand, [24, 16, 6, 2]).done).toBe(2);
+    expect(resumeStep(hand, [24, 10])).toBe(1);
+  });
+
+  it('counts turns opened after the plan towards the last one, which they repeat', () => {
+    // Upside down started as turn 3, then reopened as turns 4 and 5: 6 + 6 + 6 photos upside down.
+    expect(captureProgress(hand, [24, 16, 6, 6, 6])).toEqual({ done: 3, total: 3, shots: 58 });
+    expect(resumeStep(hand, [24, 16, 6, 6, 6])).toBe(5);
+  });
+
+  it('goes on after the plan once every step has its photos, and starts at 0', () => {
+    expect(resumeStep(hand, [20, 14, 10])).toBe(3);
+    expect(resumeStep(hand, [])).toBe(0);
+    expect(resumeStep({ kind: 'object' }, [5])).toBe(0);
+    expect(resumeStep({ kind: 'room' }, [full, 3])).toBe(2);
   });
 });

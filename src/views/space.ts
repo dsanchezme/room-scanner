@@ -82,6 +82,8 @@ export async function showSpace(app: HTMLElement, id: string) {
   const cta = ctaFor(next, progress.shots > 0);
   const ctaHref = targets[next] ?? targets.process!;
   const showSkip = next === 'measure' && states.capture === 'done';
+  // The plan is a guide, not a lock: photos already taken can be processed before it is complete.
+  const showEarly = next === 'capture' && progress.shots > 0;
 
   const kindLine = isObject
     ? t('kind.object')
@@ -97,6 +99,7 @@ export async function showSpace(app: HTMLElement, id: string) {
     <div class="bottom-action">
       <a class="primary" href="${ctaHref}">${cta}</a>
       ${showSkip ? `<a class="link-button" href="${href({ name: 'process', id })}">${t('space.skipMeasures')}</a>` : ''}
+      ${showEarly ? `<a class="link-button" href="${href({ name: 'process', id })}">${t('space.processEarly')}</a>` : ''}
     </div>`,
   );
 
