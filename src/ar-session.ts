@@ -1,0 +1,279 @@
+/// <reference types="webxr" />
+import { flipRows, type ArPlace, type ArRay } from './ar';
+import type { Vec3 } from './hull';
+import type { Size } from './selection';
+
+/**
+ * The phone's AR tracking (ARCore through WebXR, Android Chrome) for the AR capture screen: an
+ * `immersive-ar` session whose camera picture shows through, with the page's own controls on top
+ * (`dom-overlay`). It keeps where the camera is every frame, reads the camera's picture on request
+ * (`camera-access`), and finds surfaces under a ray (`hit-test`). Device code, kept thin: the
+ * geometry is in `ar.ts`.
+ *
+ * The camera picture is only available inside the session's frame callback, as a WebGL texture,
+ * so a request for it waits for the next frame, draws the texture into a framebuffer of the size
+ * asked for and reads it back. The picture covers the same view as the frame's projection matrix,
+ * so every pixel can be placed with `ar.ts` from the pose read in the same frame.
+ */
+
+/** The features the capture cannot work without. */
+const REQUIRED_FEATURES = ['local', 'camera-access', 'dom-overlay', 'hit-test'];
+/** A hit test that finds nothing in this many frames (about a second and a half) gives up. */
+const HIT_TEST_FRAMES = 45;
+
+/** One camera picture and where it was taken from. */
+export interface ArFrame {
+  /** RGBA, top row first. */
+  pixels: Uint8ClampedArray<ArrayBuffer>;
+  width: number;
+  height: number;
+  place: ArPlace;
+}
+
+/** The latest tracked pose; null while tracking is lost or only guessed from the motion sensors. */
+export interface ArNow {
+  place: ArPlace;
+  /** Frame time, milliseconds. */
+  time: number;
+}
+
+interface Grab {
+  size: Size | null;
+  resolve: (frame: ArFrame) => void;
+  reject: (error: Error) => void;
+}
+
+interface HitTest {
+  source: XRHitTestSource;
+  frames: number;
+  resolve: (point: Vec3 | null) => void;
+}
+
+/** Parts of camera access that `@types/webxr` does not describe yet. */
+interface XRCameraLike {
+  width: number;
+  height: number;
+}
+interface XRWebGLBindingLike {
+  getCameraImage(camera: XRCameraLike): WebGLTexture | null;
+}
+
+const VERTEX = `#version 300 es
+in vec2 corner;
+out vec2 uv;
+void main() {
+  uv = corner * 0.5 + 0.5;
+  gl_Position = vec4(corner, 0.0, 1.0);
+}`;
+const FRAGMENT = `#version 300 es
+precision mediump float;
+uniform sampler2D picture;
+in vec2 uv;
+out vec4 color;
+void main() {
+  color = texture(picture, uv);
+}`;
+
+export class ArSession {
+  /** Resolves when the session ends, by the app or by the system (the back button). */
+  readonly ended: Promise<void>;
+  /** The latest tracked pose. */
+  now: ArNow | null = null;
+  /** The camera picture's full size, once a frame has shown it. */
+  cameraSize: Size | null = null;
+  /** Runs once per session frame, after the pose is read: for drawing the controls. */
+  onFrame: (() => void) | null = null;
+
+  private readonly grabs: Grab[] = [];
+  private readonly hitTests: HitTest[] = [];
+  private readonly targets = new Map<string, { texture: WebGLTexture; framebuffer: WebGLFramebuffer }>();
+  private readonly program: WebGLProgram;
+  private readonly quad: WebGLVertexArrayObject;
+  private isOver = false;
+
+  private constructor(
+    private readonly session: XRSession,
+    private readonly gl: WebGL2RenderingContext,
+    private readonly layer: XRWebGLLayer,
+    private readonly binding: XRWebGLBindingLike,
+    private readonly space: XRReferenceSpace,
+  ) {
+    this.ended = new Promise((resolve) =>
+      session.addEventListener(
+        'end',
+        () => {
+          this.isOver = true;
+          for (const grab of this.grabs.splice(0)) grab.reject(new Error('The AR session ended'));
+          for (const test of this.hitTests.splice(0)) test.resolve(null);
+          resolve();
+        },
+        { once: true },
+      ),
+    );
+    this.program = makeProgram(gl);
+    this.quad = makeQuad(gl, this.program);
+    session.requestAnimationFrame(this.frame);
+  }
+
+  /** Whether this browser offers AR sessions at all (it may still lack camera access). */
+  static async supported(): Promise<boolean> {
+    return navigator.xr ? navigator.xr.isSessionSupported('immersive-ar').catch(() => false) : false;
+  }
+
+  /** Starts a session showing `overlay` over the camera. Must follow a tap (a user gesture). */
+  static async start(overlay: HTMLElement): Promise<ArSession> {
+    if (!navigator.xr) throw new Error('WebXR is not available');
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: REQUIRED_FEATURES,
+      domOverlay: { root: overlay },
+    });
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2', { xrCompatible: true });
+      if (!gl) throw new Error('WebGL 2 is not available');
+      const layer = new XRWebGLLayer(session, gl);
+      await session.updateRenderState({ baseLayer: layer });
+      const binding = new XRWebGLBinding(session, gl) as unknown as XRWebGLBindingLike;
+      const space = await session.requestReferenceSpace('local');
+      return new ArSession(session, gl, layer, binding, space);
+    } catch (error) {
+      await session.end().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** The camera picture at the next tracked frame, scaled to `size` (its full size when null). */
+  grab(size: Size | null = null): Promise<ArFrame> {
+    if (this.isOver) return Promise.reject(new Error('The AR session ended'));
+    return new Promise((resolve, reject) => this.grabs.push({ size, resolve, reject }));
+  }
+
+  /** The first surface the ray meets (session space), or null when none is found soon. */
+  async hitTest(ray: ArRay): Promise<Vec3 | null> {
+    const request = this.session.requestHitTestSource?.bind(this.session);
+    if (this.isOver || !request) return null;
+    const [ox, oy, oz] = ray.origin;
+    const [dx, dy, dz] = ray.direction;
+    const offsetRay = new XRRay({ x: ox, y: oy, z: oz, w: 1 }, { x: dx, y: dy, z: dz, w: 0 });
+    const ask = (options: XRHitTestOptionsInit) =>
+      request(options) ?? Promise.reject(new Error('Hit tests are not available'));
+    const source = await ask({ space: this.space, offsetRay, entityTypes: ['plane', 'point'] })
+      // Phones that only find planes refuse feature points.
+      .catch(() => ask({ space: this.space, offsetRay }))
+      .catch(() => null);
+    if (!source) return null;
+    return new Promise((resolve) => this.hitTests.push({ source, frames: 0, resolve }));
+  }
+
+  end() {
+    if (!this.isOver) void this.session.end().catch(() => undefined);
+  }
+
+  private readonly frame = (time: number, xrFrame: XRFrame) => {
+    if (this.isOver) return;
+    this.session.requestAnimationFrame(this.frame);
+    const pose = xrFrame.getViewerPose(this.space);
+    const view = pose?.views[0];
+    const tracked = !!view && !pose!.emulatedPosition;
+    const place: ArPlace | null = tracked
+      ? { view: Array.from(view.transform.matrix), projection: Array.from(view.projectionMatrix) }
+      : null;
+    this.now = place ? { place, time } : null;
+
+    const camera = (view as (XRView & { camera?: XRCameraLike }) | undefined)?.camera;
+    if (camera) this.cameraSize = { width: camera.width, height: camera.height };
+    if (place && camera && this.grabs.length) this.readGrabs(camera, place);
+    this.checkHitTests(xrFrame);
+
+    // Nothing of ours is drawn in 3D: the camera shows through a cleared layer.
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.layer.framebuffer);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.onFrame?.();
+  };
+
+  private readGrabs(camera: XRCameraLike, place: ArPlace) {
+    const texture = this.binding.getCameraImage(camera);
+    if (!texture) return; // not this frame; the requests wait for the next one
+    const gl = this.gl;
+    for (const grab of this.grabs.splice(0)) {
+      try {
+        const { width, height } = grab.size ?? { width: camera.width, height: camera.height };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.target(width, height));
+        gl.viewport(0, 0, width, height);
+        gl.useProgram(this.program);
+        gl.bindVertexArray(this.quad);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const pixels = new Uint8ClampedArray(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        grab.resolve({ pixels: flipRows(pixels, width, height), width, height, place });
+      } catch (error) {
+        grab.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  private checkHitTests(xrFrame: XRFrame) {
+    for (const test of [...this.hitTests]) {
+      const results = xrFrame.getHitTestResults(test.source);
+      const position = results[0]?.getPose(this.space)?.transform.position;
+      test.frames++;
+      if (!position && test.frames < HIT_TEST_FRAMES) continue;
+      this.hitTests.splice(this.hitTests.indexOf(test), 1);
+      test.source.cancel();
+      test.resolve(position ? [position.x, position.y, position.z] : null);
+    }
+  }
+
+  /** A framebuffer with a texture of this size to draw the camera picture into, made once per size. */
+  private target(width: number, height: number): WebGLFramebuffer {
+    const key = `${width}x${height}`;
+    const known = this.targets.get(key);
+    if (known) return known.framebuffer;
+    const gl = this.gl;
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    const framebuffer = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    this.targets.set(key, { texture, framebuffer });
+    return framebuffer;
+  }
+}
+
+function makeProgram(gl: WebGL2RenderingContext): WebGLProgram {
+  const shader = (type: number, source: string) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, source);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'Shader error');
+    return s;
+  };
+  const program = gl.createProgram()!;
+  gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
+  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'Link error');
+  gl.useProgram(program);
+  gl.uniform1i(gl.getUniformLocation(program, 'picture'), 0);
+  return program;
+}
+
+/** Two triangles covering the whole framebuffer. */
+function makeQuad(gl: WebGL2RenderingContext, program: WebGLProgram): WebGLVertexArrayObject {
+  const vao = gl.createVertexArray()!;
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const corner = gl.getAttribLocation(program, 'corner');
+  gl.enableVertexAttribArray(corner);
+  gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  return vao;
+}

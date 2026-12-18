@@ -38,6 +38,8 @@ export interface ManifestShot {
    * (Y up), or null if the mat could not place the photo. The engine takes the scale from it.
    */
   mat?: { center: [number, number, number] } | null;
+  /** AR captures only: where AR tracking put the camera, meters in the session's space (Y up), or null. */
+  ar?: { center: [number, number, number] } | null;
 }
 
 export interface Manifest {
@@ -67,6 +69,13 @@ export function maskFileName(index: number, total: number) {
 export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Date, device: string): Manifest {
   const round = (n: number) => Math.round(n * 1000) / 1000;
   const onMat = profileOf(room).pattern === 'mat';
+  const withAr = profileOf(room).pattern === 'ar';
+  /** Where AR tracking put photo `i`'s camera, to the tenth of a millimeter. */
+  const arOf = (s: Shot): ManifestShot['ar'] => {
+    if (!s.ar) return null;
+    const [x, y, z] = [12, 13, 14].map((k) => Math.round(s.ar!.view[k] * 10000) / 10000);
+    return { center: [x, y, z] };
+  };
   const mat = onMat ? solveMat(shots.map((s) => ({ width: s.width, height: s.height, sightings: s.mat ?? [] }))) : null;
   /** Where the mat says photo `i` was taken, to the tenth of a millimeter. */
   const matOf = (i: number): ManifestShot['mat'] => {
@@ -113,6 +122,7 @@ export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Da
         : null,
       mask: s.mask ? maskFileName(i, shots.length) : null,
       ...(onMat ? { mat: matOf(i) } : {}),
+      ...(withAr ? { ar: arOf(s) } : {}),
     })),
   };
 }

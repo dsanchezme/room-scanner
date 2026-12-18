@@ -19,9 +19,11 @@ import {
 } from './hull';
 import { smooth, surfaceNets, vertexNormals } from './mesh';
 import { EXTRAS_KEY, MODEL_FORMAT_VERSION, type ModelResult, type WarningCode } from './model-format';
+import { arCamera, type ArPlace, type ArTarget } from './ar';
 import { matCamera, solveMat, type MatView } from './mat';
 import {
   dimension,
+  AR_SCALE_KEY,
   MAT_SCALE_KEY,
   objectScaleSamples,
   scaleFromReference,
@@ -57,7 +59,7 @@ export interface PhoneShot {
   image: RgbaImage;
 }
 
-export type PhoneErrorCode = 'noSensors' | 'objectNotFound' | 'modelLoad' | 'notPlaced' | 'noMat';
+export type PhoneErrorCode = 'noSensors' | 'objectNotFound' | 'modelLoad' | 'notPlaced' | 'noMat' | 'noAr';
 
 export class PhoneProcessError extends Error {
   constructor(readonly code: PhoneErrorCode) {
@@ -434,6 +436,56 @@ function strictCarve(views: readonly { mask: Mask }[], cams: readonly Camera[], 
   );
 }
 
+/** One photo of an AR capture: where AR tracking says it was taken from, the object's outline, and the photo. */
+export interface ArShot {
+  place: ArPlace;
+  mask: Mask;
+  image: RgbaImage;
+}
+
+/**
+ * Builds the model of an object walked round with AR tracking (`ar.ts`): the photos are placed
+ * already, in meters, so there is nothing to calibrate, as on the scan mat. The object is where
+ * the outlines' rays meet; it stands on the surface found under it during the capture (`target`),
+ * or, when none was found, nothing is cut below it. Throws 'noAr' when too few photos were placed.
+ */
+export function buildArModel(
+  capture: PhoneCapture,
+  shots: readonly ArShot[],
+  target: ArTarget | null,
+  options: {
+    generator: string;
+    engineVersion: string;
+    now?: Date;
+    onProgress?: (step: PhoneStep, fraction: number) => void;
+  },
+): PhoneModel {
+  const report = options.onProgress ?? (() => {});
+  report('mapper', 0);
+  if (shots.length < MIN_VIEWS) throw new PhoneProcessError('noAr');
+  const used = shots.filter((s) => maskUsable(s.mask));
+  if (used.length < MIN_VIEWS) throw new PhoneProcessError('objectNotFound');
+  report('mapper', 1);
+  const cams = used.map((s) => arCamera(s.place, s.mask.width, s.mask.height));
+  const middle = outlinesMeet(used, cams) ?? target?.point ?? [0, 0, 0];
+  const floor = target?.floorY ?? null;
+  const shift: [number, number, number] = [
+    middle[0],
+    floor != null ? Math.max(middle[1], floor) : middle[1],
+    middle[2],
+  ];
+  const moved = cams.map((cam) => ({
+    ...cam,
+    center: [cam.center[0] - shift[0], cam.center[1] - shift[1], cam.center[2] - shift[2]] as [number, number, number],
+  }));
+  return modelFromViews(capture, used, moved, {
+    ...options,
+    floorY: floor != null ? floor - shift[1] : undefined,
+    metric: true,
+    scaleKey: AR_SCALE_KEY,
+  });
+}
+
 /**
  * Steps 2–4, shared by every way of capturing: the shape carved from the outlines seen by
  * `cams`, its colors from the photos, then axes, scale and the result. With `floorY`, nothing is
@@ -452,6 +504,8 @@ export function modelFromViews(
     onProgress?: (step: PhoneStep, fraction: number) => void;
     floorY?: number;
     metric?: boolean;
+    /** With `metric`: where the meters come from (the scan mat by default). */
+    scaleKey?: string;
   },
 ): PhoneModel {
   const report = options.onProgress ?? (() => {});
@@ -489,7 +543,9 @@ export function modelFromViews(
   const place = placeObject(positions);
   const ext = { long: place.long, short: place.short, height: place.height };
   const samples = objectScaleSamples(capture.measures, ext);
-  const scale = options.metric ? scaleFromReference({ key: MAT_SCALE_KEY, factor: 1 }, samples) : solveScale(samples);
+  const scale = options.metric
+    ? scaleFromReference({ key: options.scaleKey ?? MAT_SCALE_KEY, factor: 1 }, samples)
+    : solveScale(samples);
   const warnings: WarningCode[] = ['phoneShape'];
   if (used.length < capture.photos * MIN_USED_SHARE) warnings.push('fewRegistered');
   if (scale.factor == null) warnings.push('noScale');

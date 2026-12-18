@@ -144,7 +144,14 @@ export function makeCamera(view: HullView, index: number, params: HullParams): C
 /** The same camera for an image of another size (same field of view). */
 export function resizeCamera(cam: Camera, width: number, height: number): Camera {
   const k = Math.max(width, height) / Math.max(cam.width, cam.height);
-  return { ...cam, focal: cam.focal * k, cx: width / 2, cy: height / 2, width, height };
+  return {
+    ...cam,
+    focal: cam.focal * k,
+    cx: (cam.cx * width) / cam.width,
+    cy: (cam.cy * height) / cam.height,
+    width,
+    height,
+  };
 }
 
 /** Pixel of a point, with its depth along the camera axis; null behind the camera. */

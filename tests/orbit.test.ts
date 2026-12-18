@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  decideAr,
   decideMat,
   decideOrbit,
   OrbitRingProgress,
@@ -159,5 +160,30 @@ describe('decideMat', () => {
     expect(decideMat({ ...rest, mat: at(-80) }).message).toBe('guide.orbitLower');
     const far = decideMat({ ...rest, aim: { slot: { id: 3, headingDeg: 45 }, turnDeg: 45 }, mat: at(middle.pitchDeg) });
     expect(far).toEqual({ shoot: false, message: 'guide.matAround', arrow: 'left' });
+  });
+});
+
+describe('decideAr', () => {
+  const base = input();
+  const rest = {
+    frame: base.frame,
+    rotationRateDps: 0,
+    msSinceLastShot: 10_000,
+    ring: middle,
+    aim: base.aim,
+    isLastRing: false,
+  };
+
+  it('asks to find the surroundings again while tracking is lost', () => {
+    expect(decideAr({ ...rest, pitchDeg: null })).toEqual({ shoot: false, message: 'guide.arLost', arrow: null });
+    expect(decideAr({ ...rest, aim: null, pitchDeg: null }).message).toBe('guide.ringDone');
+  });
+
+  it('uses the height AR measures and keeps the object in the picture', () => {
+    expect(decideAr({ ...rest, pitchDeg: middle.pitchDeg }).shoot).toBe(true);
+    expect(decideAr({ ...rest, pitchDeg: -80 }).message).toBe('guide.orbitLower');
+    expect(decideAr({ ...rest, pitchDeg: middle.pitchDeg, target: { lost: true, offCenter: 1 } }).message).toBe(
+      'guide.objectLost',
+    );
   });
 });

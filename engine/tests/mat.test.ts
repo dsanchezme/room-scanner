@@ -68,6 +68,20 @@ describe('an object on the scan mat', () => {
     expect(matScale(capture(), cameras.slice(0, 2))).toBeNull();
   });
 
+  it('does the same with the camera centers AR tracking gave', () => {
+    const ar = capture('ar');
+    const withAr: Capture = { ...ar, photos: ar.photos.map((p) => ({ ...p, mat: null, ar: p.mat })) };
+    expect(matScale(withAr, cameras)).toBeCloseTo(1 / SCALE, 9);
+    const parsed = parseManifest({
+      version: 4,
+      app: 'room-scanner',
+      room: { id: 'o1', kind: 'object' },
+      capture: { pattern: 'ar', matcher: 'exhaustive' },
+      shots: [{ file: 'photos/001.jpg', ar: { center: [0.1, 1.2, -0.3] } }, { file: 'photos/002.jpg' }],
+    });
+    expect(parsed.photos.map((p) => p.ar)).toEqual([{ center: [0.1, 1.2, -0.3] }, null]);
+  });
+
   it('scales the object from the mat, the tape only checking it', () => {
     const scene = syntheticObjectScene({ rotation: TILTED, scale: SCALE, offset: OFFSET });
     const onMat = analyzeObject({ points: scene.points, cameras: scene.cameras, measures: [], matFactor: 1 / SCALE });

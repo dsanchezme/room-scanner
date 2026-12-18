@@ -107,6 +107,8 @@ export function openSheet(
   html: string,
   label: string,
   onClose?: () => void,
+  /** Where to put it: the page, or an element shown over the AR camera (`ar-session.ts`). */
+  parent: HTMLElement = document.body,
 ): { sheet: HTMLElement; close: () => void } {
   const backdrop = document.createElement('div');
   backdrop.className = 'backdrop';
@@ -124,7 +126,7 @@ export function openSheet(
   sheet.querySelectorAll('[data-act=cancel]').forEach((el) => el.addEventListener('click', close));
   addEventListener('keydown', onKey);
   addEventListener('hashchange', close);
-  document.body.append(backdrop);
+  parent.append(backdrop);
   sheet.querySelector<HTMLElement>('input, button, a')?.focus();
   return { sheet, close };
 }

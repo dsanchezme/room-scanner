@@ -1622,3 +1622,7 @@ progress {
   margin: 0;
   text-align: right;
 }
+/* AR capture: the camera shows through, behind the page (`views/ar-capture.ts`). */
+.capture.ar-capture {
+  background: transparent;
+}

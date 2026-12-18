@@ -14,6 +14,7 @@ import {
   countShots,
   deleteProject,
   deleteRoom,
+  deleteShots,
   getProject,
   getRoom,
   lastSentAt,
@@ -110,6 +111,17 @@ describe('persistence', () => {
     await addShot(shot(b.id, 1));
     await deleteRoom(a.id);
     expect(await getRoom(a.id)).toBeUndefined();
+    expect(await countShots(a.id)).toBe(0);
+    expect(await countShots(b.id)).toBe(1);
+  });
+
+  it('deletes the photos of one room and keeps the room', async () => {
+    const a = newRoom(P, 'A', '1');
+    const b = newRoom(P, 'B', '1');
+    await Promise.all([saveRoom(a), saveRoom(b)]);
+    await addShots([shot(a.id, 1), shot(a.id, 2), shot(b.id, 1)]);
+    await deleteShots(a.id);
+    expect(await getRoom(a.id)).toBeDefined();
     expect(await countShots(a.id)).toBe(0);
     expect(await countShots(b.id)).toBe(1);
   });

@@ -1,4 +1,5 @@
-import type { Mask } from './hull';
+import { dilate, type Mask } from './hull';
+import { erodedMask } from './features';
 import { labelRegions, regionMask, type Region } from './segment';
 
 /**
@@ -308,4 +309,43 @@ export class TargetTracker {
  */
 export function offCenter(target: Pick<Target, 'x' | 'y'>): number {
   return Math.max(Math.abs(target.x - 0.5), Math.abs(target.y - 0.5)) * 2;
+}
+
+/**
+ * A point's region larger than this many times the smallest region found took the surroundings
+ * with the object (the table under it) [ESTIMATED].
+ */
+export const MAX_PART_GROWTH = 6;
+
+/**
+ * The object outlined from several points on it: the outline model often stops where two faces
+ * of a plain object meet (the lit top of a box and its shaded side), so each point's region is
+ * outlined and they are joined, with the cracks along the edges between them closed (one pixel).
+ * Points off the frame are skipped, and a region far larger than the smallest one is left out.
+ * Null when no point gives a region.
+ */
+export async function selectParts(
+  points: readonly NormPoint[],
+  frame: Size,
+  outline: OutlineAt,
+  maskSide = LIVE_MASK_SIDE,
+): Promise<Selection | null> {
+  const size = fitSize(frame, maskSide);
+  const parts: Mask[] = [];
+  for (const point of points) {
+    if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) continue;
+    const part = pickAt(await outline(point, size), point);
+    if (part) parts.push(part);
+  }
+  if (!parts.length) return null;
+  const area = (m: Mask) => m.data.reduce((n, v) => n + v, 0);
+  const smallest = Math.min(...parts.map(area));
+  const data = new Uint8Array(size.width * size.height);
+  for (const part of parts) {
+    if (area(part) > smallest * MAX_PART_GROWTH) continue;
+    part.data.forEach((v, i) => v && (data[i] = 1));
+  }
+  const joined = { width: size.width, height: size.height, data };
+  const closed = { ...joined, data: erodedMask(dilate(joined, 1), 1) };
+  return selection(closed);
 }

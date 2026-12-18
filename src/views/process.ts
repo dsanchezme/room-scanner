@@ -209,7 +209,7 @@ function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
     const status = run ? runText(run) : '';
     slot.innerHTML = `<div class="card send-card">
       <span class="grow"><span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong></span>
-      <span class="muted small">${t(pattern === 'mat' ? 'process.phone.mat.hint' : 'process.phone.object.hint')}</span>
+      <span class="muted small">${t(pattern === 'mat' ? 'process.phone.mat.hint' : pattern === 'ar' ? 'process.phone.ar.hint' : 'process.phone.object.hint')}</span>
       ${inHand ? `<span class="muted small">${t('process.phone.hand.hint')}</span>` : ''}
       <span class="muted small">${t('process.phone.firstTime')}</span>
       ${status ? `<span class="small${active ? ' loading-line' : ''}" role="status">${active ? spinner() : ''}<span>${escapeHtml(status)}</span></span>` : ''}

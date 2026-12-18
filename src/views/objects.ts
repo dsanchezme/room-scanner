@@ -6,6 +6,7 @@ import { frame, icons, openSheet, withBusy } from '../ui';
 import { loadFacts, spaceStatus, statusLine } from './common';
 import { matDownloads, wireMatDownloads } from './coach';
 import { OBJECT_MODES } from '../kinds';
+import { ArSession } from '../ar-session';
 
 /**
  * Objects tab: the library of scanned objects (a table, a chair…). Objects belong to no project;
@@ -71,6 +72,8 @@ function openNewObject() {
       <label class="field">${t('newObject.name')}<input name="name" required maxlength="60" placeholder="${t('newObject.placeholder')}"></label>
       <fieldset class="kinds">
         <legend>${t('newObject.mode')}</legend>
+        <label class="kind-option" data-role="ar-option" hidden><input type="radio" name="mode" value="ar">
+          <span><strong>${t('newObject.mode.ar')}</strong><span class="muted small">${t('newObject.mode.ar.hint')}</span></span></label>
         <label class="kind-option"><input type="radio" name="mode" value="mat" checked>
           <span><strong>${t('newObject.mode.mat')}</strong><span class="muted small">${t('newObject.mode.mat.hint')}</span></span></label>
         <label class="kind-option"><input type="radio" name="mode" value="orbit">
@@ -88,6 +91,13 @@ function openNewObject() {
     t('newObject.title'),
   );
   wireMatDownloads(sheet);
+  // AR tracking is offered, and chosen first, only where the browser has it (Android Chrome with ARCore).
+  void ArSession.supported().then((supported) => {
+    const option = sheet.querySelector<HTMLElement>('[data-role=ar-option]');
+    if (!supported || !option) return;
+    option.hidden = false;
+    option.querySelector('input')!.checked = true;
+  });
   sheet.querySelector('form')!.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;

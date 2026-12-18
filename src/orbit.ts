@@ -182,3 +182,18 @@ export function decideMat(input: MatInput, cfg = ORBIT_GUIDANCE): GuidanceDecisi
   const decision = decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: input.mat.pitchDeg }, cfg);
   return decision.message === 'guide.walkAround' ? { ...decision, message: 'guide.matAround' } : decision;
 }
+
+export interface ArInput extends Omit<OrbitInput, 'sensorsAvailable' | 'pitchDeg'> {
+  /** The camera's height round the object as a pitch, from AR tracking; null while tracking is lost. */
+  pitchDeg: number | null;
+}
+
+/**
+ * Guidance with AR tracking: the orbit's rules, with where the camera is round the object and its
+ * height measured by the phone's AR (`ar.ts`) instead of the compass and the tilt sensor.
+ */
+export function decideAr(input: ArInput, cfg = ORBIT_GUIDANCE): GuidanceDecision {
+  if (input.pitchDeg == null)
+    return input.aim ? wait('guide.arLost') : decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: 0 }, cfg);
+  return decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: input.pitchDeg }, cfg);
+}

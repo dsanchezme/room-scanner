@@ -94,6 +94,18 @@ Every photo that shows two or more markers says exactly where the camera was, wh
 - On the PC: the mat's texture helps COLMAP; the manifest gives each photo's camera center from the mat (`shots[].mat.center`) and the engine takes meters per unit from the distances between cameras (`scaleFromCenters`, `matScale`).
 - Scale: `scaleFromReference` labels it ESTIMATED with the source `scanMat`; tape values, if given, only check it (`scaleDisagrees` above 10 %, for example a sheet printed "fit to page").
 
+### With AR tracking (ar pattern)
+
+Where the browser offers it (Android Chrome with ARCore: WebXR `immersive-ar` with `camera-access`, `dom-overlay` and `hit-test`), "With augmented reality" (`Room.objectMode = 'ar'`, `AR_PROFILE` in `kinds.ts`) is offered first when creating an object. The phone's AR tracking says where the camera is for every photo, in meters, whatever the object looks like: no mat, no compass. The object stands on a table and the user walks round it (it does not work for an object turned in the hand: AR follows the phone, not the object).
+
+- Session (`ar-session.ts`, thin): the camera shows through a cleared WebGL layer and the capture controls are the DOM overlay. The camera picture is read on request inside the frame callback: the camera texture is drawn into a framebuffer of the size asked for (a 96 × 128 thumbnail for sharpness, the full picture, 864 × 1920 on a Galaxy A22, for a photo) and read back, with the pose of the same frame (`Shot.ar`: the view's `transform.matrix` and `projectionMatrix`). The texture follows the GL convention (first row at the bottom), so rows are flipped (`flipRows`).
+- Choosing the object: the tap is outlined (MagicTouch); a hit test just below the outline's box finds the table in front of its base, and the ray through the outline gives a point at its front (`objectPoint`), pushed back by a third of its width and lowered half way (`middleGuess`): `Room.arTarget`. The outline is made again from the tap and points at the middle and half way down (`promptPoints`, `selectParts` in `selection.ts`), because the outline model often stops where a plain object's lit top meets its shaded side.
+- Capture: the orbit's three rings (35°, 60° and 15° looking down); `anglesRound` gives where the camera is round the object and `decideAr` (`orbit.ts`) guides as the orbit does. Each photo is outlined in the background from the same prompt points; rays through the outlines' middles meet at the object's middle (`RayMeet`), which then replaces the guess for later photos and for processing.
+- An AR session's space is not shared with the next one, so a capture is done in one go: opening it again offers to delete the earlier photos and start over.
+- On the phone (`buildArModel`): the hull's cameras come straight from the poses (`arCamera`), the hull is carved in meters round where the outlines meet, nothing below the table, strict as on the mat. Synthetic 12 × 6 × 6 cm block, 32 rendered views (unit test): footprint within 11.6 to 12.8 × 5.6 to 6.6 cm, height 6 to 7 cm. In desktop Chromium with a simulated AR session walking round a box, the whole capture ran (48 photos, every one outlined) and processed to 12 × 6 × 6 cm.
+- On the PC: the manifest gives each photo's camera center (`shots[].ar.center`) and the engine takes meters per unit from the distances between cameras, as for the mat.
+- Scale: `scaleFromReference` labels it ESTIMATED with the source `arTracking`.
+
 ## Processing location: user's choice
 
 Processing can run on the phone (slower, lighter result, no computer needed) or on a PC (faster, dense mesh). See [roadmap](roadmap.md#where-processing-runs-the-user-decides). On the phone this works for scanned objects so far: a module worker (`phone-worker.ts`) cuts the object out of each photo with a small segmentation model and builds its visual hull (`segment.ts`, `hull.ts`, `mesh.ts`, `phone-object.ts`, all pure and unit tested, including an end-to-end test on a rendered table); `views/phone-runner.ts` starts it and saves the model like one from a PC, and `phone-run.ts` tracks its progress for every screen. The runtime's WebAssembly and the model (`public/models/`) are cached on first use, not precached with the app. Details: [roadmap](roadmap.md#processing-an-object-on-the-phone).
@@ -130,7 +142,7 @@ Every 150 ms `decide()` (`src/guidance.ts`) applies these rules in order:
 - `room`: id, name, floor, kind (v3)
 - `capture`: pattern, matcher, maskSky (v3)
 - `measures[]`: `key`, `required`, `valueCm`, `status` (`MEASURED` | `PENDING`)
-- `shots[]`: `file`, `takenAt`, `width`, `height`, `headingDeg`, `pitchDeg`, `spot` (capture place), `sharpness`, `stepsSinceLast`, `auto`, and from v4 `target` (`x`, `y`, `box: [x, y, w, h]`, shares of the photo, or null) and `mask` (`masks/<n>.png`, white = the chosen object, or null); scan mat captures (pattern `mat`) also `mat` (`center: [x, y, z]`, the camera in meters from the middle of the mat, or null)
+- `shots[]`: `file`, `takenAt`, `width`, `height`, `headingDeg`, `pitchDeg`, `spot` (capture place), `sharpness`, `stepsSinceLast`, `auto`, and from v4 `target` (`x`, `y`, `box: [x, y, w, h]`, shares of the photo, or null) and `mask` (`masks/<n>.png`, white = the chosen object, or null); scan mat captures (pattern `mat`) also `mat` (`center: [x, y, z]`, the camera in meters from the middle of the mat, or null); AR captures (pattern `ar`) also `ar` (`center: [x, y, z]`, the camera in meters in the AR session's space, or null)
 
 ## Pilot findings (2026-12-14)
 
