@@ -6,7 +6,7 @@ Room Scanner has to be safe to install on a managed work computer: it must not e
 
 - Photos, measurements and the project's location stay on the device (IndexedDB). The location is never exported, synced or uploaded.
 - With Google sign-in, the app and the engine use only the `drive.file` scope: they see the files Room Scanner created, nothing else in the user's Drive.
-- There is no server of ours. The site is static (Cloudflare Pages); processing runs on the user's PC.
+- There is no server of ours. The site is static (Cloudflare Pages); processing runs on the user's own devices (the phone or their PC).
 - The repository holds no real personal data: tests and examples use made-up values and public landmarks.
 
 ## Keys

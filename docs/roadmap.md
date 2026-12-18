@@ -124,4 +124,4 @@ Candidate models, checked on 2026-12-14 against their own repositories:
 
 Show a scanned object in the real room through the phone camera, at true scale. Chrome on Android supports WebXR with plane detection and hit-testing on ARCore devices (the Galaxy A22 is ARCore certified), so this can stay a free web feature with no native app or paid service.
 
-All modes must remain free: static web app, processing on the user's own PC, open-source tools only.
+All modes must remain free: static web app, processing on the user's own devices (phone or PC), open-source tools only.
