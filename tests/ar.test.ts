@@ -4,7 +4,9 @@ import {
   arCamera,
   belowBox,
   cameraCenter,
+  fillShare,
   flipRows,
+  widthAt,
   middleGuess,
   promptPoints,
   RayMeet,
@@ -169,5 +171,13 @@ describe("the object's middle", () => {
       if (i === 1) expect(meet.point()).toBeNull();
     }
     meet.point()!.forEach((v, k) => expect(v).toBeCloseTo(middle[k], 3));
+  });
+});
+
+describe('how much of the picture the object fills', () => {
+  it('turns a share of the picture into meters and back', () => {
+    const p = place([0, 1, 0.3], [0, 1, 0]);
+    expect(fillShare(p, [0, 1, 0], 0.04)).toBeCloseTo((0.04 * PROJECTION[0]) / 0.6, 6);
+    expect(widthAt(p, [0, 1, 0], fillShare(p, [0, 1, 0], 0.04))).toBeCloseTo(0.04, 6);
   });
 });

@@ -4,12 +4,14 @@ import {
   belowBox,
   cameraCenter,
   middleGuess,
+  fillShare,
   objectPoint,
   projectPoint,
   promptPoints,
   RayMeet,
   targetInView,
   turnRate,
+  widthAt,
   worldRay,
 } from '../ar';
 import type { ArPlace, ArTarget } from '../ar';
@@ -24,7 +26,10 @@ import {
   screenToFrame,
   selectAt,
   selectParts,
-  SHOT_MASK_SIDE,
+  cropAround,
+  cutByCrop,
+  inCrop,
+  type NormRect,
   type NormPoint,
   type Selection,
   type Size,
@@ -54,6 +59,12 @@ const SELECT_SIDE = 960;
 const SAVE_OUTLINES_MS = 30_000;
 /** JPEG quality of the photos. */
 const PHOTO_QUALITY = 0.92;
+/**
+ * Longest side of each photo's outline (a mask of the whole photo). Finer than other captures'
+ * because the outline is made from a close crop round the object (`cropAround`), so a small
+ * object keeps its detail: a 4 cm box at 30 cm spans about 150 of these pixels, not 35.
+ */
+const AR_MASK_SIDE = 1024;
 
 type Mode = 'loading' | 'choosing' | 'capturing';
 
@@ -142,6 +153,8 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
   const celebrated = new Set<number>();
   /** Rays through the middle of the object's outline in each photo: where they meet is its middle. */
   const meet = new RayMeet();
+  /** Where the object was in the last outlined picture (shares): the next photo is outlined round it. */
+  let lastBox: NormRect | null = null;
   /** Where the outline model is pointed in each photo: the guess from the tap, then where the rays meet. */
   const middle = (): ArTarget['point'] | null => meet.point() ?? target?.point ?? null;
   const pendingOutlines = new Set<Promise<void>>();
@@ -253,7 +266,11 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
     const floor = await ar.hitTest(worldRay(place, below.x, below.y));
     if (floor && floor[1] < through.origin[1]) {
       const front = objectPoint(through, floor);
-      return { point: middleGuess(place, front, selection.target.box.w, floor[1]), floorY: floor[1] };
+      return {
+        point: middleGuess(place, front, selection.target.box.w, floor[1]),
+        floorY: floor[1],
+        width: widthAt(place, front, selection.target.box.w),
+      };
     }
     const behind = await ar.hitTest(through);
     return behind ? { point: behind, floorY: null } : null;
@@ -267,6 +284,7 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
   startSelect.addEventListener('click', () => {
     if (!chosen) return;
     target = chosen.target;
+    lastBox = chosen.selection.target.box;
     room.arTarget = target;
     chosen = null;
     mode = 'capturing';
@@ -329,16 +347,38 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
     const at = middle();
     if (!target || !at) return;
     const size = { width: frame.width, height: frame.height };
-    const job = selectParts(prompts(frame.place, target, at), size, selector.over(blob), SHOT_MASK_SIDE)
+    const points = prompts(frame.place, target, at);
+    const whole = () => selectParts(points, size, selector.over(blob), AR_MASK_SIDE);
+    const crop = lastBox ? cropAround(lastBox, size) : null;
+    const job = (crop ? outlineInCrop(blob, size, crop, points) : whole())
       .then(async (found) => {
         if (!found) return;
         const { x, y, box } = found.target;
+        lastBox = box;
         meet.add(worldRay(frame.place, x, y));
         await setShotMask(id, { x, y, box: { ...box } }, new Blob([encodeMaskPng(found.mask)], { type: 'image/png' }));
       })
       .catch((error: unknown) => console.warn('Could not outline the object in a photo', error));
     pendingOutlines.add(job);
     void job.finally(() => pendingOutlines.delete(job));
+  }
+
+  /** The object outlined from a close crop round where it was; from the whole photo when the crop cut it or missed it. */
+  async function outlineInCrop(blob: Blob, size: Size, crop: NormRect, points: NormPoint[]) {
+    const picture = await createImageBitmap(
+      blob,
+      Math.round(crop.x * size.width),
+      Math.round(crop.y * size.height),
+      Math.round(crop.w * size.width),
+      Math.round(crop.h * size.height),
+    );
+    try {
+      const found = await selectParts(points, size, inCrop(selector.over(picture), crop), AR_MASK_SIDE);
+      if (found && !cutByCrop(found.target.box, crop)) return found;
+    } finally {
+      picture.close();
+    }
+    return selectParts(points, size, selector.over(blob), AR_MASK_SIDE);
   }
 
   function updateHud() {
@@ -425,6 +465,7 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
       isLastRing: spotIndex + 1 >= profile.rings.length,
       target: place ? targetInView(place, object.point) : null,
       pitchDeg: where?.pitchDeg ?? null,
+      fill: place && object.width ? fillShare(place, middle() ?? object.point, object.width) : null,
     });
     if (!running || paused) return;
     msg.textContent = t(decision.message);
