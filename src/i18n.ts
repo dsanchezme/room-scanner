@@ -216,12 +216,35 @@ const es = {
   'process.where': 'Dónde procesar',
   'process.phone': 'En este teléfono',
   'process.phone.hint':
-    'Sin otro equipo, más lento. Plano, alturas, puertas y muebles; modelo 3D liviano. Aún no está disponible.',
+    'Para procesar un espacio en el teléfono, escanéalo caminando con realidad aumentada (en teléfonos Android con ARCore).',
   'process.phone.object.hint':
     'Sin otro equipo y sin enviar las fotos a ningún lado. Más lento y más liviano: la forma sale del contorno del objeto en cada foto, así que los huecos (por ejemplo, debajo de una mesa) pueden verse rellenos.',
   'process.phone.start': 'Procesar aquí',
   'process.phone.firstTime':
     'La primera vez descarga unos 8 MB de herramientas. Deja la app abierta hasta que termine.',
+  'process.phone.needsAr': 'Necesita realidad aumentada',
+  'process.phone.room.hint':
+    'Sin otro equipo y sin enviar las fotos a ningún lado. Encuentra el piso, el techo, las paredes, las puertas y las ventanas, y arma un modelo 3D con los colores de las fotos.',
+  'process.phone.room.keepOpen': 'Tarda unos minutos. Deja la app abierta hasta que termine.',
+  'phase.walls': 'buscando el piso, el techo y las paredes',
+  'phase.openings': 'buscando puertas y ventanas',
+  'error.noFloor': 'no se encontró el piso; escanea de nuevo apuntando también hacia el piso',
+  'error.wallsNotFound':
+    'no se encontraron las paredes; escanea de nuevo caminando despacio y apuntando a las esquinas y al borde entre la pared y el piso',
+  'model.warning.ceilingNotSeen':
+    'No se vio el techo: la altura sale de los puntos más altos y puede quedar corta. Mídela con cinta para tenerla exacta.',
+  'model.warning.openingsUnsure':
+    'Revisa las puertas y ventanas: alguna se encontró con poca seguridad, o no se encontró ninguna.',
+  'viewer.layout': 'Paredes, puertas y ventanas',
+  'viewer.layout.hint': 'Medidas tomadas por la realidad aumentada; compáralas con la cinta si las necesitas exactas.',
+  'viewer.wall': 'Pared {n}',
+  'viewer.wall.length': '{length} cm de largo',
+  'viewer.opening.size': '{width} × {height} cm',
+  'viewer.door': 'Puerta',
+  'viewer.window': 'Ventana',
+  'viewer.opening.on': 'en la pared {n}',
+  'viewer.opening.bottom': 'a {height} del piso',
+  'viewer.opening.unsure': 'revisar',
   'phase.segment': 'separando el objeto del fondo',
   'phase.shape': 'formando el objeto',
   'phase.spin': 'midiendo cuánto giró el objeto entre fotos',
@@ -889,11 +912,34 @@ const en: Record<MessageKey, string> = {
   'process.where': 'Where to process',
   'process.phone': 'On this phone',
   'process.phone.hint':
-    'No other device needed, slower. Plan, heights, doors and furniture; a light 3D model. Not available yet.',
+    'To process a space on the phone, scan it walking with augmented reality (on Android phones with ARCore).',
   'process.phone.object.hint':
     "No other device needed, and the photos go nowhere. Slower and lighter: the shape comes from the object's outline in each photo, so hollows (under a table, for example) may look filled.",
   'process.phone.start': 'Process here',
   'process.phone.firstTime': 'The first time it downloads about 8 MB of tools. Keep the app open until it ends.',
+  'process.phone.needsAr': 'Needs augmented reality',
+  'process.phone.room.hint':
+    'No other device, and the photos go nowhere. It finds the floor, the ceiling, the walls, the doors and the windows, and builds a 3D model with the colors of the photos.',
+  'process.phone.room.keepOpen': 'It takes a few minutes. Keep the app open until it ends.',
+  'phase.walls': 'finding the floor, the ceiling and the walls',
+  'phase.openings': 'finding doors and windows',
+  'error.noFloor': 'the floor was not found; scan again, pointing at the floor too',
+  'error.wallsNotFound':
+    'the walls were not found; scan again walking slowly and pointing at the corners and where the walls meet the floor',
+  'model.warning.ceilingNotSeen':
+    'The ceiling was not seen: the height comes from the highest points and may be short. Measure it with a tape to have it exact.',
+  'model.warning.openingsUnsure':
+    'Check the doors and windows: one was found with little certainty, or none was found.',
+  'viewer.layout': 'Walls, doors and windows',
+  'viewer.layout.hint': 'Sizes measured by augmented reality; check them with a tape if you need them exact.',
+  'viewer.wall': 'Wall {n}',
+  'viewer.wall.length': '{length} cm long',
+  'viewer.opening.size': '{width} × {height} cm',
+  'viewer.door': 'Door',
+  'viewer.window': 'Window',
+  'viewer.opening.on': 'in wall {n}',
+  'viewer.opening.bottom': '{height} above the floor',
+  'viewer.opening.unsure': 'check',
   'phase.segment': 'separating the object from the background',
   'phase.shape': 'shaping the object',
   'phase.spin': 'measuring how far the object turned between photos',

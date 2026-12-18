@@ -22,6 +22,7 @@ import {
 } from '../ui';
 import type { ColorMode, RoomViewer, ViewMode } from '../viewer3d';
 import { isObjectScan } from '../objects';
+import { layoutRows, planSegments, type LayoutRow } from '../layout-list';
 import type { Tab } from '../router';
 
 /**
@@ -87,7 +88,7 @@ export async function showViewer(app: HTMLElement, id: string) {
         }
       </div>
       <div class="viewer-canvas" data-role="canvas">${loadingLine(t('viewer.loading'), 'muted viewer-loading')}</div>
-      ${isObject ? placeSection(result) : furnitureSection(result)}
+      ${isObject ? placeSection(result) : `${layoutSection(result)}${furnitureSection(result)}`}
     </main>`,
   );
 
@@ -111,6 +112,34 @@ export async function showViewer(app: HTMLElement, id: string) {
     return showObjectModel(app, canvas, model);
   }
   return showSpaceModel(app, canvas, id, model);
+}
+
+/** A room's walls, doors and windows with their sizes, when the model has them (made on a phone). */
+function layoutSection(result: ModelResult): string {
+  const rows = layoutRows(result);
+  if (!rows.length) return '';
+  const chip = (row: LayoutRow) =>
+    `<span class="chip ${row.status === 'MEASURED' ? 'chip-measured' : 'chip-estimated'}">${t(row.status === 'MEASURED' ? 'chip.measured' : 'chip.estimated')}</span>`;
+  const item = (row: LayoutRow) => {
+    if (row.kind === 'wall') {
+      return `<li class="furniture-row"><div class="furniture-main"><span class="grow"><strong>${escapeHtml(t('viewer.wall', { n: row.n }))}</strong>
+        <span class="muted small">${escapeHtml(t('viewer.wall.length', { length: row.lengthCm ?? '—' }))}</span></span>${chip(row)}</div></li>`;
+    }
+    const details = [
+      t('viewer.opening.size', { width: row.widthCm ?? '—', height: row.heightCm ?? '—' }),
+      t('viewer.opening.on', { n: row.wall }),
+      ...(row.bottomCm != null ? [t('viewer.opening.bottom', { height: `${row.bottomCm} cm` })] : []),
+    ].join(' · ');
+    const name = `${t(row.kind === 'door' ? 'viewer.door' : 'viewer.window')} ${row.n}`;
+    return `<li class="furniture-row"><div class="furniture-main"><span class="grow"><strong>${escapeHtml(name)}</strong>
+      <span class="muted small">${escapeHtml(details)}</span></span>
+      ${row.unsure ? `<span class="chip chip-pending">${t('viewer.opening.unsure')}</span>` : chip(row)}</div></li>`;
+  };
+  return `<section class="group">
+      <h2 class="section-label">${t('viewer.layout')}</h2>
+      <p class="muted small">${t('viewer.layout.hint')}</p>
+      <ul class="furniture">${rows.map(item).join('')}</ul>
+    </section>`;
 }
 
 /** The furniture list of a space: boxes to move, turn, name and add. */
@@ -287,6 +316,7 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
     canvas.innerHTML = `<p class="empty">${t('pc.openFile.failed')}</p>`;
     return;
   }
+  viewer.setLayout(planSegments(result));
   refresh();
   await loadPlacedObjects(viewer, boxes);
   refresh();

@@ -20,6 +20,8 @@ const result = (length: number | null, width: number, height: number, registered
   },
   outline: [],
   objects: [],
+  walls: [],
+  openings: [],
   stats: { photos: 50, registered, points: 1000 },
   warnings: [],
 });

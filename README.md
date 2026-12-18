@@ -11,7 +11,7 @@ Everything is free: the app is a static site with no server, photos stay on the 
 1. **Guided capture (phone).** Like a photosphere: aim the reticle at each dot and the photo is taken automatically; repeat from a few places in the room. See [docs/architecture.md](docs/architecture.md).
 2. **Guided measurements.** Per space: length, width and ceiling height (required), door width and floor diagonal (optional). Anything not measured is exported as `PENDING`; measurements are never invented.
 3. **Export.** A `.zip` with `photos/` and `manifest.json` (measurements and per-photo sensor data), shared to the PC.
-4. **Processing on a PC**: a free engine installed once with a double-click (COLMAP + OpenMVS; NVIDIA GPU when present, CPU otherwise). It reconstructs the space, scales it with the tape measurements and finds large furniture as boxes. With the app open on the PC it processes new captures from Google Drive on its own and puts the model back in Drive for the phone. See [docs/pc-engine.md](docs/pc-engine.md). Processing on the phone is planned.
+4. **Processing on a PC**: a free engine installed once with a double-click (COLMAP + OpenMVS; NVIDIA GPU when present, CPU otherwise). It reconstructs the space, scales it with the tape measurements and finds large furniture as boxes. With the app open on the PC it processes new captures from Google Drive on its own and puts the model back in Drive for the phone. See [docs/pc-engine.md](docs/pc-engine.md). Objects, and rooms walked with augmented reality, can also be processed on the phone itself: walls, floor, ceiling, doors and windows, with no PC.
 5. **Viewer** on phone and PC: the textured 3D model or a clean grey view, a plan view cut at 1.2 m, dimensions marked MEASURED / ESTIMATED / PENDING, and furniture boxes to move, turn, rename, add or remove. It also opens `.glb` files from other apps.
 
 The UI is available in Spanish and English.
@@ -69,6 +69,9 @@ Project layout:
 | `src/features.ts`         | Pure: corners in a photo, matched between photos            |
 | `src/turntable.ts`        | Pure: how far an object turned in the hand between photos   |
 | `src/hand-object.ts`      | Pure: a model of an object turned in the hand, on the phone |
+| `src/room-model.ts`       | Pure: a walked room's model on the phone (walls, openings)  |
+| `src/room-layout.ts`      | Pure: floor, ceiling and wall outline of a walked room      |
+| `src/room-openings.ts`    | Pure: doors and windows found in a room's walls             |
 | `src/viewer3d.ts`         | three.js 3D view (lazy-loaded)                              |
 | `src/engine-client.ts`    | Client for the PC engine's local API                        |
 | `src/pc-queue.ts`         | Pure: captures to process, state of processing runs         |

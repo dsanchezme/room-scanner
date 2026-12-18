@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { toGrey } from './features';
+import { detectFeatures, toGrey } from './features';
 import { buildHandModel, type HandShot } from './hand-object';
 import type { CapturePattern } from './kinds';
 import type { ModelResult } from './model-format';
@@ -22,6 +22,8 @@ import {
 } from './phone-object';
 import { MODEL_SIZE, predictionToMask, resizeMask } from './segment';
 import { pixelsOf, SegmentModel } from './segment-model';
+import { buildRoomModel, type RoomShot, type RoomStep } from './room-model';
+import { readHits, type SurfaceHit } from './surface';
 
 /**
  * Processing a scanned object on the phone, off the page's main thread so the app stays
@@ -43,6 +45,8 @@ export interface PhoneJobShot {
   mat?: MatSighting[] | null;
   /** AR captures: where the photo was taken from. */
   ar?: ArPlace | null;
+  /** Rooms walked with AR tracking: the surfaces it found with the photo (`surface.ts`). */
+  surface?: SurfaceHit[] | null;
 }
 
 export interface PhoneJob {
@@ -62,7 +66,7 @@ export interface PhoneJob {
 }
 
 export type PhoneWorkerMessage =
-  | { type: 'progress'; step: PhoneStep | 'segment'; fraction: number }
+  | { type: 'progress'; step: PhoneStep | RoomStep | 'segment' | 'features'; fraction: number }
   | { type: 'done'; glb: Uint8Array; result: ModelResult }
   | { type: 'error'; code: string; message: string };
 
@@ -73,6 +77,12 @@ const MASK_SIDE = 192;
 const GREY_SIDE = 480;
 /** Longer side of photos searched again for the scan mat (as `PHOTO_SIDE` in `mat-client.ts`). */
 const MAT_SIDE = 1600;
+/** Rooms: longer side of the photos whose corners are triangulated, and of those the walls' pictures come from. */
+const ROOM_FEATURE_SIDE = 480;
+const ROOM_COLOR_SIDE = 512;
+/** Rooms: corners per photo at most, and least pixels between two. */
+const ROOM_FEATURES = 500;
+const ROOM_SPACING = 5;
 
 const post = (message: PhoneWorkerMessage, transfer: Transferable[] = []) =>
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(message, transfer);
@@ -153,6 +163,41 @@ async function decodeAll<S extends PhoneJobShot, T>(
   return out;
 }
 
+/**
+ * A room walked with AR tracking: each photo decoded twice (grey, to find its corners; small and
+ * in color, for the walls' pictures), then `buildRoomModel`. No segmentation model is needed.
+ */
+async function runRoom(job: PhoneJob, capture: PhoneCapture) {
+  const placed = job.shots.filter((s): s is PhoneJobShot & { ar: ArPlace } => !!s.ar);
+  post({ type: 'progress', step: 'features', fraction: 0 });
+  const shots: RoomShot[] = [];
+  for (const [index, shot] of placed.entries()) {
+    const probe = await createImageBitmap(shot.blob);
+    const size = { width: probe.width, height: probe.height };
+    probe.close();
+    // Never enlarged: a small photo has no more detail for it.
+    const longer = Math.max(size.width, size.height);
+    const grey = fit(size.width, size.height, Math.min(longer, ROOM_FEATURE_SIDE));
+    const color = fit(size.width, size.height, Math.min(longer, ROOM_COLOR_SIDE));
+    const greyImage = toGrey(await pixels(shot.blob, grey.width, grey.height), grey.width, grey.height);
+    const everywhere = { ...grey, data: new Uint8Array(grey.width * grey.height).fill(1) };
+    shots.push({
+      place: shot.ar,
+      image: { ...color, data: await pixels(shot.blob, color.width, color.height) },
+      features: detectFeatures(greyImage, everywhere, ROOM_FEATURES, ROOM_SPACING),
+      featureSize: grey,
+      surface: readHits(shot.surface),
+    });
+    post({ type: 'progress', step: 'features', fraction: (index + 1) / placed.length });
+  }
+  const { glb, result } = buildRoomModel(capture, shots, {
+    generator: job.generator,
+    engineVersion: job.engineVersion,
+    onProgress: (step, fraction) => post({ type: 'progress', step, fraction }),
+  });
+  post({ type: 'done', glb, result }, [glb.buffer]);
+}
+
 async function run(job: PhoneJob) {
   const capture: PhoneCapture = {
     roomId: job.roomId,
@@ -161,6 +206,7 @@ async function run(job: PhoneJob) {
     measures: job.measures,
     photos: job.shots.length,
   };
+  if (job.pattern === 'walk') return runRoom(job, capture);
   const options = {
     generator: job.generator,
     engineVersion: job.engineVersion,

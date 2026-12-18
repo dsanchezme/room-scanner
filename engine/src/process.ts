@@ -203,6 +203,8 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
         dimensions: analysis.dimensions,
         outline: analysis.outline,
         objects: analysis.objects,
+        walls: [],
+        openings: [],
         stats: { photos: capture.photos.length, registered: cameras.length, points: cloud.total },
         warnings,
       };

@@ -250,6 +250,8 @@ describe('models', () => {
     glb: new Blob(['glb']),
     result: foreignResult(roomId, 'x'),
     objects: [],
+    walls: [],
+    openings: [],
     receivedAt,
     source: 'engine' as const,
   });

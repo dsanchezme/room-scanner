@@ -1,5 +1,6 @@
 import { addShot, deleteShots, listShots, saveRoom, uid, type Room } from '../db';
-import { turnRate, type ArPlace } from '../ar';
+import { cameraCenter, turnRate, type ArPlace } from '../ar';
+import { HitCollector } from '../surface';
 import { ArSession, type ArNow } from '../ar-session';
 import { analyzePixels, THUMB_H, THUMB_W } from '../quality';
 import { WALK_PROFILE } from '../kinds';
@@ -66,6 +67,8 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
     return;
   }
   if (existing.length) await deleteShots(room.id);
+  // Surfaces under a grid of rays come with every photo, for processing on the phone.
+  ar.trackSurfaces();
   working.classList.add('hidden');
 
   let running = true;
@@ -76,6 +79,8 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
   let previous: ArNow | null = null;
   const textures: number[] = [];
   const coverage = new WalkCoverage();
+  // Surfaces found between photos, kept with the next one.
+  const between = new HitCollector();
 
   const update = () => {
     label.textContent = t('walk.count', { count });
@@ -117,6 +122,7 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
         stepsSinceLast: 0,
         auto,
         ar: frame.place,
+        surface: [...frame.surface, ...between.take()],
         source: 'ar',
       });
       last = frame.place;
@@ -140,6 +146,7 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
     const now = ar.now;
     const thumb = now ? await ar.grab({ width: THUMB_W, height: THUMB_H }) : null;
     const place = thumb?.place ?? null;
+    if (thumb && place) between.add(thumb.surface, cameraCenter(place));
     const rate = place && previous ? turnRate(previous.place, place, (performance.now() - previous.time) / 1000) : 0;
     previous = place ? { place, time: performance.now() } : null;
     const decision = decideWalk({

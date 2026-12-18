@@ -1,5 +1,6 @@
 import { PcRunTracker, runProgress } from './pc-queue';
 import type { PhoneStep } from './phone-object';
+import type { RoomStep } from './room-model';
 
 /**
  * Processing on the phone, the app's side: the state of each run, for every screen to show, and
@@ -7,13 +8,13 @@ import type { PhoneStep } from './phone-object';
  * phase is `process` and the step (`phase.<step>` in i18n) says what the phone is doing. Pure.
  */
 
-export type PhoneRunStep = PhoneStep | 'segment';
+export type PhoneRunStep = PhoneStep | RoomStep | 'segment' | 'features';
 
 /**
  * Share of the whole run each step takes [ESTIMATED]: cutting the object out runs the model on
  * every photo, so it is the slowest step.
  */
-const SPANS: Record<PhoneRunStep, [number, number]> = {
+const OBJECT_SPANS: Partial<Record<PhoneRunStep, [number, number]>> = {
   segment: [0, 0.5],
   mapper: [0.5, 0.75],
   // Objects turned in the hand: the photos are placed from their details instead of sensors.
@@ -23,9 +24,22 @@ const SPANS: Record<PhoneRunStep, [number, number]> = {
   analyze: [0.97, 1],
 };
 
-/** Progress of the whole run (0–1) from the step and its own progress. */
-export function phoneProgress(step: PhoneRunStep, fraction: number): number {
-  const [from, to] = SPANS[step];
+/**
+ * The same for a room [ESTIMATED]: reading the photos and finding their corners, then crossing
+ * them, are the slow steps; the walls' pictures come next.
+ */
+const ROOM_SPANS: Partial<Record<PhoneRunStep, [number, number]>> = {
+  features: [0, 0.35],
+  triangulate: [0.35, 0.6],
+  walls: [0.6, 0.65],
+  texture: [0.65, 0.88],
+  openings: [0.88, 0.96],
+  analyze: [0.96, 1],
+};
+
+/** Progress of the whole run (0–1) from the step and its own progress; `room` for a space. */
+export function phoneProgress(step: PhoneRunStep, fraction: number, room = false): number {
+  const [from, to] = (room ? ROOM_SPANS : OBJECT_SPANS)[step] ?? [0, 1];
   return from + (to - from) * Math.min(1, Math.max(0, fraction));
 }
 

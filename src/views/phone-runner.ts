@@ -7,13 +7,13 @@ import { SEGMENT_MODEL_PATH } from '../segment';
 import { toast } from '../ui';
 
 /**
- * Processing a scanned object on this phone: starts the worker (`phone-worker.ts`), follows its
+ * Processing a scanned object, or a room walked with AR tracking, on this phone: starts the worker (`phone-worker.ts`), follows its
  * progress in `phoneRuns` so every screen can show it, and stores the model like one from a PC.
  * Runs in the page, not in a screen, so it keeps going while the user looks at other screens;
  * closing the app stops it (it can simply be started again).
  */
 
-/** Starts processing an object on this phone. False if it is already being processed. */
+/** Starts processing an object or a room on this phone. False if it is already being processed. */
 export function processOnPhone(room: Room): Promise<boolean> | false {
   if (!phoneRuns.begin(room.id, room.name)) return false;
   phoneRuns.update(room.id, 'process', 0, 'prepare');
@@ -38,7 +38,7 @@ async function run(room: Room): Promise<void> {
     roomName: room.name,
     floor: room.floor,
     measures: room.measures.map(({ key, valueCm }) => ({ key, valueCm })),
-    shots: shots.map(({ blob, headingDeg, pitchDeg, spot, mask, mat, ar }) => ({
+    shots: shots.map(({ blob, headingDeg, pitchDeg, spot, mask, mat, ar, surface }) => ({
       blob,
       headingDeg,
       pitchDeg,
@@ -46,6 +46,7 @@ async function run(room: Room): Promise<void> {
       mask: mask ?? null,
       mat: mat ?? null,
       ar: ar ?? null,
+      surface: surface ?? null,
     })),
     arTarget: room.arTarget ?? null,
     pattern: profileOf(room).pattern,
@@ -53,13 +54,14 @@ async function run(room: Room): Promise<void> {
     generator: `Room Scanner ${__APP_VERSION__} (phone)`,
     engineVersion: `phone-${__APP_VERSION__}`,
   };
+  const isRoom = job.pattern === 'walk';
   const worker = new Worker(new URL('../phone-worker.ts', import.meta.url), { type: 'module' });
   try {
     const done = await new Promise<Extract<PhoneWorkerMessage, { type: 'done' }>>((resolve, reject) => {
       worker.addEventListener('message', (event: MessageEvent<PhoneWorkerMessage>) => {
         const message = event.data;
         if (message.type === 'progress') {
-          phoneRuns.update(room.id, 'process', phoneProgress(message.step, message.fraction), message.step);
+          phoneRuns.update(room.id, 'process', phoneProgress(message.step, message.fraction, isRoom), message.step);
         } else if (message.type === 'done') {
           resolve(message);
         } else {
