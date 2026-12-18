@@ -617,6 +617,8 @@ const es = {
   'coach.ar.3.hint': 'A la altura del pecho, desde arriba y más abajo. Sigue la flecha: las fotos se toman solas.',
   'coach.tips.ar':
     'Hazlo de una vez: si cierras la cámara, la próxima vez se empieza de nuevo. No hace falta cinta métrica.',
+  'guide.arCloser': 'Acércate un poco más: el objeto debe llenar más la pantalla.',
+  'guide.arBack': 'Aléjate un poco: el objeto no cabe entero.',
   'guide.arLost': 'El teléfono perdió su ubicación. Muévelo despacio apuntando a la mesa.',
   'walk.lost': 'El teléfono perdió su ubicación. Vuelve despacio a donde estabas y apunta a algo con detalles.',
   'walk.plainWalls':
@@ -1303,6 +1305,8 @@ const en: Record<MessageKey, string> = {
   'coach.ar.3': 'Go round it 3 times, 30 to 50 cm away',
   'coach.ar.3.hint': 'At chest height, from above and lower down. Follow the arrow: the photos take themselves.',
   'coach.tips.ar': 'Do it in one go: if you close the camera, it starts over next time. No tape measure needed.',
+  'guide.arCloser': 'Come a little closer: the object should fill more of the screen.',
+  'guide.arBack': 'Step back a little: the whole object does not fit.',
   'guide.arLost': 'The phone lost track of where it is. Move it slowly, pointing at the table.',
   'walk.lost':
     'The phone lost track of where it is. Go back slowly to where you were and point at something with detail.',
