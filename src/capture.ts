@@ -37,6 +37,7 @@ import type { Mask } from './hull';
 import { resizeMask } from './segment';
 import { objectDetails, textureVerdict, TEXTURE_SIDE } from './texture';
 import { showCoach } from './views/coach';
+import { resumeStep } from './status';
 import { openArWalk } from './views/ar-walk';
 import { openArCapture } from './views/ar-capture';
 
@@ -166,13 +167,19 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   const startSelect = $<HTMLButtonElement>(root, '[data-act=start-select]');
 
   // Resuming always starts a new place after the ones already captured.
-  let spotIndex = existing.length ? Math.max(...existing.map((s) => s.spot)) + 1 : 0;
+  /** Photos already taken per place, pass, ring or turn (index = `Shot.spot`). */
+  const shotsAt = (spot: number) => existing.filter((s) => s.spot === spot).length;
+  let spotIndex = resumeStep(
+    { ...room, kind },
+    Array.from({ length: existing.length ? Math.max(...existing.map((s) => s.spot)) + 1 : 0 }, (_, i) => shotsAt(i)),
+  );
   let spot: Spot | null = null;
   let ring: OrbitRingProgress | null = null;
   // Path pattern: the facing reference is the heading of the very first photo of the space.
   let referenceHeading: number | null = existing.find((s) => s.headingDeg != null)?.headingDeg ?? null;
   let headingAtLastShot: number | null = null;
-  let shotsInPass = 0;
+  /** Photos in the current pass or turn, counting those taken before the capture was opened again. */
+  let shotsInPass = shotsAt(spotIndex);
   let stream: MediaStream | null = null;
   let lastShotAt = -Infinity;
   let stepsAtLastShot = 0;

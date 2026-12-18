@@ -36,28 +36,54 @@ export interface CaptureProgress {
 /** Shots a photosphere place needs to count as done: half of its target dots, as in capture. */
 export const MIN_SHOTS_PER_PLACE = Math.ceil(DEFAULT_ROWS.reduce((sum, row) => sum + row.count, 0) / 2);
 
+/**
+ * Photos per planned step: steps opened after the plan's last one repeat it (the capture guides
+ * them as the last round, turn or pass), so their photos count towards it.
+ */
+export function perPlannedStep(shotsPerSpot: readonly number[], planned: number): number[] {
+  const counts = Array.from({ length: planned }, (_, i) => shotsPerSpot[i] ?? 0);
+  if (planned > 0) for (let i = planned; i < shotsPerSpot.length; i++) counts[planned - 1] += shotsPerSpot[i] ?? 0;
+  return counts;
+}
+
+/** The planned rounds, turns or passes of a capture; empty for photosphere places. */
+function planOf(profile: ReturnType<typeof profileOf>): readonly { minShots: number }[] {
+  if (hasRings(profile.pattern)) return profile.rings;
+  if (profile.pattern === 'hand') return profile.turns;
+  if (profile.pattern === 'path' || profile.pattern === 'walk') return profile.passes;
+  return [];
+}
+
 export function captureProgress(
   space: CaptureKind | { kind: CaptureKind; objectMode?: ObjectMode; roomMode?: RoomMode },
   shotsPerSpot: readonly number[],
 ): CaptureProgress {
   const profile = profileOf(typeof space === 'string' ? { kind: space } : space);
   const shots = shotsPerSpot.reduce((sum, n) => sum + n, 0);
-  if (hasRings(profile.pattern)) {
-    // Ring i needs rings[i].minShots, as the passes of the path pattern.
-    const done = profile.rings.filter((ring, i) => (shotsPerSpot[i] ?? 0) >= ring.minShots).length;
-    return { done, total: profile.rings.length, shots };
-  }
-  if (profile.pattern === 'hand') {
-    const done = profile.turns.filter((turn, i) => (shotsPerSpot[i] ?? 0) >= turn.minShots).length;
-    return { done, total: profile.turns.length, shots };
-  }
-  if (profile.pattern === 'path' || profile.pattern === 'walk') {
-    // Pass i needs passes[i].minShots; extra passes repeat the last one and count towards nothing.
-    const done = profile.passes.filter((pass, i) => (shotsPerSpot[i] ?? 0) >= pass.minShots).length;
-    return { done, total: profile.passes.length, shots };
+  const plan = planOf(profile);
+  if (plan.length) {
+    // Round, turn or pass i needs plan[i].minShots; extra ones count towards the last.
+    const counts = perPlannedStep(shotsPerSpot, plan.length);
+    const done = plan.filter((step, i) => counts[i] >= step.minShots).length;
+    return { done, total: plan.length, shots };
   }
   const done = shotsPerSpot.filter((n) => n >= MIN_SHOTS_PER_PLACE).length;
   return { done: Math.min(done, profile.recommendedSpots), total: profile.recommendedSpots, shots };
+}
+
+/**
+ * Where a capture opened again carries on: the first planned round, turn or pass that still lacks
+ * photos, so reopening finishes it instead of adding an extra one the plan does not count; after
+ * the whole plan (and for photosphere places), a new step after the last.
+ */
+export function resumeStep(
+  space: { kind: CaptureKind; objectMode?: ObjectMode; roomMode?: RoomMode },
+  shotsPerSpot: readonly number[],
+): number {
+  const plan = planOf(profileOf(space));
+  const counts = perPlannedStep(shotsPerSpot, plan.length);
+  const unfinished = plan.findIndex((step, i) => counts[i] < step.minShots);
+  return unfinished >= 0 ? unfinished : shotsPerSpot.length;
 }
 
 /** State of each of the four steps. The first step that is not done is the current one. */
