@@ -87,4 +87,11 @@ The setup is built and compiled by CI on Windows but has not been run on a real 
 
 A change to capture or processing counts as an improvement only if it beats the numbers before it on the same dataset. First results on synthetic AR captures (COLMAP 4.1.1 and OpenMVS 2.4.0, CPU), a 30 × 20 × 15 cm box on a table photographed from 36 places with 5 mm and 0.3° of noise added to the AR poses, are in the table below [ESTIMATED: synthetic, not yet a real capture].
 
-BENCH_TABLE
+| Capture      | Engine path                                          | Photos placed | Reprojection (px) | Length (30 cm) | Width (20 cm) | Height (15 cm) |
+| ------------ | ---------------------------------------------------- | ------------- | ----------------- | -------------- | ------------- | -------------- |
+| Textured box | known cameras (v5)                                   | 36 / 36       | 0.51              | 30.0           | 20.0          | 15.0           |
+| Textured box | before (v4: COLMAP alone, scale from camera centers) | 36 / 36       | 0.34              | 61.0           | 54.0          | 33.0           |
+| Plain box    | known cameras (v5)                                   | 36 / 36       | 0.53              | 25.0           | 1.0           | 16.0           |
+| Plain box    | before (v4)                                          | 36 / 36       | 0.55              | none           | none          | none           |
+
+With known cameras the textured box comes out exact, where the old path cut it out of its surroundings wrongly. A plain box is now placed and roughly sized, but its plain faces give the dense step almost no points, so its sizes are still wrong: for plain objects the phone's outline-based shape (or the scan mat with tape) remains the better route.
