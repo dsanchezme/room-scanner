@@ -50,6 +50,10 @@ export function encodeMaskPng(mask: Mask): Uint8Array<ArrayBuffer> {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) raw[y * (width + 1) + 1 + x] = data[y * width + x] ? 255 : 0;
   }
+  return assemble(header, raw);
+}
+
+function assemble(header: Uint8Array, raw: Uint8Array): Uint8Array<ArrayBuffer> {
   const parts = [
     Uint8Array.from(SIGNATURE),
     chunk('IHDR', header),
@@ -63,6 +67,38 @@ export function encodeMaskPng(mask: Mask): Uint8Array<ArrayBuffer> {
     at += p.length;
   }
   return out;
+}
+
+/**
+ * A color picture (RGBA pixels, alpha ignored) as an 8-bit RGB PNG, for the textures of models
+ * made on the phone. Every row uses the Paeth filter, which suits photos.
+ */
+export function encodeRgbPng(width: number, height: number, rgba: ArrayLike<number>): Uint8Array<ArrayBuffer> {
+  if (rgba.length < width * height * 4) throw new PngError('Too few pixels for the size');
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header.set([8, 2, 0, 0, 0], 8); // 8-bit, RGB, deflate, standard filters, not interlaced
+  const stride = width * 3;
+  const raw = new Uint8Array((stride + 1) * height);
+  const at = (x: number, y: number, c: number) => (x < 0 || y < 0 ? 0 : rgba[(y * width + x) * 4 + c]);
+  for (let y = 0; y < height; y++) {
+    const row = y * (stride + 1);
+    raw[row] = 4; // Paeth
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < 3; c++) {
+        const a = at(x - 1, y, c);
+        const b = at(x, y - 1, c);
+        const d = at(x - 1, y - 1, c);
+        const p = a + b - d;
+        const [pa, pb, pd] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - d)];
+        const predictor = pa <= pb && pa <= pd ? a : pb <= pd ? b : d;
+        raw[row + 1 + x * 3 + c] = (at(x, y, c) - predictor) & 0xff;
+      }
+    }
+  }
+  return assemble(header, raw);
 }
 
 export class PngError extends Error {
