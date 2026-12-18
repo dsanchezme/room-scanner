@@ -37,6 +37,7 @@ import type { Mask } from './hull';
 import { resizeMask } from './segment';
 import { objectDetails, textureVerdict, TEXTURE_SIDE } from './texture';
 import { showCoach } from './views/coach';
+import { openArWalk } from './views/ar-walk';
 import { openArCapture } from './views/ar-capture';
 
 /**
@@ -88,6 +89,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   const kind = kindOf(room);
   const profile = profileOf(room);
   if (profile.pattern === 'ar') return openArCapture(root, room, onExit);
+  if (profile.pattern === 'walk') return openArWalk(root, room, onExit);
   const isPath = profile.pattern === 'path';
   const isOrbit = profile.pattern === 'orbit';
   const isHand = profile.pattern === 'hand';

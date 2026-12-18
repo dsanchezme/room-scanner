@@ -7,6 +7,7 @@ import type { MeasureKey } from './db';
  * | kind    | capture pattern                           | measurements            | processing hints          |
  * | ------- | ----------------------------------------- | ----------------------- | ------------------------- |
  * | room    | photosphere at 4 places                   | length, width, height   | exhaustive matching       |
+ * | room    | walk round it with AR (`WALK_PROFILE`)    | none required           | exhaustive, AR poses      |
  * | outdoor | photosphere at 6 places (bigger, open)    | length, width           | exhaustive, mask the sky  |
  * | stairs  | walking path: up, then down               | step rise, run, width   | sequential matching       |
  * | facade  | walking path along the sidewalk, 3 passes | facade width            | sequential, mask the sky  |
@@ -26,7 +27,7 @@ export type SpaceKind = (typeof SPACE_KINDS)[number];
 export const CAPTURE_KINDS = [...SPACE_KINDS, 'object'] as const;
 export type CaptureKind = (typeof CAPTURE_KINDS)[number];
 
-export type CapturePattern = 'sphere' | 'path' | 'orbit' | 'hand' | 'mat' | 'ar';
+export type CapturePattern = 'sphere' | 'path' | 'orbit' | 'hand' | 'mat' | 'ar' | 'walk';
 
 /** One walk of a path capture. `facingOffsetDeg` is relative to the heading at the start of the first pass. */
 export interface PathPass {
@@ -228,15 +229,38 @@ export const AR_PROFILE: KindProfile = {
   ],
 };
 
-/** The capture plan of a space or object, taking an object's mode into account. */
-export function profileOf(space: { kind?: CaptureKind; objectMode?: ObjectMode }): KindProfile {
+/**
+ * How a room is captured: with the photosphere (the default, any phone) or by walking round it
+ * with AR tracking (`ar`), chosen on its own when the room is created on a phone that has AR.
+ */
+export type RoomMode = 'sphere' | 'ar';
+
+/**
+ * A room walked round with the phone's AR tracking (`walk.ts`): photos are taken as the user
+ * moves, each placed in meters by the tracking, so the walls get the depth a photosphere cannot
+ * give and the model needs no tape for its scale. One pass; tape values only check it.
+ */
+export const WALK_PROFILE: KindProfile = {
+  ...KIND_PROFILES.room,
+  pattern: 'walk',
+  recommendedSpots: 0,
+  passes: [{ id: 'room', facingOffsetDeg: null, minShots: 60 }],
+  measures: KIND_PROFILES.room.measures.map((m) => ({ ...m, required: false })),
+};
+
+/** The capture plan of a space or object, taking an object's or room's mode into account. */
+export function profileOf(space: { kind?: CaptureKind; objectMode?: ObjectMode; roomMode?: RoomMode }): KindProfile {
   const kind = kindOf(space);
+  if (kind === 'room' && space.roomMode === 'ar') return WALK_PROFILE;
   if (kind !== 'object') return KIND_PROFILES[kind];
   if (space.objectMode === 'hand') return HAND_PROFILE;
   if (space.objectMode === 'mat') return MAT_PROFILE;
   if (space.objectMode === 'ar') return AR_PROFILE;
   return KIND_PROFILES.object;
 }
+
+/** Whether the pattern places every photo with AR tracking (an object's rings, or a room walked round). */
+export const usesAr = (pattern: CapturePattern) => pattern === 'ar' || pattern === 'walk';
 
 /** Whether the pattern goes round the object in rings (walking, on the scan mat, or with AR tracking). */
 export const hasRings = (pattern: CapturePattern) => pattern === 'orbit' || pattern === 'mat' || pattern === 'ar';

@@ -1,6 +1,6 @@
 import { zip, type Zippable } from 'fflate';
 import { listShots, type Room, type Shot } from './db';
-import { kindOf, profileOf, type CaptureKind, type KindProfile } from './kinds';
+import { kindOf, profileOf, usesAr, type CaptureKind, type KindProfile } from './kinds';
 import { arPhotoCamera } from './ar';
 import { cameraCenter, matCamera, solveMat } from './mat';
 import { photoCamera, type PhotoCamera, type PhotoSource } from './photo-camera';
@@ -81,7 +81,7 @@ export function maskFileName(index: number, total: number) {
 export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Date, device: string): Manifest {
   const round = (n: number) => Math.round(n * 1000) / 1000;
   const onMat = profileOf(room).pattern === 'mat';
-  const withAr = profileOf(room).pattern === 'ar';
+  const withAr = usesAr(profileOf(room).pattern);
   /** Where AR tracking put photo `i`'s camera, to the tenth of a millimeter. */
   const arOf = (s: Shot): ManifestShot['ar'] => {
     if (!s.ar) return null;

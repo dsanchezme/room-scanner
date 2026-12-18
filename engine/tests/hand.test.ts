@@ -54,6 +54,18 @@ describe('an object turned in the hand', () => {
     expect(planSteps(capture({ pattern: 'orbit' }), ws, false)[0].args).not.toContain('--ImageReader.mask_path');
   });
 
+  it('keeps the whole cloud of a space, and crops an object to where the cameras look', () => {
+    const ws = workspace('/jobs/1');
+    const densify = (c: Capture) =>
+      planSteps(c, ws, false)
+        .find((s) => s.id === 'densify')!
+        .args.join(' ');
+    expect(densify(capture())).not.toContain('--estimate-roi');
+    expect(
+      densify(capture({ kind: 'room', pattern: 'walk', photos: capture().photos.map((p) => ({ ...p, mask: null })) })),
+    ).toContain('--estimate-roi 0 --crop-to-roi 0');
+  });
+
   it("writes COLMAP masks at each photo's size, named after it", async () => {
     const small: Mask = { width: 4, height: 3, data: Uint8Array.from([0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]) };
     const masks = new Map([

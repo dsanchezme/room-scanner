@@ -51,13 +51,15 @@ export async function showSpace(app: HTMLElement, id: string) {
     capture: !progress.shots
       ? t('space.capture.none')
       : t(
-          pattern === 'path'
-            ? 'space.capture.passes'
-            : hasRings(pattern)
-              ? 'space.capture.rings'
-              : pattern === 'hand'
-                ? 'space.capture.turns'
-                : 'space.capture.places',
+          pattern === 'walk'
+            ? 'space.capture.walk'
+            : pattern === 'path'
+              ? 'space.capture.passes'
+              : hasRings(pattern)
+                ? 'space.capture.rings'
+                : pattern === 'hand'
+                  ? 'space.capture.turns'
+                  : 'space.capture.places',
           {
             shots: progress.shots,
             done: progress.done,

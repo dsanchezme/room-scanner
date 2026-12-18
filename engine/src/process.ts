@@ -168,12 +168,20 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
               measures: capture.measures,
               targets: chosen.targets,
               matFactor: matScale(capture, cameras),
-              scaleKey: capture.pattern === 'ar' ? AR_SCALE_KEY : MAT_SCALE_KEY,
+              scaleKey: capture.pattern === 'mat' ? MAT_SCALE_KEY : AR_SCALE_KEY,
             });
         crop = object.crop;
         analysis = object;
       } else {
-        analysis = analyze({ points: cloud.positions, cameras, kind: capture.kind, measures: capture.measures });
+        // A room walked round with AR tracking is scaled by it; tape values then only check it.
+        const factor = matScale(capture, cameras);
+        analysis = analyze({
+          points: cloud.positions,
+          cameras,
+          kind: capture.kind,
+          measures: capture.measures,
+          reference: factor != null ? { key: AR_SCALE_KEY, factor } : null,
+        });
       }
       if (analysis.planeFit) {
         say(
@@ -315,16 +323,17 @@ export async function writeDenseMasks(
 }
 
 /**
- * For an object photographed on the scan mat or walked round with AR tracking, meters per unit
- * of COLMAP's model: where the mat (or AR) and COLMAP each put the same cameras
- * (`scaleFromCenters`). Null for other captures, or when too few photos have both.
+ * For a capture placed by the scan mat or AR tracking (an object on the mat or walked round, a
+ * room walked round), meters per unit of COLMAP's model: where the mat (or AR) and COLMAP each
+ * put the same cameras (`scaleFromCenters`). About 1 once the model is aligned to them. Null for
+ * other captures, or when too few photos have both.
  */
 export function matScale(capture: Capture, cameras: readonly CameraPose[]): number | null {
-  if (capture.pattern !== 'mat' && capture.pattern !== 'ar') return null;
+  if (capture.pattern !== 'mat' && capture.pattern !== 'ar' && capture.pattern !== 'walk') return null;
   const byName = new Map(capture.photos.map((p) => [p.file.slice('photos/'.length), p]));
   const pairs = cameras.flatMap((pose) => {
     const photo = byName.get(pose.name);
-    const center = capture.pattern === 'ar' ? photo?.ar?.center : photo?.mat?.center;
+    const center = photo?.camera?.center ?? (capture.pattern === 'mat' ? photo?.mat?.center : photo?.ar?.center);
     return center ? [{ model: pose.center, mat: center }] : [];
   });
   return scaleFromCenters(pairs);

@@ -79,7 +79,7 @@ Project layout:
 
 - [x] Installable PWA, guided capture, offline storage, measurements, `.zip` export
 - [ ] Calibrate guidance thresholds with real captures from an ARCore phone
-- [ ] WebXR/ARCore pose to measure real movement between photos
+- [x] WebXR/ARCore pose to measure real movement between photos (objects, and rooms walked round; poses go to the engine)
 - [x] Windows processing engine (COLMAP + OpenMVS, scaling from tape measurements)
 - [x] Large-furniture detection (boxes)
 - [x] 3D viewer with plan view and movable furniture; `.glb` download

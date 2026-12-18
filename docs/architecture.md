@@ -106,6 +106,20 @@ Where the browser offers it (Android Chrome with ARCore: WebXR `immersive-ar` wi
 - On the PC: the manifest gives each photo's full camera (`shots[].camera`, v5: pose and lens from the projection matrix, `arPhotoCamera`). The engine gives the lens to COLMAP, triangulates from the known poses instead of searching for them, and aligns the model to the camera centers, so it comes out in meters with Y up ([pc-engine.md](pc-engine.md#pipeline)).
 - Scale: `scaleFromReference` labels it ESTIMATED with the source `arTracking`.
 
+### A room walked with AR tracking (walk pattern)
+
+On a phone with AR tracking (Android Chrome with ARCore), a new indoor room is scanned by walking round it (`Room.roomMode: 'ar'`, `WALK_PROFILE` in `kinds.ts`): the app chooses this on its own when the room is created and says so in one line; other phones keep the photosphere. Why: turning on the spot gives no depth, and the first pilot placed 4 of 12 photos; walking gives every photo a different place, and AR tracking gives each its pose in meters.
+
+- Capture (`views/ar-walk.ts`, thin; rules in `walk.ts`, pure): a photo is taken each time the phone has moved 25 cm or turned 12° since the last one (`farEnough`), when it turns slower than 30°/s and the picture is sharp. Coverage counts the directions looked in, as 12 headings × 3 heights (floor, walls, ceiling): all round the walls and half of the floor and ceiling (`WalkCoverage`); the message says what is missing ("point a little towards the ceiling"). Five plain photos in a row (edge share under 3 %) show at once that the walls are too plain to work, while the user is still in the room. 60 photos with full coverage count as done.
+- Each photo keeps its pose and lens (`Shot.ar`) and goes into manifest v5 as for an object: the engine triangulates from the known cameras, aligns the model to them and takes the scale from the tracking (`scaleFromReference`, source `arTracking`). Tape values are optional and only check it; a disagreement over 10 % shows `scaleDisagrees`.
+- As with objects, one AR session's space is not shared with the next, so a walk is done in one go.
+
+### Fewer choices
+
+- Objects: on a phone with AR, AR is chosen and the other ways (scan mat, in the hand) fold under "Other ways"; the compass orbit, which AR replaces, shows only with developer options. Without AR the four ways stay as they were (the compass orbit is then the only way to scan furniture).
+- Settings → For developers (`dev.ts`, off by default) holds the AR tracking test.
+- A test fails if a UI string is no longer used anywhere (`tests/i18n.test.ts`).
+
 ## Processing location: user's choice
 
 Processing can run on the phone (slower, lighter result, no computer needed) or on a PC (faster, dense mesh). See [roadmap](roadmap.md#where-processing-runs-the-user-decides). On the phone this works for scanned objects so far: a module worker (`phone-worker.ts`) cuts the object out of each photo with a small segmentation model and builds its visual hull (`segment.ts`, `hull.ts`, `mesh.ts`, `phone-object.ts`, all pure and unit tested, including an end-to-end test on a rendered table); `views/phone-runner.ts` starts it and saves the model like one from a PC, and `phone-run.ts` tracks its progress for every screen. The runtime's WebAssembly and the model (`public/models/`) are cached on first use, not precached with the app. Details: [roadmap](roadmap.md#processing-an-object-on-the-phone).

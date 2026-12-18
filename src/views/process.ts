@@ -48,6 +48,7 @@ export async function showProcess(app: HTMLElement, id: string) {
     </header>
     <main class="content">
       ${shots ? '' : `<p class="empty">${t('process.noPhotos')}</p>`}
+      ${profileOf(room).pattern === 'walk' ? `<p class="muted small">${t('process.room.ar.hint')}</p>` : ''}
       ${object ? '<div data-role="this-phone"></div>' : ''}
       <div class="options" role="radiogroup" aria-label="${t('process.where')}">
         ${

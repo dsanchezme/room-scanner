@@ -1,6 +1,7 @@
 import { getLocale, setLocale, t, type Locale } from '../i18n';
 import { getAccessToken, isGoogleConfigured, signOut, wantsGoogle } from '../google-auth';
 import { $ } from '../html';
+import { isDeveloper, setDeveloper } from '../dev';
 import { frame, icons, loadingLine, spinner, toast, withBusy } from '../ui';
 import { href } from '../router';
 import { formatBytes } from '../format';
@@ -43,17 +44,23 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
         <a class="card send-card" href="${href({ name: 'pc' })}">${icons.pc()}<strong class="grow">${t('engine.open')}</strong>${icons.chevron()}</a>
       </section>
       <section class="group">
-        <h2 class="section-label">${t('settings.lab')}</h2>
-        <a class="card send-card" href="${href({ name: 'arTest' })}"><strong class="grow">${t('settings.arTest')}</strong>${icons.chevron()}</a>
-      </section>
-      <section class="group">
         <h2 class="section-label">${t('settings.storage')}</h2>
         <div class="card storage" data-role="storage"><span class="muted small">${t('settings.storage.hint')}</span></div>
       </section>
+      <details class="group dev-options" ${isDeveloper() ? 'open' : ''}>
+        <summary class="section-label">${t('settings.dev')}</summary>
+        <label class="card send-card"><span class="grow"><strong>${t('settings.dev.on')}</strong><span class="muted small">${t('settings.dev.hint')}</span></span>
+          <input type="checkbox" class="switch" data-act="dev" ${isDeveloper() ? 'checked' : ''}></label>
+        ${isDeveloper() ? `<a class="card send-card" href="${href({ name: 'arTest' })}"><strong class="grow">${t('settings.arTest')}</strong>${icons.chevron()}</a>` : ''}
+      </details>
       <p class="about">${t('settings.about')}</p>
     </main>`,
   );
 
+  app.querySelector<HTMLInputElement>('[data-act=dev]')?.addEventListener('change', (e) => {
+    setDeveloper((e.currentTarget as HTMLInputElement).checked);
+    rerender();
+  });
   app.querySelectorAll<HTMLButtonElement>('[data-locale]').forEach((button) =>
     button.addEventListener('click', () => {
       setLocale(button.dataset.locale as Locale);

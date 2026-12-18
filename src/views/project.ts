@@ -1,3 +1,4 @@
+import { ArSession } from '../ar-session';
 import { deleteProject, getProject, listRooms, newRoom, saveProject, saveRoom, type Room } from '../db';
 import { currentPosition } from '../geo';
 import { SPACE_KINDS, type SpaceKind } from '../kinds';
@@ -106,6 +107,7 @@ function openNewSpace(projectId: string, suggestedFloor: string) {
       <label class="field">${t('newSpace.name')}<input name="name" required maxlength="60" placeholder="${t('newSpace.placeholder')}"></label>
       <fieldset class="kinds"><legend>${t('newSpace.kind')}</legend>${kinds}</fieldset>
       <label class="field">${t('newSpace.floor')}<input name="floor" required maxlength="10" value="${escapeHtml(suggestedFloor)}" inputmode="numeric"></label>
+      <p class="muted small" data-role="ar-note" hidden>${t('newSpace.ar')}</p>
       <div class="actions">
         <button class="primary">${t('newSpace.submit')}</button>
         <button type="button" class="ghost" data-act="cancel">${t('common.cancel')}</button>
@@ -113,12 +115,23 @@ function openNewSpace(projectId: string, suggestedFloor: string) {
     </form>`,
     t('newSpace.title'),
   );
+  // A phone with AR scans rooms by walking round them (`WALK_PROFILE`): chosen for the user, not asked.
+  let arSupported = false;
+  const arNote = sheet.querySelector<HTMLElement>('[data-role=ar-note]')!;
+  const kindOfForm = () => String(new FormData(sheet.querySelector('form')!).get('kind'));
+  const showNote = () => (arNote.hidden = !arSupported || kindOfForm() !== 'room');
+  sheet.querySelectorAll('input[name=kind]').forEach((input) => input.addEventListener('change', showNote));
+  void ArSession.supported().then((supported) => {
+    arSupported = supported;
+    showNote();
+  });
   sheet.querySelector('form')!.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     const data = new FormData(form);
     const kind = String(data.get('kind')) as SpaceKind;
-    const room = newRoom(projectId, String(data.get('name')), String(data.get('floor')), kind);
+    const mode = arSupported && kind === 'room' ? 'ar' : 'sphere';
+    const room = newRoom(projectId, String(data.get('name')), String(data.get('floor')), kind, Date.now(), mode);
     await withBusy($<HTMLButtonElement>(form, 'button.primary'), t('common.saving'), () => saveRoom(room));
     location.hash = href({ name: 'space', id: room.id });
   });

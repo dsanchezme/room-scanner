@@ -1,4 +1,4 @@
-import { hasRings, profileOf, type CaptureKind, type ObjectMode } from './kinds';
+import { hasRings, profileOf, type CaptureKind, type ObjectMode, type RoomMode } from './kinds';
 import { DEFAULT_ROWS } from './spots';
 
 /**
@@ -15,6 +15,8 @@ export interface SpaceFacts {
   kind: CaptureKind;
   /** For an object: walked around or turned in the hand. */
   objectMode?: ObjectMode;
+  /** For a room: photosphere or walked round with AR. */
+  roomMode?: RoomMode;
   /** Photos stored per capture place or pass (index = `Shot.spot`). */
   shotsPerSpot: readonly number[];
   pendingRequired: number;
@@ -35,7 +37,7 @@ export interface CaptureProgress {
 export const MIN_SHOTS_PER_PLACE = Math.ceil(DEFAULT_ROWS.reduce((sum, row) => sum + row.count, 0) / 2);
 
 export function captureProgress(
-  space: CaptureKind | { kind: CaptureKind; objectMode?: ObjectMode },
+  space: CaptureKind | { kind: CaptureKind; objectMode?: ObjectMode; roomMode?: RoomMode },
   shotsPerSpot: readonly number[],
 ): CaptureProgress {
   const profile = profileOf(typeof space === 'string' ? { kind: space } : space);
@@ -49,7 +51,7 @@ export function captureProgress(
     const done = profile.turns.filter((turn, i) => (shotsPerSpot[i] ?? 0) >= turn.minShots).length;
     return { done, total: profile.turns.length, shots };
   }
-  if (profile.pattern === 'path') {
+  if (profile.pattern === 'path' || profile.pattern === 'walk') {
     // Pass i needs passes[i].minShots; extra passes repeat the last one and count towards nothing.
     const done = profile.passes.filter((pass, i) => (shotsPerSpot[i] ?? 0) >= pass.minShots).length;
     return { done, total: profile.passes.length, shots };

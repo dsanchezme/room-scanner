@@ -7,6 +7,7 @@ import { loadFacts, spaceStatus, statusLine } from './common';
 import { matDownloads, wireMatDownloads } from './coach';
 import { OBJECT_MODES } from '../kinds';
 import { ArSession } from '../ar-session';
+import { isDeveloper } from '../dev';
 
 /**
  * Objects tab: the library of scanned objects (a table, a chair…). Objects belong to no project;
@@ -74,12 +75,17 @@ function openNewObject() {
         <legend>${t('newObject.mode')}</legend>
         <label class="kind-option" data-role="ar-option" hidden><input type="radio" name="mode" value="ar">
           <span><strong>${t('newObject.mode.ar')}</strong><span class="muted small">${t('newObject.mode.ar.hint')}</span></span></label>
-        <label class="kind-option"><input type="radio" name="mode" value="mat" checked>
-          <span><strong>${t('newObject.mode.mat')}</strong><span class="muted small">${t('newObject.mode.mat.hint')}</span></span></label>
-        <label class="kind-option"><input type="radio" name="mode" value="orbit">
-          <span><strong>${t('newObject.mode.orbit')}</strong><span class="muted small">${t('newObject.mode.orbit.hint')}</span></span></label>
-        <label class="kind-option"><input type="radio" name="mode" value="hand">
-          <span><strong>${t('newObject.mode.hand')}</strong><span class="muted small">${t('newObject.mode.hand.hint')}</span></span></label>
+        <details class="other-modes" open>
+          <summary class="muted small" hidden>${t('newObject.otherModes')}</summary>
+          <div class="other-modes-list">
+          <label class="kind-option"><input type="radio" name="mode" value="mat" checked>
+            <span><strong>${t('newObject.mode.mat')}</strong><span class="muted small">${t('newObject.mode.mat.hint')}</span></span></label>
+          <label class="kind-option" data-role="orbit-option"><input type="radio" name="mode" value="orbit">
+            <span><strong>${t('newObject.mode.orbit')}</strong><span class="muted small">${t('newObject.mode.orbit.hint')}</span></span></label>
+          <label class="kind-option"><input type="radio" name="mode" value="hand">
+            <span><strong>${t('newObject.mode.hand')}</strong><span class="muted small">${t('newObject.mode.hand.hint')}</span></span></label>
+          </div>
+        </details>
       </fieldset>
       <div class="mat-downloads">${matDownloads()}</div>
       <p class="muted small">${t('newObject.hint')}</p>
@@ -91,12 +97,17 @@ function openNewObject() {
     t('newObject.title'),
   );
   wireMatDownloads(sheet);
-  // AR tracking is offered, and chosen first, only where the browser has it (Android Chrome with ARCore).
+  // Where the browser has AR tracking (Android Chrome with ARCore) it is chosen for the user and the
+  // other ways fold away; the compass orbit, which AR replaces, then shows only to developers.
   void ArSession.supported().then((supported) => {
     const option = sheet.querySelector<HTMLElement>('[data-role=ar-option]');
     if (!supported || !option) return;
     option.hidden = false;
     option.querySelector('input')!.checked = true;
+    const others = sheet.querySelector<HTMLDetailsElement>('.other-modes')!;
+    others.open = false;
+    others.querySelector('summary')!.hidden = false;
+    if (!isDeveloper()) sheet.querySelector<HTMLElement>('[data-role=orbit-option]')!.hidden = true;
   });
   sheet.querySelector('form')!.addEventListener('submit', async (e) => {
     e.preventDefault();

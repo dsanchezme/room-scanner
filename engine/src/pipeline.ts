@@ -232,7 +232,9 @@ export function planSteps(capture: Capture, ws: Workspace, gpu: boolean): Step[]
           args: [
             'bundle_adjuster',
             ...['--input_path', `${ws.sparse}/0`, '--output_path', `${ws.sparse}/0`],
-            // The lens is known: only where the cameras are and the points move.
+            // The lens is known: only where the cameras are and the points move. Holding the
+            // poses too keeps the phone's noise (a centimeter, half a degree), and the dense step,
+            // which needs poses that agree to a fraction of a pixel, then loses the walls.
             ...['--BundleAdjustment.refine_focal_length', '0'],
             ...['--BundleAdjustment.refine_principal_point', '0'],
             ...['--BundleAdjustment.refine_extra_params', '0'],
@@ -340,6 +342,10 @@ export function planSteps(capture: Capture, ws: Workspace, gpu: boolean): Step[]
         // An object turned in the hand: depth only where the object is (`.mask.png`, black = ignore),
         // so the still background does not smear round it.
         ...(usesMasks(capture) ? ['--mask-path', ws.denseMasks, '--ignore-mask-label', '0'] : []),
+        // OpenMVS guesses a region of interest from where the cameras look, which suits cameras
+        // round an object; in a space they look outward, and the guess cuts the walls, floor and
+        // ceiling off the cloud.
+        ...(capture.kind === 'object' ? [] : ['--estimate-roi', '0', '--crop-to-roi', '0']),
         ...['-v', '2'],
       ],
     },
