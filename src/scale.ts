@@ -39,6 +39,27 @@ export function solveScale(samples: readonly ScaleSample[]): ModelResult['scale'
   };
 }
 
+/** Key of the scan mat as a source of the scale (`mat.ts`). */
+export const MAT_SCALE_KEY = 'scanMat';
+
+/**
+ * The scale given by a reference of known size (the printed scan mat): its factor is used as
+ * it is, and the tape values, if any, only check it. `spread` is then how far the farthest tape
+ * value is from the reference (0.03: 3 %), for example when the mat was printed scaled.
+ */
+export function scaleFromReference(
+  reference: { key: string; factor: number },
+  samples: readonly ScaleSample[],
+): ModelResult['scale'] {
+  const off = samples.map((s) => Math.abs(s.meters / s.modelUnits / reference.factor - 1));
+  return {
+    status: 'ESTIMATED',
+    factor: reference.factor,
+    sources: [reference.key, ...samples.map((s) => s.key)],
+    spread: Math.round(Math.max(0, ...off) * 1000) / 1000,
+  };
+}
+
 const cm = (meters: number) => Math.round(meters * 100);
 
 /** A dimension: the tape value if there is one, else the model's length scaled, else PENDING. */

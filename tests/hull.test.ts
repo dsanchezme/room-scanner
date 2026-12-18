@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agreement,
+  outlineCovers,
   calibrate,
   cameraAxes,
   carve,
@@ -113,6 +114,22 @@ describe('visual hull', () => {
   it('agreement is the share of the outline the hull covers', () => {
     const cam = makeCamera(views[0], 0, truth);
     expect(agreement(views[0].mask, cam, new Float32Array(0), 0.01)).toBe(0);
+  });
+
+  it('outlineCovers is the share of the drawn hull the outline covers', () => {
+    const cams = views.map((v, i) => makeCamera(v, i, truth));
+    const grid = { n: 40, half: gridHalfSize(views, cams) };
+    const voxels = keptVoxels(carve(views, cams, grid), grid);
+    const step = (2 * grid.half) / grid.n;
+    const cam = cams[0];
+    const whole = outlineCovers(views[0].mask, cam, voxels, step);
+    expect(whole).toBeGreaterThan(0.5);
+    const half = {
+      ...views[0].mask,
+      data: views[0].mask.data.map((v, p) => (p < views[0].mask.data.length / 2 ? 0 : v)),
+    };
+    expect(outlineCovers(half, cam, voxels, step)).toBeLessThan(whole - 0.2);
+    expect(outlineCovers(views[0].mask, cam, new Float32Array(0), step)).toBe(0);
   });
 
   it('calibrates from the sensor values alone, despite compass errors, to the right proportions', () => {

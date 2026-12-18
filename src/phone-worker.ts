@@ -5,13 +5,17 @@ import type { CapturePattern } from './kinds';
 import type { ModelResult } from './model-format';
 import { decodeMaskPng } from './png';
 import type { TapeMeasure } from './scale';
+import type { MatSighting } from './mat';
+import { MatDetector } from './mat-detect';
 import {
+  buildMatModel,
   buildObjectModel,
   PhoneProcessError,
   type PhoneCapture,
   type PhoneShot,
   type PhoneStep,
   type RgbaImage,
+  type MatShot,
 } from './phone-object';
 import { MODEL_SIZE, predictionToMask, resizeMask } from './segment';
 import { pixelsOf, SegmentModel } from './segment-model';
@@ -32,6 +36,8 @@ export interface PhoneJobShot {
   spot: number;
   /** The chosen object's outline kept with the photo (PNG, `png.ts`), if it was chosen. */
   mask: Blob | null;
+  /** Scan mat captures: the markers found in the photo when it was taken, if that finished. */
+  mat?: MatSighting[] | null;
 }
 
 export interface PhoneJob {
@@ -58,6 +64,8 @@ const COLOR_SIDE = 384;
 const MASK_SIDE = 192;
 /** Longer side of the grey photos whose details are matched (objects turned in the hand). */
 const GREY_SIDE = 480;
+/** Longer side of photos searched again for the scan mat (as `PHOTO_SIDE` in `mat-client.ts`). */
+const MAT_SIDE = 1600;
 
 const post = (message: PhoneWorkerMessage, transfer: Transferable[] = []) =>
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(message, transfer);
@@ -154,7 +162,22 @@ async function run(job: PhoneJob) {
   const model = lazyModel(job.modelUrl);
 
   let built;
-  if (job.pattern === 'hand') {
+  if (job.pattern === 'mat') {
+    // The mat places the photos; a photo whose markers were not looked for yet is searched now.
+    const detector = new MatDetector();
+    const shots = await decodeAll<PhoneJobShot, MatShot>(job.shots, model, async (shot, { size, mask, image }) => {
+      let sightings = shot.mat ?? null;
+      if (!sightings) {
+        const small = fit(size.width, size.height, MAT_SIDE);
+        sightings = detector.detect(
+          { ...small, data: await pixels(shot.blob, small.width, small.height) },
+          size.width / small.width,
+        );
+      }
+      return { view: { ...size, sightings }, mask, image };
+    });
+    built = buildMatModel(capture, shots, options);
+  } else if (job.pattern === 'hand') {
     // The phone stood still: the photos are placed from their details, not from the sensors.
     const shots = await decodeAll<PhoneJobShot, HandShot>(job.shots, model, async (shot, { size, mask, image }) => {
       const greySize = fit(size.width, size.height, GREY_SIDE);

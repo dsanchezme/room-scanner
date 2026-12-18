@@ -202,13 +202,14 @@ function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
   const slot = app.querySelector<HTMLElement>('[data-role=this-phone]');
   if (!slot) return;
   // Objects turned in the hand are placed from their details, which needs some texture.
-  const inHand = profileOf(room).pattern === 'hand';
+  const pattern = profileOf(room).pattern;
+  const inHand = pattern === 'hand';
   const render = (run: PcRun | undefined) => {
     const active = isRunActive(run);
     const status = run ? runText(run) : '';
     slot.innerHTML = `<div class="card send-card">
       <span class="grow"><span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong></span>
-      <span class="muted small">${t('process.phone.object.hint')}</span>
+      <span class="muted small">${t(pattern === 'mat' ? 'process.phone.mat.hint' : 'process.phone.object.hint')}</span>
       ${inHand ? `<span class="muted small">${t('process.phone.hand.hint')}</span>` : ''}
       <span class="muted small">${t('process.phone.firstTime')}</span>
       ${status ? `<span class="small${active ? ' loading-line' : ''}" role="status">${active ? spinner() : ''}<span>${escapeHtml(status)}</span></span>` : ''}

@@ -83,6 +83,9 @@ async function parseModel(glb: Blob): Promise<Object3D> {
   return gltf.scene;
 }
 
+/** Smallest size framed, meters: a smaller model is still shown at this size. */
+const MIN_FRAMED = 0.05;
+
 export class RoomViewer {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
@@ -227,7 +230,10 @@ export class RoomViewer {
   private frameModel() {
     const center = this.bounds.getCenter(new Vector3());
     const size = this.bounds.getSize(new Vector3());
-    const radius = Math.max(size.x, size.z, 1) * 0.75;
+    // Rooms and objects alike: a block of butter fills the view as a room does.
+    const radius = Math.max(size.x, size.y, size.z, MIN_FRAMED) * 0.75;
+    this.perspective.near = Math.min(0.05, Math.max(0.002, radius * 0.05));
+    this.perspective.updateProjectionMatrix();
     this.controls.target.set(center.x, this.view === 'plan' ? 0 : center.y * 0.6, center.z);
     if (this.view === 'plan') {
       this.ortho.position.set(center.x, this.bounds.max.y + 10, center.z + 0.001);

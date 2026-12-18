@@ -155,3 +155,13 @@ describe('firstPendingIndex', () => {
     expect(firstPendingIndex([m(true, 1)])).toBe(0);
   });
 });
+
+describe('captureProgress on the scan mat', () => {
+  it('counts the rings with enough photos, as walking round', () => {
+    expect(captureProgress({ kind: 'object', objectMode: 'mat' }, [18, 9, 3])).toEqual({
+      done: 2,
+      total: 3,
+      shots: 30,
+    });
+  });
+});

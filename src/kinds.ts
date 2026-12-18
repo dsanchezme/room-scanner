@@ -11,6 +11,7 @@ import type { MeasureKey } from './db';
  * | stairs  | walking path: up, then down               | step rise, run, width   | sequential matching       |
  * | facade  | walking path along the sidewalk, 3 passes | facade width            | sequential, mask the sky  |
  * | object  | orbit: walk around it, 3 rings of heights | longest side (+ others) | exhaustive, crop object   |
+ * | object  | on the scan mat (`MAT_PROFILE`): 3 rings  | none required           | exhaustive, mat scale     |
  *
  * An `object` is not a space: it is a single thing (a table, a chair) scanned on its own, kept
  * in the object library rather than in a project (see `objects.ts`). A small object can instead
@@ -24,7 +25,7 @@ export type SpaceKind = (typeof SPACE_KINDS)[number];
 export const CAPTURE_KINDS = [...SPACE_KINDS, 'object'] as const;
 export type CaptureKind = (typeof CAPTURE_KINDS)[number];
 
-export type CapturePattern = 'sphere' | 'path' | 'orbit' | 'hand';
+export type CapturePattern = 'sphere' | 'path' | 'orbit' | 'hand' | 'mat';
 
 /** One walk of a path capture. `facingOffsetDeg` is relative to the heading at the start of the first pass. */
 export interface PathPass {
@@ -162,8 +163,9 @@ export const KIND_PROFILES: Record<CaptureKind, KindProfile> = {
   },
 };
 
-/** How a scanned object is captured: walking around it, or turning it in the hand. */
-export type ObjectMode = 'orbit' | 'hand';
+/** How a scanned object is captured: walking around it, turning it in the hand, or on the scan mat. */
+export type ObjectMode = 'orbit' | 'hand' | 'mat';
+export const OBJECT_MODES: readonly ObjectMode[] = ['mat', 'orbit', 'hand'];
 
 /**
  * A small object turned in the hand in front of a still phone. The sensors cannot say how far
@@ -183,11 +185,38 @@ export const HAND_PROFILE: KindProfile = {
   ],
 };
 
+/**
+ * An object standing on the printed scan mat (`mat.ts`). The markers on the sheet say where
+ * every photo was taken from and how big things are, so the object needs no texture and no tape:
+ * the rings are those of the orbit, with the camera's height and place read from the mat instead
+ * of the compass, which also works when the mat turns on a plate in front of a still phone. Seen
+ * too low, the markers flatten and cannot be read, so the low ring is not as low as the orbit's.
+ */
+export const MAT_PROFILE: KindProfile = {
+  ...KIND_PROFILES.object,
+  pattern: 'mat',
+  rings: [
+    { id: 'middle', pitchDeg: -35, toleranceDeg: 10, slots: 24, minShots: 18 },
+    { id: 'high', pitchDeg: -60, toleranceDeg: 12, slots: 12, minShots: 9 },
+    { id: 'low', pitchDeg: -20, toleranceDeg: 6, slots: 12, minShots: 9 },
+  ],
+  // The mat gives the scale: tape values only make sizes MEASURED and check the print.
+  measures: [
+    { key: 'objectLength', required: false },
+    { key: 'objectWidth', required: false },
+    { key: 'objectHeight', required: false },
+  ],
+};
+
 /** The capture plan of a space or object, taking an object's mode into account. */
 export function profileOf(space: { kind?: CaptureKind; objectMode?: ObjectMode }): KindProfile {
   const kind = kindOf(space);
-  return kind === 'object' && space.objectMode === 'hand' ? HAND_PROFILE : KIND_PROFILES[kind];
+  if (kind !== 'object') return KIND_PROFILES[kind];
+  return space.objectMode === 'hand' ? HAND_PROFILE : space.objectMode === 'mat' ? MAT_PROFILE : KIND_PROFILES.object;
 }
+
+/** Whether the pattern goes round the object in rings (walking, or on the scan mat). */
+export const hasRings = (pattern: CapturePattern) => pattern === 'orbit' || pattern === 'mat';
 
 /** Spaces saved before kinds existed are rooms. */
 export function kindOf(space: { kind?: CaptureKind }): CaptureKind {

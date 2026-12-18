@@ -1,6 +1,7 @@
 import { zip, type Zippable } from 'fflate';
 import { listShots, type Room, type Shot } from './db';
 import { kindOf, profileOf, type CaptureKind, type KindProfile } from './kinds';
+import { cameraCenter, solveMat } from './mat';
 
 /**
  * Packs a room into a .zip: the original photos plus a manifest.json with the measurements and
@@ -32,6 +33,11 @@ export interface ManifestShot {
   target: { x: number; y: number; box: [number, number, number, number] } | null;
   /** The chosen object's outline (`masks/<n>.png`, white = object), or null. */
   mask: string | null;
+  /**
+   * Scan mat captures only: where the camera was, in meters from the middle of the printed mat
+   * (Y up), or null if the mat could not place the photo. The engine takes the scale from it.
+   */
+  mat?: { center: [number, number, number] } | null;
 }
 
 export interface Manifest {
@@ -60,6 +66,15 @@ export function maskFileName(index: number, total: number) {
 /** Builds the manifest. Pure, so the archive format is covered by unit tests. */
 export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Date, device: string): Manifest {
   const round = (n: number) => Math.round(n * 1000) / 1000;
+  const onMat = profileOf(room).pattern === 'mat';
+  const mat = onMat ? solveMat(shots.map((s) => ({ width: s.width, height: s.height, sightings: s.mat ?? [] }))) : null;
+  /** Where the mat says photo `i` was taken, to the tenth of a millimeter. */
+  const matOf = (i: number): ManifestShot['mat'] => {
+    const placed = mat?.views[i];
+    if (!placed) return null;
+    const [x, y, z] = cameraCenter(placed.pose).map((v) => Math.round(v * 10000) / 10000);
+    return { center: [x, y, z] };
+  };
   return {
     version: shots.some((s) => s.target || s.mask) ? MANIFEST_VERSION : MANIFEST_VERSION_WITHOUT_TARGETS,
     app: 'room-scanner',
@@ -97,6 +112,7 @@ export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Da
           }
         : null,
       mask: s.mask ? maskFileName(i, shots.length) : null,
+      ...(onMat ? { mat: matOf(i) } : {}),
     })),
   };
 }

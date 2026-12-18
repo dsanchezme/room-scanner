@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { decideOrbit, OrbitRingProgress, pitchOffBand, slotSpacing, walkArrow, type OrbitInput } from '../src/orbit';
+import {
+  decideMat,
+  decideOrbit,
+  OrbitRingProgress,
+  pitchOffBand,
+  slotSpacing,
+  walkArrow,
+  type OrbitInput,
+} from '../src/orbit';
 import { KIND_PROFILES } from '../src/kinds';
 
 const [middle, high] = KIND_PROFILES.object.rings;
@@ -125,5 +133,31 @@ describe('decideOrbit', () => {
   it('asks to center the chosen object before shooting', () => {
     expect(decideOrbit(input({ target: { lost: false, offCenter: 0.8 } })).message).toBe('guide.centerObject');
     expect(decideOrbit(input({ target: { lost: false, offCenter: 0.2 } })).shoot).toBe(true);
+  });
+});
+
+describe('decideMat', () => {
+  const base = input();
+  const rest = {
+    frame: base.frame,
+    rotationRateDps: 0,
+    msSinceLastShot: 10_000,
+    ring: middle,
+    aim: base.aim,
+    isLastRing: false,
+  };
+  const at = (pitchDeg: number) => ({ pitchDeg, headingDeg: 0 });
+
+  it('asks to point at the mat while it is not seen', () => {
+    expect(decideMat({ ...rest, mat: null })).toEqual({ shoot: false, message: 'guide.matFind', arrow: null });
+    // A finished ring needs no mat to say so.
+    expect(decideMat({ ...rest, aim: null, mat: null }).message).toBe('guide.ringDone');
+  });
+
+  it('uses the height the mat gives, and asks to go round or turn the mat', () => {
+    expect(decideMat({ ...rest, mat: at(middle.pitchDeg) }).shoot).toBe(true);
+    expect(decideMat({ ...rest, mat: at(-80) }).message).toBe('guide.orbitLower');
+    const far = decideMat({ ...rest, aim: { slot: { id: 3, headingDeg: 45 }, turnDeg: 45 }, mat: at(middle.pitchDeg) });
+    expect(far).toEqual({ shoot: false, message: 'guide.matAround', arrow: 'left' });
   });
 });

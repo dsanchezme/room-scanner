@@ -232,7 +232,7 @@ export const voxelCenter = (grid: Grid, i: number) => -grid.half + (i + 0.5) * v
 
 /**
  * For every voxel, the share of the photos that see it which have it inside the object's
- * outline (0 when fewer than `minViews` see it). Masks are grown by a voxel's size in pixels.
+ * outline (0 when fewer than `minViews` see it). Masks are grown by `grow` of a voxel's size in pixels.
  * Index: x + n·(y + n·z).
  */
 export function carve(
@@ -240,10 +240,12 @@ export function carve(
   cams: readonly Camera[],
   grid: Grid,
   minViews = 3,
+  /** Share of a voxel's size the masks are grown by. */
+  grow = 0.5,
 ): Float32Array {
   const { n } = grid;
   const step = voxelSize(grid);
-  const masks = views.map((v, i) => dilate(v.mask, (cams[i].focal * step * 0.5) / Math.hypot(...cams[i].center)));
+  const masks = views.map((v, i) => dilate(v.mask, (cams[i].focal * step * grow) / Math.hypot(...cams[i].center)));
   const inside = new Uint16Array(n * n * n);
   const seen = new Uint16Array(n * n * n);
   const coord = Float64Array.from({ length: n }, (_, i) => voxelCenter(grid, i));
@@ -290,32 +292,50 @@ export function keptVoxels(share: Float32Array, grid: Grid, keep = KEEP_SHARE): 
   return Float32Array.from(out);
 }
 
+/** The hull drawn into a view, each voxel no larger than its own projection. */
+function drawHull(cam: Camera, width: number, height: number, voxels: Float32Array, step: number): Uint8Array {
+  const drawn = new Uint8Array(width * height);
+  for (let p = 0; p < voxels.length; p += 3) {
+    const hit = project(cam, voxels[p], voxels[p + 1], voxels[p + 2]);
+    if (!hit) continue;
+    const r = (cam.focal * step * 0.5) / hit.depth;
+    const x0 = Math.max(0, Math.round(hit.px - r));
+    const x1 = Math.min(width, Math.round(hit.px + r));
+    const y0 = Math.max(0, Math.round(hit.py - r));
+    const y1 = Math.min(height, Math.round(hit.py + r));
+    for (let y = y0; y < y1; y++) if (x1 > x0) drawn.fill(1, y * width + x0, y * width + x1);
+  }
+  return drawn;
+}
+
+/** Share of the pixels set in `a` that are also set in `b` (0 when `a` is empty). */
+function shareIn(a: Uint8Array, b: Uint8Array): number {
+  let both = 0;
+  let total = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (!a[i]) continue;
+    total++;
+    if (b[i]) both++;
+  }
+  return total ? both / total : 0;
+}
+
 /**
  * Share of a view's outline that the hull covers when drawn into that view. A hull carved with
  * wrong camera parameters loses parts that some views do see, so this drops; drawing each voxel
  * no larger than its own projection keeps a fat drawing from hiding that.
  */
 export function agreement(mask: Mask, cam: Camera, voxels: Float32Array, step: number): number {
-  const { width: w, height: h } = mask;
-  const drawn = new Uint8Array(w * h);
-  for (let p = 0; p < voxels.length; p += 3) {
-    const hit = project(cam, voxels[p], voxels[p + 1], voxels[p + 2]);
-    if (!hit) continue;
-    const r = (cam.focal * step * 0.5) / hit.depth;
-    const x0 = Math.max(0, Math.round(hit.px - r));
-    const x1 = Math.min(w, Math.round(hit.px + r));
-    const y0 = Math.max(0, Math.round(hit.py - r));
-    const y1 = Math.min(h, Math.round(hit.py + r));
-    for (let y = y0; y < y1; y++) if (x1 > x0) drawn.fill(1, y * w + x0, y * w + x1);
-  }
-  let covered = 0;
-  let total = 0;
-  for (let i = 0; i < drawn.length; i++) {
-    if (!mask.data[i]) continue;
-    total++;
-    if (drawn[i]) covered++;
-  }
-  return total ? covered / total : 0;
+  return shareIn(mask.data, drawHull(cam, mask.width, mask.height, voxels, step));
+}
+
+/**
+ * Share of the hull, drawn into a view, that the view's outline covers. With exact cameras a low
+ * value means the outline itself missed part of the object (a poor segmentation), which would
+ * cut that part off every other view's hull.
+ */
+export function outlineCovers(mask: Mask, cam: Camera, voxels: Float32Array, step: number): number {
+  return shareIn(drawHull(cam, mask.width, mask.height, voxels, step), mask.data);
 }
 
 export interface Evaluation {

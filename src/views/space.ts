@@ -3,7 +3,7 @@ import { addShots, countShots, deleteRoom, getProject, getRoom, listShots, saveR
 import { shotsFromArchive } from '../archive-import';
 import { DriveClient } from '../drive';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
-import { kindOf, profileOf } from '../kinds';
+import { hasRings, kindOf, profileOf } from '../kinds';
 import { captureProgress, firstPendingIndex, nextStep, stepStates, STEPS, type Step, type StepState } from '../status';
 import { t, tn, type MessageKey } from '../i18n';
 import { escapeHtml } from '../html';
@@ -53,7 +53,7 @@ export async function showSpace(app: HTMLElement, id: string) {
       : t(
           pattern === 'path'
             ? 'space.capture.passes'
-            : pattern === 'orbit'
+            : hasRings(pattern)
               ? 'space.capture.rings'
               : pattern === 'hand'
                 ? 'space.capture.turns'

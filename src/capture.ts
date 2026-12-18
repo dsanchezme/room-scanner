@@ -1,10 +1,12 @@
-import { addShot, listShots, saveRoom, setShotMask, uid, type Room, type Shot } from './db';
+import { addShot, listShots, saveRoom, setShotMask, setShotMat, uid, type Room, type Shot } from './db';
 import { analyze, type FrameStats } from './quality';
 import { createSensors } from './sensors';
 import { Spot } from './spots';
 import { decide, type Arrow, type GuidanceDecision } from './guidance';
 import { decidePath, facingError } from './path';
-import { decideOrbit, OrbitRingProgress } from './orbit';
+import { decideMat, decideOrbit, OrbitRingProgress, type MatFix } from './orbit';
+import { MatTracker } from './mat';
+import { MatFinder, PHOTO_SIDE, PREVIEW_SIDE } from './mat-client';
 import { kindOf, profileOf, type HandTurn, type OrbitRing, type PathPass } from './kinds';
 import { APPEARANCE_SIDE, appearance, appearanceChange, decideHand } from './hand';
 import { angleDiff } from './sensors';
@@ -39,6 +41,9 @@ import { showCoach } from './views/coach';
  *   - hand:   a small object turned in the hand in front of a still phone, in three turns; the
  *             object is chosen and followed the same way, and `decideHand()` shoots when it has
  *             turned enough.
+ *   - mat:    the orbit's rings round an object standing on the printed scan mat; where the
+ *             camera is comes from the mat's markers in the preview (`MatTracker`), and every
+ *             photo is searched for them in the background (`MatFinder`) for processing.
  * Stores every photo locally and draws the AR overlay.
  */
 
@@ -47,6 +52,10 @@ const DECISION_MS = 150;
 const TRACK_MS = 120;
 /** Pause between looks for objects to suggest before the tap. */
 const HINT_MS = 250;
+/** Pause between looks for the scan mat in the preview. */
+const MAT_MS = 150;
+/** A sighting of the mat older than this no longer says where the camera is. */
+const MAT_STALE_MS = 700;
 /** Longest wait, when leaving, for the outlines of the last photos. */
 const SAVE_OUTLINES_MS = 30_000;
 
@@ -71,17 +80,26 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   const isPath = profile.pattern === 'path';
   const isOrbit = profile.pattern === 'orbit';
   const isHand = profile.pattern === 'hand';
+  const isMat = profile.pattern === 'mat';
+  /** Rings round the object: walking with the compass, or on the scan mat. */
+  const hasRings = isOrbit || isMat;
   const plannedSteps = isPath
     ? profile.passes.length
-    : isOrbit
+    : hasRings
       ? profile.rings.length
       : isHand
         ? profile.turns.length
         : profile.recommendedSpots;
   /** What one step of the plan is called in the texts: a place, a pass, a ring or a turn. */
-  const unit = isPath ? 'pass' : isOrbit ? 'ring' : isHand ? 'turn' : 'place';
-  /** Whether the user chooses the object by tapping it (required in the hand: see `hand.ts`). */
-  const choosesObject = isOrbit || isHand;
+  const unit = isPath ? 'pass' : hasRings ? 'ring' : isHand ? 'turn' : 'place';
+  /**
+   * Whether the user chooses the object by tapping it: required in the hand (see `hand.ts`) and
+   * on the mat, where the processing would otherwise take the printed sheet for the object.
+   */
+  const choosesObject = hasRings || isHand;
+  const mustChoose = isHand || isMat;
+  /** Ring hints name the heights differently on the mat. */
+  const ringText = (id: OrbitRing['id']) => t(isMat ? `matRing.${id}` : `ring.${id}`);
   const sensors = createSensors();
   const existing = await listShots(room.id);
 
@@ -102,15 +120,15 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       <div class="guide" role="status"><span class="arrow"></span>${spinner()}<span class="msg">${t('capture.starting')}</span></div>
       <div class="cap-bottom">
         <div class="select-bar" hidden>
-          ${isHand ? '' : `<button class="cap-button wide" data-act="skip-select">${t('select.skip')}</button>`}
+          ${mustChoose ? '' : `<button class="cap-button wide" data-act="skip-select">${t('select.skip')}</button>`}
           <button class="cap-button wide highlight" data-act="start-select" disabled>${t('select.start')}</button>
         </div>
-        <div class="pass-hint" ${isPath || isOrbit || isHand ? '' : 'hidden'}></div>
+        <div class="pass-hint" ${isPath || hasRings || isHand ? '' : 'hidden'}></div>
         <div class="progress-row"><div class="progress"><div class="bar"></div></div><span class="dots"></span></div>
         <div class="controls">
           <button class="cap-button" data-act="finish">${t('capture.finish')}</button>
           <button class="shutter" data-act="shoot" aria-label="${t('capture.shoot')}"></button>
-          <button class="cap-button" data-act="next" disabled>${t(isPath ? 'capture.nextPass' : isOrbit ? 'capture.nextRing' : isHand ? 'capture.nextTurn' : 'capture.nextSpot')}</button>
+          <button class="cap-button" data-act="next" disabled>${t(isPath ? 'capture.nextPass' : hasRings ? 'capture.nextRing' : isHand ? 'capture.nextTurn' : 'capture.nextSpot')}</button>
         </div>
       </div>
       <div class="flash"></div>
@@ -169,8 +187,15 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   let selecting = false;
   /** Each tracking loop has a number; starting a new one ends the old one. */
   let trackRun = 0;
-  /** Outlines of photos already taken, still being computed. */
+  /** Outlines and mat markers of photos already taken, still being computed. */
   const pendingOutlines = new Set<Promise<void>>();
+  /** Scan mat: the markers' worker, the camera's place round the mat, and when it was last seen. */
+  const matFinder = isMat ? new MatFinder() : null;
+  const matTracker = new MatTracker();
+  let matFix: (MatFix & { at: number }) | null = null;
+  const currentMat = (): MatFix | null => (matFix && performance.now() - matFix.at < MAT_STALE_MS ? matFix : null);
+  /** Where the camera is looking from, for the ring map and its slots: the mat's or the compass's. */
+  const ringHeading = (): number | null => (isMat ? (currentMat()?.headingDeg ?? null) : sensors.state.headingDeg);
 
   const exit = async () => {
     running = false;
@@ -182,6 +207,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       await Promise.race([Promise.allSettled([...pendingOutlines]), sleep(SAVE_OUTLINES_MS)]);
     }
     selector?.stop();
+    matFinder?.stop();
     await saveRoom(room); // stamps updatedAt for "continue where you left off"
     onExit();
   };
@@ -246,6 +272,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         stopSelecting();
         // In the hand the object cannot be scanned without its outline: say so and shoot nothing.
         toast(t(isHand ? 'hand.needsObject' : 'select.unavailable'), true);
+        if (isMat) void matLoop();
       },
     );
   }
@@ -297,6 +324,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     selectMode = 'tracking';
     setChoosing(false);
     void trackLoop(++trackRun);
+    if (isMat && !matLooping) void matLoop();
   });
   root.querySelector('[data-act=skip-select]')?.addEventListener('click', stopSelecting);
 
@@ -343,6 +371,35 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     }
   }
 
+  let matLooping = false;
+  /** Scan mat: looks for the mat's markers in the preview, to know where the camera is round it. */
+  async function matLoop() {
+    matLooping = true;
+    while (running && matFinder) {
+      if (!paused && !matFinder.busy && video.readyState >= 2) {
+        try {
+          const found = await matFinder.find(await createImageBitmap(video), PREVIEW_SIDE);
+          const at = matTracker.update(found);
+          if (at) matFix = { headingDeg: at.headingDeg, pitchDeg: at.pitchDeg, at: performance.now() };
+        } catch (error) {
+          console.warn('Could not look for the scan mat', error);
+        }
+      }
+      await sleep(MAT_MS);
+    }
+  }
+
+  /** Scan mat: finds the markers in a photo just stored, in the background, and keeps them with it. */
+  function findMatInShot(id: string, blob: Blob) {
+    if (!matFinder) return;
+    const job = matFinder
+      .find(blob, PHOTO_SIDE)
+      .then(async (found) => void (await setShotMat(id, found.sightings)))
+      .catch((error: unknown) => console.warn('Could not find the scan mat in a photo', error));
+    pendingOutlines.add(job);
+    void job.finally(() => pendingOutlines.delete(job));
+  }
+
   /** Outlines the chosen object in a photo just stored, in the background, and keeps it with the photo. */
   function outlineShot(id: string, blob: Blob, size: Size, last: TargetTracker['last']) {
     if (!selector) return;
@@ -382,7 +439,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       hasNext && unit === 'place'
         ? nextCard(t('capture.walkTo', { n: n + 1 }), t('capture.walkTo.hint'))
         : hasNext && unit === 'ring'
-          ? nextCard(t('capture.nextRingIs', { n: n + 1 }), t(`ring.${profile.rings[n].id}`))
+          ? nextCard(t('capture.nextRingIs', { n: n + 1 }), ringText(profile.rings[n].id))
           : hasNext && unit === 'turn'
             ? nextCard(t('capture.nextTurnIs', { n: n + 1 }), t(`turn.${profile.turns[n].id}`))
             : !hasNext && canAddMore
@@ -450,6 +507,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     busy = true;
     // Pose at the moment of the shot, before the slow full-resolution capture.
     const { headingDeg, pitchDeg, steps } = sensors.state;
+    const placeRound = ringHeading();
     const tracked = selectMode === 'tracking' && tracker && !tracker.lost ? tracker.last : null;
     const id = uid();
     try {
@@ -471,8 +529,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         ...(tracked ? { target: shotTarget(tracked.target) } : {}),
       });
       if (tracked) outlineShot(id, blob, { width, height }, tracked);
+      findMatInShot(id, blob);
       if (spot && headingDeg != null && pitchDeg != null) spot.markShot(headingDeg, pitchDeg);
-      if (ring && headingDeg != null) ring.markShot(headingDeg);
+      if (ring && placeRound != null) ring.markShot(placeRound);
       if (headingDeg != null) referenceHeading ??= headingDeg;
       headingAtLastShot = headingDeg;
       shotsInPass++;
@@ -537,10 +596,10 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       if (shotsInPass >= turn.minShots && !celebrated.has(spotIndex)) celebrate(shotsInPass);
       return;
     }
-    if (isOrbit) {
+    if (hasRings) {
       const plan = currentRing();
       spotLabel.textContent = t('capture.ring', { ring: spotIndex + 1, total: profile.rings.length });
-      passHint.textContent = t(`ring.${plan.id}`);
+      passHint.textContent = ringText(plan.id);
       dotsEl.textContent = t('capture.dots', { done: ring?.doneCount ?? 0, total: plan.slots });
       bar.style.width = `${Math.round((ring?.progress() ?? 0) * 100)}%`;
       const hasNext = spotIndex + 1 < profile.rings.length;
@@ -602,20 +661,22 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
 
   function decideRing(frame: FrameStats): GuidanceDecision {
     const s = sensors.state;
-    if (!ring && s.headingDeg != null) ring = new OrbitRingProgress(currentRing(), s.headingDeg);
-    const aim = ring && s.headingDeg != null ? ring.nearestPending(s.headingDeg) : null;
-    const decision = decideOrbit({
+    const heading = ringHeading();
+    if (!ring && heading != null) ring = new OrbitRingProgress(currentRing(), heading);
+    const aim = ring && heading != null ? ring.nearestPending(heading) : null;
+    const common = {
       frame,
-      sensorsAvailable: s.available,
       rotationRateDps: s.rotationRateDps,
       msSinceLastShot: performance.now() - lastShotAt,
       ring: currentRing(),
-      pitchDeg: s.pitchDeg,
       aim,
       isLastRing: spotIndex + 1 >= profile.rings.length,
       target:
         selectMode === 'tracking' && tracker ? { lost: tracker.lost, offCenter: offCenter(tracker.target) } : null,
-    });
+    };
+    const decision = isMat
+      ? decideMat({ ...common, mat: currentMat() })
+      : decideOrbit({ ...common, sensorsAvailable: s.available, pitchDeg: s.pitchDeg });
     aligned = decision.shoot || decision.message === 'guide.shooting';
     return decision;
   }
@@ -671,7 +732,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       const frame = analyze(video);
       const decision = isPath
         ? decideWalk(frame)
-        : isOrbit
+        : hasRings
           ? decideRing(frame)
           : isHand
             ? decideTurn(frame)
@@ -686,7 +747,10 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
 
   function drawLoop() {
     if (!running) return;
-    drawOverlay(overlay, spot, sensors.state, aligned, ring, selectMode === 'off' ? null : outline, hints);
+    const camera = isMat
+      ? { headingDeg: currentMat()?.headingDeg ?? null, pitchDeg: currentMat()?.pitchDeg ?? null }
+      : sensors.state;
+    drawOverlay(overlay, spot, camera, aligned, ring, selectMode === 'off' ? null : outline, hints);
     requestAnimationFrame(drawLoop);
   }
 

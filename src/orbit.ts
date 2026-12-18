@@ -157,3 +157,28 @@ export function decideOrbit(input: OrbitInput, cfg = ORBIT_GUIDANCE): GuidanceDe
         : 'guide.shooting';
   return { shoot: input.msSinceLastShot > cfg.minIntervalMs, message, arrow: null };
 }
+
+/** What the scan mat says about the latest preview frame (`mat.ts`). */
+export interface MatFix {
+  /** Camera height round the mat, as a pitch (negative: looking down). */
+  pitchDeg: number;
+  /** Where round the mat the camera is, as a heading. */
+  headingDeg: number;
+}
+
+export interface MatInput extends Omit<OrbitInput, 'sensorsAvailable' | 'pitchDeg'> {
+  /** Null while the latest preview frames show too little of the mat to tell where the camera is. */
+  mat: MatFix | null;
+}
+
+/**
+ * Guidance on the scan mat: the orbit's rules, with the camera's place and height read from
+ * the mat's markers in the preview instead of the compass and the tilt sensor. The mat can be
+ * walked round or turned in front of a still phone, so the user is told both.
+ */
+export function decideMat(input: MatInput, cfg = ORBIT_GUIDANCE): GuidanceDecision {
+  if (!input.mat)
+    return input.aim ? wait('guide.matFind') : decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: 0 }, cfg);
+  const decision = decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: input.mat.pitchDeg }, cfg);
+  return decision.message === 'guide.walkAround' ? { ...decision, message: 'guide.matAround' } : decision;
+}

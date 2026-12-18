@@ -4,6 +4,8 @@ import { escapeHtml, $ } from '../html';
 import { href } from '../router';
 import { frame, icons, openSheet, withBusy } from '../ui';
 import { loadFacts, spaceStatus, statusLine } from './common';
+import { matDownloads, wireMatDownloads } from './coach';
+import { OBJECT_MODES } from '../kinds';
 
 /**
  * Objects tab: the library of scanned objects (a table, a chair…). Objects belong to no project;
@@ -69,11 +71,14 @@ function openNewObject() {
       <label class="field">${t('newObject.name')}<input name="name" required maxlength="60" placeholder="${t('newObject.placeholder')}"></label>
       <fieldset class="kinds">
         <legend>${t('newObject.mode')}</legend>
-        <label class="kind-option"><input type="radio" name="mode" value="orbit" checked>
+        <label class="kind-option"><input type="radio" name="mode" value="mat" checked>
+          <span><strong>${t('newObject.mode.mat')}</strong><span class="muted small">${t('newObject.mode.mat.hint')}</span></span></label>
+        <label class="kind-option"><input type="radio" name="mode" value="orbit">
           <span><strong>${t('newObject.mode.orbit')}</strong><span class="muted small">${t('newObject.mode.orbit.hint')}</span></span></label>
         <label class="kind-option"><input type="radio" name="mode" value="hand">
           <span><strong>${t('newObject.mode.hand')}</strong><span class="muted small">${t('newObject.mode.hand.hint')}</span></span></label>
       </fieldset>
+      <div class="mat-downloads">${matDownloads()}</div>
       <p class="muted small">${t('newObject.hint')}</p>
       <div class="actions">
         <button class="primary">${t('newObject.submit')}</button>
@@ -82,11 +87,13 @@ function openNewObject() {
     </form>`,
     t('newObject.title'),
   );
+  wireMatDownloads(sheet);
   sheet.querySelector('form')!.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     const data = new FormData(form);
-    const object = newObject(String(data.get('name')), Date.now(), data.get('mode') === 'hand' ? 'hand' : 'orbit');
+    const mode = OBJECT_MODES.find((m) => m === data.get('mode')) ?? 'orbit';
+    const object = newObject(String(data.get('name')), Date.now(), mode);
     await withBusy($<HTMLButtonElement>(form, 'button.primary'), t('common.saving'), () => saveRoom(object));
     location.hash = href({ name: 'space', id: object.id });
   });

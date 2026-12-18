@@ -4,17 +4,31 @@ import {
   carve,
   downsample,
   gridHalfSize,
+  keptVoxels,
   makeCamera,
+  maskCentroid,
+  outlineCovers,
   project,
   resizeCamera,
+  voxelCenter,
   voxelSize,
   type Camera,
+  type Grid,
   type HullView,
   type Mask,
 } from './hull';
 import { smooth, surfaceNets, vertexNormals } from './mesh';
 import { EXTRAS_KEY, MODEL_FORMAT_VERSION, type ModelResult, type WarningCode } from './model-format';
-import { dimension, objectScaleSamples, solveScale, type TapeMeasure } from './scale';
+import { matCamera, solveMat, type MatView } from './mat';
+import {
+  dimension,
+  MAT_SCALE_KEY,
+  objectScaleSamples,
+  scaleFromReference,
+  solveScale,
+  type TapeMeasure,
+} from './scale';
+import { trimMat } from './mat-mask';
 import { maskUsable } from './segment';
 
 /**
@@ -43,7 +57,7 @@ export interface PhoneShot {
   image: RgbaImage;
 }
 
-export type PhoneErrorCode = 'noSensors' | 'objectNotFound' | 'modelLoad' | 'notPlaced';
+export type PhoneErrorCode = 'noSensors' | 'objectNotFound' | 'modelLoad' | 'notPlaced' | 'noMat';
 
 export class PhoneProcessError extends Error {
   constructor(readonly code: PhoneErrorCode) {
@@ -62,6 +76,23 @@ const CALIBRATION_SIDE = 100;
 export const FINAL_GRID = 72;
 /** Level of the voxel field where the surface goes (share of the photos that agree). */
 const SURFACE_LEVEL = 0.9;
+/**
+ * With the scan mat the cameras are exact, so the hull can be strict: a point stays only if
+ * nearly every photo has it inside the outline, and the outlines are grown less. Synthetic
+ * 12 × 6 × 6 cm block: 12.4 × 6.1 cm with these, 13.3 × 7.6 cm with the sensor capture's.
+ */
+const MAT_SURFACE_LEVEL = 0.995;
+const MAT_GROW = 0.25;
+/** Grid of the tolerant hull that checks the outlines. */
+const CHECK_GRID = 48;
+/** The tolerant hull keeps a point most photos agree on. */
+const TOLERANT_LEVEL = 0.85;
+/**
+ * An outline that covers this much less of the tolerant hull, drawn into its photo, than the
+ * photos' median is left out of the strict hull [ESTIMATED]. The tolerant hull is a little fat,
+ * so good outlines cover 85–98 % of it; one that missed the top of the object, 65–80 %.
+ */
+const OUTLINE_COVER_DROP = 0.1;
 /** Below this share of photos used, the model warns that many were left out. */
 const MIN_USED_SHARE = 0.6;
 /** Colors blend the photos that see a point best, at most this many. */
@@ -277,9 +308,138 @@ export function buildObjectModel(
   return modelFromViews(capture, used, cams, options);
 }
 
+/** One photo of an object on the scan mat: the markers found in it, the object's outline, and the photo. */
+export interface MatShot {
+  view: MatView;
+  mask: Mask;
+  image: RgbaImage;
+}
+
 /**
- * Steps 2–4, shared by both ways of capturing: the shape carved from the outlines seen by
- * `cams`, its colors from the photos, then axes, scale and the result.
+ * The point the photos' cameras look at the object through: the point closest, in least
+ * squares, to the rays through the middle of each outline. Null if the rays are all parallel.
+ */
+export function outlinesMeet(
+  views: readonly { mask: Mask }[],
+  cams: readonly Camera[],
+): [number, number, number] | null {
+  // Σ (I − d dᵀ) x = Σ (I − d dᵀ) c, over rays from c along d.
+  const a = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const b = [0, 0, 0];
+  views.forEach(({ mask }, i) => {
+    const middle = maskCentroid(mask);
+    if (!middle) return;
+    const cam = cams[i];
+    const x = (middle.x - cam.cx) / cam.focal;
+    const y = (cam.cy - middle.y) / cam.focal;
+    const d = [0, 1, 2].map((k) => cam.forward[k] + x * cam.right[k] + y * cam.up[k]);
+    const n = Math.hypot(d[0], d[1], d[2]);
+    for (let k = 0; k < 3; k++) d[k] /= n;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const m = (r === c ? 1 : 0) - d[r] * d[c];
+        a[r * 3 + c] += m;
+        b[r] += m * cam.center[c];
+      }
+    }
+  });
+  const det =
+    a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) + a[2] * (a[3] * a[7] - a[4] * a[6]);
+  if (Math.abs(det) < 1e-12) return null;
+  const solve = (col: number) => {
+    const m = [...a];
+    for (let r = 0; r < 3; r++) m[r * 3 + col] = b[r];
+    return (
+      (m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6])) /
+      det
+    );
+  };
+  return [solve(0), solve(1), solve(2)];
+}
+
+/** Fewest of a scan mat capture's photos the mat must place. */
+const MIN_MAT_VIEWS = MIN_VIEWS;
+
+/**
+ * Builds the model of an object photographed on the scan mat. The mat places every photo
+ * (`solveMat`), so there is nothing to calibrate, and the model comes out in meters, standing on
+ * the sheet. Throws `PhoneProcessError` 'noMat' when too few photos show the mat.
+ */
+export function buildMatModel(
+  capture: PhoneCapture,
+  shots: readonly MatShot[],
+  options: {
+    generator: string;
+    engineVersion: string;
+    now?: Date;
+    onProgress?: (step: PhoneStep, fraction: number) => void;
+  },
+): PhoneModel {
+  const report = options.onProgress ?? (() => {});
+  report('mapper', 0);
+  const solution = solveMat(shots.map((s) => s.view));
+  const placed = solution
+    ? shots.flatMap((shot, i) => (solution.views[i] ? [{ shot, at: solution.views[i] }] : []))
+    : [];
+  if (!solution || placed.length < MIN_MAT_VIEWS) throw new PhoneProcessError('noMat');
+  report('mapper', 1);
+
+  // The outline tool often takes the plain sheet with a plain object: take the mat back out.
+  const used = placed
+    .map(({ shot, at }) => {
+      const cam = matCamera(at.pose, solution.focal, shot.mask.width, shot.mask.height);
+      return { shot: { ...shot, mask: trimMat(shot.mask, shot.image, cam, solution.layout) }, cam };
+    })
+    .filter(({ shot }) => maskUsable(shot.mask));
+  if (used.length < MIN_VIEWS) throw new PhoneProcessError('objectNotFound');
+
+  const cams = used.map(({ cam }) => cam);
+  // The hull is carved in a cube round the origin: move the origin to the object, which stands on the sheet.
+  const middle = outlinesMeet(
+    used.map(({ shot }) => shot),
+    cams,
+  ) ?? [0, 0, 0];
+  const shift: [number, number, number] = [middle[0], Math.max(middle[1], 0), middle[2]];
+  const moved = cams.map((cam) => ({
+    ...cam,
+    center: [cam.center[0] - shift[0], cam.center[1] - shift[1], cam.center[2] - shift[2]] as [number, number, number],
+  }));
+  return modelFromViews(
+    capture,
+    used.map(({ shot }) => shot),
+    moved,
+    { ...options, floorY: -shift[1], metric: true },
+  );
+}
+
+/**
+ * The strict hull of exact (scan mat) cameras. A point stays only if nearly every photo has it
+ * inside the outline, so one poor outline would cut the object for all: a first, tolerant hull
+ * finds the outlines that miss much of it, and the strict one is carved without them.
+ */
+function strictCarve(views: readonly { mask: Mask }[], cams: readonly Camera[], grid: Grid): Float32Array {
+  const rough = { n: CHECK_GRID, half: grid.half };
+  const voxels = keptVoxels(carve(views, cams, rough, 3, MAT_GROW), rough, TOLERANT_LEVEL);
+  const step = voxelSize(rough);
+  const covers = views.map((view, i) => outlineCovers(view.mask, cams[i], voxels, step));
+  const least = [...covers].sort((a, b) => a - b)[Math.floor(covers.length / 2)] - OUTLINE_COVER_DROP;
+  const good = covers.flatMap((c, i) => (c >= least ? [i] : []));
+  const kept = good.length >= MIN_VIEWS ? good : views.map((_, i) => i);
+  return carve(
+    kept.map((i) => views[i]),
+    kept.map((i) => cams[i]),
+    grid,
+    3,
+    MAT_GROW,
+  );
+}
+
+/**
+ * Steps 2–4, shared by every way of capturing: the shape carved from the outlines seen by
+ * `cams`, its colors from the photos, then axes, scale and the result. With `floorY`, nothing is
+ * kept below that height (the surface the object stands on); with `metric`, the cameras were
+ * placed by the scan mat: exact and in meters, so the hull is strict and the tape only checks the
+ * scale.
  */
 export function modelFromViews(
   capture: PhoneCapture,
@@ -290,15 +450,25 @@ export function modelFromViews(
     engineVersion: string;
     now?: Date;
     onProgress?: (step: PhoneStep, fraction: number) => void;
+    floorY?: number;
+    metric?: boolean;
   },
 ): PhoneModel {
   const report = options.onProgress ?? (() => {});
   // 2. The shape.
   report('shape', 0);
   const grid = { n: FINAL_GRID, half: gridHalfSize(used, cams) };
-  const field = carve(used, cams, grid);
+  const field = options.metric ? strictCarve(used, cams, grid) : carve(used, cams, grid);
+  if (options.floorY != null) {
+    // Cameras that all look down never carve below the surface: the hull would grow a root.
+    const { n } = grid;
+    for (let j = 0; j < n; j++) {
+      if (voxelCenter(grid, j) >= options.floorY) continue;
+      for (let k = 0; k < n; k++) field.fill(0, n * (j + n * k), n * (j + n * k) + n);
+    }
+  }
   report('shape', 0.6);
-  const raw = surfaceNets(field, grid, SURFACE_LEVEL);
+  const raw = surfaceNets(field, grid, options.metric ? MAT_SURFACE_LEVEL : SURFACE_LEVEL);
   if (!raw.indices.length) throw new PhoneProcessError('objectNotFound');
   const positions = smooth(raw);
   const normals = vertexNormals(positions, raw.indices);
@@ -318,7 +488,8 @@ export function modelFromViews(
   report('analyze', 0);
   const place = placeObject(positions);
   const ext = { long: place.long, short: place.short, height: place.height };
-  const scale = solveScale(objectScaleSamples(capture.measures, ext));
+  const samples = objectScaleSamples(capture.measures, ext);
+  const scale = options.metric ? scaleFromReference({ key: MAT_SCALE_KEY, factor: 1 }, samples) : solveScale(samples);
   const warnings: WarningCode[] = ['phoneShape'];
   if (used.length < capture.photos * MIN_USED_SHARE) warnings.push('fewRegistered');
   if (scale.factor == null) warnings.push('noScale');
