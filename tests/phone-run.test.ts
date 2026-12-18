@@ -31,3 +31,15 @@ describe('phone runs', () => {
     expect(pc.get(id)!.progress).toBeCloseTo(0.1 + 0.85 * 0.4);
   });
 });
+
+describe('forgetting a run', () => {
+  it('forgets a failed run but never one still going', () => {
+    const runs = new PcRunTracker();
+    runs.begin('a', 'A');
+    runs.forget('a');
+    expect(runs.get('a')).toBeDefined();
+    runs.fail('a', 'boom');
+    runs.forget('a');
+    expect(runs.get('a')).toBeUndefined();
+  });
+});

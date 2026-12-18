@@ -15,6 +15,8 @@ import {
   deleteProject,
   deleteRoom,
   deleteShots,
+  newObject,
+  withObjectMode,
   getProject,
   getRoom,
   lastSentAt,
@@ -368,5 +370,18 @@ describe('sync support', () => {
     });
     expect((await getRoom(room.id))?.name).toBe('Living room');
     expect(await getProject(project.id)).toBeDefined();
+  });
+});
+
+describe('scanning an object another way', () => {
+  it('keeps the measurements taken and drops where an AR capture found it', () => {
+    const hand = newObject('Matchbox', 1, 'hand');
+    hand.measures = hand.measures.map((m) => ({ ...m, valueCm: m.key === 'objectLength' ? 4 : m.valueCm }));
+    const switched = withObjectMode({ ...hand, arTarget: { point: [0, 0, 0], floorY: null } }, 'ar');
+    expect(switched.objectMode).toBe('ar');
+    expect(switched.arTarget).toBeUndefined();
+    expect(switched.measures.find((m) => m.key === 'objectLength')?.valueCm).toBe(4);
+    expect(switched.measures.every((m) => !m.required)).toBe(true);
+    expect(switched.name).toBe('Matchbox');
   });
 });
