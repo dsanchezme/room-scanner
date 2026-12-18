@@ -192,6 +192,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   /** Scan mat: the markers' worker, the camera's place round the mat, and when it was last seen. */
   const matFinder = isMat ? new MatFinder() : null;
   const matTracker = new MatTracker();
+  /** Markers read in the last preview frame searched. */
+  let matSeen = 0;
+  let matLooping = false;
   let matFix: (MatFix & { at: number }) | null = null;
   const currentMat = (): MatFix | null => (matFix && performance.now() - matFix.at < MAT_STALE_MS ? matFix : null);
   /** Where the camera is looking from, for the ring map and its slots: the mat's or the compass's. */
@@ -264,6 +267,8 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         setWorking(false);
         msg.textContent = t('select.tap');
         void hintLoop();
+        // On the mat, follow the camera from the start, so the squares it reads show at once.
+        if (isMat && !matLooping) void matLoop();
       },
       (error: unknown) => {
         console.warn('Object detection unavailable', error);
@@ -371,7 +376,6 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     }
   }
 
-  let matLooping = false;
   /** Scan mat: looks for the mat's markers in the preview, to know where the camera is round it. */
   async function matLoop() {
     matLooping = true;
@@ -379,6 +383,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       if (!paused && !matFinder.busy && video.readyState >= 2) {
         try {
           const found = await matFinder.find(await createImageBitmap(video), PREVIEW_SIDE);
+          matSeen = found.sightings.length;
           const at = matTracker.update(found);
           if (at) matFix = { headingDeg: at.headingDeg, pitchDeg: at.pitchDeg, at: performance.now() };
         } catch (error) {
@@ -600,7 +605,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       const plan = currentRing();
       spotLabel.textContent = t('capture.ring', { ring: spotIndex + 1, total: profile.rings.length });
       passHint.textContent = ringText(plan.id);
-      dotsEl.textContent = t('capture.dots', { done: ring?.doneCount ?? 0, total: plan.slots });
+      const dots = t('capture.dots', { done: ring?.doneCount ?? 0, total: plan.slots });
+      // On the mat, say how many squares the camera reads, so a mat that is not seen is noticed.
+      dotsEl.textContent = isMat ? `${dots} · ${t('capture.matSquares', { count: matSeen })}` : dots;
       bar.style.width = `${Math.round((ring?.progress() ?? 0) * 100)}%`;
       const hasNext = spotIndex + 1 < profile.rings.length;
       nextButton.disabled = !hasNext || !ring || ring.progress() < 0.5;

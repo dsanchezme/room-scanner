@@ -1,8 +1,12 @@
 import type { MatSighting } from './mat';
 import type { MatRequest, MatResponse } from './mat-worker';
 
-/** Longer side of preview frames searched for markers: enough for the guidance, and quick. */
-export const PREVIEW_SIDE = 640;
+/**
+ * Longer side of preview frames searched for markers. At 640 px a slightly blurred frame from
+ * 65 cm lost most markers in synthetic tests; at 1280 px they are still read from 80 cm, and the
+ * search takes about 40 ms on a desktop core.
+ */
+export const PREVIEW_SIDE = 1280;
 /** Longer side of photos searched for markers: corners to about a millimeter at arm's length. */
 export const PHOTO_SIDE = 1600;
 
