@@ -45,6 +45,38 @@ export interface ModelBox {
   objectId?: string;
 }
 
+/**
+ * One wall of a space, as seen from inside: a vertical rectangle standing on the floor from `a`
+ * to `b` (meters on the floor, x z). Walking from `a` to `b` the room is on the left, so the
+ * walls run counter-clockwise round the outline.
+ */
+export interface ModelWall {
+  id: string;
+  a: [number, number];
+  b: [number, number];
+  /** Height, meters. */
+  height: number;
+  length: Dimension;
+}
+
+export type OpeningKind = 'door' | 'window';
+
+/** A door or a window in a wall, as a rectangle on it. */
+export interface ModelOpening {
+  id: string;
+  kind: OpeningKind;
+  /** The wall it is in (`ModelWall.id`). */
+  wallId: string;
+  /** From the wall's `a` end to the opening's near side, meters. */
+  offset: number;
+  /** Height of its bottom above the floor (0 for a door), meters. */
+  bottom: number;
+  width: Dimension;
+  height: Dimension;
+  /** How sure the detection is (0–1); openings drawn by the user are 1. */
+  confidence: number;
+}
+
 /** Warnings the viewer explains to the user (texts in i18n: `model.warning.<code>`). */
 export const WARNING_CODES = [
   'fewRegistered',
@@ -55,6 +87,8 @@ export const WARNING_CODES = [
   'objectNotFound',
   'phoneShape',
   'wallsNotFound',
+  'ceilingNotSeen',
+  'openingsUnsure',
 ] as const;
 export type WarningCode = (typeof WARNING_CODES)[number];
 
@@ -81,6 +115,10 @@ export interface ModelResult {
   /** Room outline on the floor, meters, counter-clockwise; empty if unknown. */
   outline: [number, number][];
   objects: ModelBox[];
+  /** Walls round the outline, counter-clockwise; empty when not found (models from older engines). */
+  walls: ModelWall[];
+  /** Doors and windows in those walls. */
+  openings: ModelOpening[];
   stats: { photos: number; registered: number; points: number };
   warnings: WarningCode[];
 }
@@ -113,6 +151,35 @@ function readBox(v: unknown, index: number): ModelBox | null {
   };
 }
 
+const isPoint = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && isNum(p[0]) && isNum(p[1]);
+
+function readWall(v: unknown, index: number): ModelWall | null {
+  if (!isObject(v) || !isPoint(v.a) || !isPoint(v.b) || !isNum(v.height) || v.height <= 0) return null;
+  return {
+    id: typeof v.id === 'string' && v.id ? v.id : `wall-${index + 1}`,
+    a: [v.a[0], v.a[1]],
+    b: [v.b[0], v.b[1]],
+    height: v.height,
+    length: readDimension(v.length),
+  };
+}
+
+function readOpening(v: unknown, index: number, walls: readonly ModelWall[]): ModelOpening | null {
+  if (!isObject(v) || (v.kind !== 'door' && v.kind !== 'window')) return null;
+  if (typeof v.wallId !== 'string' || !walls.some((w) => w.id === v.wallId)) return null;
+  if (!isNum(v.offset) || !isNum(v.bottom)) return null;
+  return {
+    id: typeof v.id === 'string' && v.id ? v.id : `opening-${index + 1}`,
+    kind: v.kind,
+    wallId: v.wallId,
+    offset: v.offset,
+    bottom: v.bottom,
+    width: readDimension(v.width),
+    height: readDimension(v.height),
+    confidence: isNum(v.confidence) ? Math.min(1, Math.max(0, v.confidence)) : 0,
+  };
+}
+
 /**
  * Reads a result from untrusted JSON (a GLB from Drive or from disk). Missing or malformed
  * parts become PENDING or empty, never made-up values. Returns null if it is not ours at all.
@@ -124,6 +191,7 @@ export function parseModelResult(v: unknown): ModelResult | null {
   const stats = isObject(v.stats) ? v.stats : {};
   const engine = isObject(v.engine) ? v.engine : {};
   const factor = isNum(scale.factor) && scale.factor > 0 ? scale.factor : null;
+  const walls = Array.isArray(v.walls) ? v.walls.map(readWall).filter((w): w is ModelWall => w !== null) : [];
   return {
     version: isNum(v.version) ? v.version : MODEL_FORMAT_VERSION,
     app: 'room-scanner',
@@ -144,10 +212,12 @@ export function parseModelResult(v: unknown): ModelResult | null {
       width: readDimension(dims.width),
       height: readDimension(dims.height),
     },
-    outline: Array.isArray(v.outline)
-      ? v.outline.filter((p): p is [number, number] => Array.isArray(p) && p.length === 2 && isNum(p[0]) && isNum(p[1]))
-      : [],
+    outline: Array.isArray(v.outline) ? v.outline.filter(isPoint) : [],
     objects: Array.isArray(v.objects) ? v.objects.map(readBox).filter((b): b is ModelBox => b !== null) : [],
+    walls,
+    openings: Array.isArray(v.openings)
+      ? v.openings.map((o, i) => readOpening(o, i, walls)).filter((o): o is ModelOpening => o !== null)
+      : [],
     stats: {
       photos: isNum(stats.photos) ? stats.photos : 0,
       registered: isNum(stats.registered) ? stats.registered : 0,
@@ -178,6 +248,8 @@ export function foreignResult(roomId: string, name: string, now = new Date()): M
     dimensions: { length: pending, width: pending, height: pending },
     outline: [],
     objects: [],
+    walls: [],
+    openings: [],
     stats: { photos: 0, registered: 0, points: 0 },
     warnings: ['noScale'],
   };

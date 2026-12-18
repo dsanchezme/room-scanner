@@ -2,6 +2,7 @@
 import { flipRows, type ArPlace, type ArRay } from './ar';
 import type { Vec3 } from './hull';
 import type { Size } from './selection';
+import { compactHit, hitFromMatrix, surfaceGridRays, type SurfaceHit } from './surface';
 
 /**
  * The phone's AR tracking (ARCore through WebXR, Android Chrome) for the AR capture screen: an
@@ -28,6 +29,8 @@ export interface ArFrame {
   width: number;
   height: number;
   place: ArPlace;
+  /** Surfaces under the grid of rays in the same frame, when `trackSurfaces` was called (`surface.ts`). */
+  surface: SurfaceHit[];
 }
 
 /** The latest tracked pose; null while tracking is lost or only guessed from the motion sensors. */
@@ -90,6 +93,12 @@ export class ArSession {
   private readonly program: WebGLProgram;
   private readonly quad: WebGLVertexArrayObject;
   private isOver = false;
+  /** Grid hit tests (`trackSurfaces`): asked for, being made, or running. */
+  private surfaceWanted = false;
+  private surfacePending = false;
+  private surfaceSources: XRHitTestSource[] | null = null;
+  /** Hits of the grid in the latest frame. */
+  private surface: SurfaceHit[] = [];
 
   private constructor(
     private readonly session: XRSession,
@@ -105,6 +114,7 @@ export class ArSession {
           this.isOver = true;
           for (const grab of this.grabs.splice(0)) grab.reject(new Error('The AR session ended'));
           for (const test of this.hitTests.splice(0)) test.resolve(null);
+          for (const source of this.surfaceSources ?? []) source.cancel();
           resolve();
         },
         { once: true },
@@ -165,6 +175,14 @@ export class ArSession {
     return new Promise((resolve) => this.hitTests.push({ source, frames: 0, resolve }));
   }
 
+  /**
+   * From now on, hit-tests a grid of rays from the camera every frame (`surface.ts`), so each
+   * camera picture comes with the surfaces under it. Phones without hit tests simply give none.
+   */
+  trackSurfaces() {
+    this.surfaceWanted = true;
+  }
+
   end() {
     if (!this.isOver) void this.session.end().catch(() => undefined);
   }
@@ -182,6 +200,10 @@ export class ArSession {
 
     const camera = (view as (XRView & { camera?: XRCameraLike }) | undefined)?.camera;
     if (camera) this.cameraSize = { width: camera.width, height: camera.height };
+    if (place && this.surfaceWanted && !this.surfaceSources && !this.surfacePending) {
+      void this.makeSurfaceSources(place.projection);
+    }
+    this.surface = place && this.surfaceSources ? this.readSurface(xrFrame) : [];
     if (place && camera && this.grabs.length) this.readGrabs(camera, place);
     this.checkHitTests(xrFrame);
 
@@ -209,7 +231,7 @@ export class ArSession {
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         const pixels = new Uint8ClampedArray(width * height * 4);
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        grab.resolve({ pixels: flipRows(pixels, width, height), width, height, place });
+        grab.resolve({ pixels: flipRows(pixels, width, height), width, height, place, surface: this.surface });
       } catch (error) {
         grab.reject(error instanceof Error ? error : new Error(String(error)));
       }
@@ -228,6 +250,47 @@ export class ArSession {
       test.source.cancel();
       test.resolve(position ? [position.x, position.y, position.z] : null);
     }
+  }
+
+  /** One hit test source per ray of the grid, relative to the camera, so they follow it. */
+  private async makeSurfaceSources(projection: readonly number[]) {
+    const request = this.session.requestHitTestSource?.bind(this.session);
+    if (!request) {
+      this.surfaceSources = [];
+      return;
+    }
+    this.surfacePending = true;
+    try {
+      const viewer = await this.session.requestReferenceSpace('viewer');
+      const ask = (options: XRHitTestOptionsInit) =>
+        request(options) ?? Promise.reject(new Error('Hit tests are not available'));
+      const sources = await Promise.all(
+        surfaceGridRays(projection).map(([x, y, z]) => {
+          const offsetRay = new XRRay({ x: 0, y: 0, z: 0, w: 1 }, { x, y, z, w: 0 });
+          // Phones that only find planes refuse feature points.
+          return ask({ space: viewer, offsetRay, entityTypes: ['plane', 'point'] }).catch(() =>
+            ask({ space: viewer, offsetRay }),
+          );
+        }),
+      );
+      if (this.isOver) sources.forEach((source) => source.cancel());
+      else this.surfaceSources = sources;
+    } catch (error) {
+      console.warn('Surface hit tests are not available; the room is processed from the photos alone', error);
+      this.surfaceSources = [];
+    } finally {
+      this.surfacePending = false;
+    }
+  }
+
+  private readSurface(xrFrame: XRFrame): SurfaceHit[] {
+    const hits: SurfaceHit[] = [];
+    for (const source of this.surfaceSources ?? []) {
+      const matrix = xrFrame.getHitTestResults(source)[0]?.getPose(this.space)?.transform.matrix;
+      const hit = matrix ? hitFromMatrix(matrix) : null;
+      if (hit) hits.push(compactHit(hit));
+    }
+    return hits;
   }
 
   /** A framebuffer with a texture of this size to draw the camera picture into, made once per size. */

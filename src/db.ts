@@ -4,6 +4,7 @@ import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode, type RoomM
 import type { ArPlace, ArTarget } from './ar';
 import type { PhotoSource } from './photo-camera';
 import type { MatSighting } from './mat';
+import type { SurfaceHit } from './surface';
 import { OBJECT_LIBRARY_ID } from './objects';
 import type { ModelBox, ModelResult } from './model-format';
 import { stampOf, type LocalPlan, type LocalState, type Tombstone } from './sync';
@@ -104,6 +105,11 @@ export interface Shot {
   mat?: MatSighting[];
   /** AR captures: where the camera was and its lens, from the phone's AR tracking (`ar.ts`). */
   ar?: ArPlace;
+  /**
+   * Rooms walked with AR tracking: surfaces AR tracking found under a grid of rays in the same
+   * frame (`surface.ts`), in the session's space. Missing in photos taken before they were kept.
+   */
+  surface?: SurfaceHit[];
   /** Where the photo came from (`photo-camera.ts`); missing in photos saved before it was recorded. */
   source?: PhotoSource;
 }

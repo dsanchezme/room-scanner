@@ -2,7 +2,7 @@ import { profileOf } from '../kinds';
 import { deleteShots, getRoom, saveRoom, withObjectMode, type Room } from '../db';
 import { buildRoomZip, shareOrDownload } from '../export';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
-import { t, tn } from '../i18n';
+import { t, tn, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href, parseRoute } from '../router';
 import { frame, icons, loadingLine, openSheet, spinner, toast, topBar, withBusy } from '../ui';
@@ -37,6 +37,9 @@ export async function showProcess(app: HTMLElement, id: string) {
   const measured = required.filter((m) => m.valueCm != null).length;
   const drive = isGoogleConfigured();
   const object = isObjectScan(room);
+  // Objects, and rooms walked with AR tracking, can be processed on this phone.
+  const walked = profileOf(room).pattern === 'walk';
+  const onPhone = object || walked;
 
   app.innerHTML = frame(
     tabOfCapture(room),
@@ -50,13 +53,13 @@ export async function showProcess(app: HTMLElement, id: string) {
     <main class="content">
       ${shots ? '' : `<p class="empty">${t('process.noPhotos')}</p>`}
       ${profileOf(room).pattern === 'walk' ? `<p class="muted small">${t('process.room.ar.hint')}</p>` : ''}
-      ${object ? '<div data-role="this-phone"></div>' : ''}
+      ${onPhone ? '<div data-role="this-phone"></div>' : ''}
       <div class="options" role="radiogroup" aria-label="${t('process.where')}">
         ${
-          object
+          onPhone
             ? ''
             : `<div class="option" role="radio" aria-checked="false" aria-disabled="true">
-          <span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong><span class="chip chip-neutral">${t('common.comingSoon')}</span></span>
+          <span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong><span class="chip chip-neutral">${t('process.phone.needsAr')}</span></span>
           <span class="muted small">${t('process.phone.hint')}</span>
         </div>`
         }
@@ -79,7 +82,7 @@ export async function showProcess(app: HTMLElement, id: string) {
     </main>`,
   );
 
-  if (object) showThisPhone(app, room, shots > 0);
+  if (onPhone) showThisPhone(app, room, shots > 0);
   void showThisPc(app, room, shots > 0);
   $<HTMLButtonElement>(app, '[data-act=zip]').addEventListener(
     'click',
@@ -197,8 +200,8 @@ async function showThisPc(app: HTMLElement, room: Room, hasPhotos: boolean) {
 }
 
 /**
- * A scanned object can be processed on this phone. The card follows the run (`phoneRuns`), which
- * keeps going if the user leaves this screen.
+ * A scanned object, or a room walked with AR tracking, can be processed on this phone. The card
+ * follows the run (`phoneRuns`), which keeps going if the user leaves this screen.
  */
 function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
   const slot = app.querySelector<HTMLElement>('[data-role=this-phone]');
@@ -206,20 +209,28 @@ function showThisPhone(app: HTMLElement, room: Room, hasPhotos: boolean) {
   // Objects turned in the hand are placed from their details, which needs some texture.
   const pattern = profileOf(room).pattern;
   const inHand = pattern === 'hand';
+  const walked = pattern === 'walk';
+  const hint: MessageKey = walked
+    ? 'process.phone.room.hint'
+    : pattern === 'mat'
+      ? 'process.phone.mat.hint'
+      : pattern === 'ar'
+        ? 'process.phone.ar.hint'
+        : 'process.phone.object.hint';
   const render = (run: PcRun | undefined) => {
     const active = isRunActive(run);
     const status = run ? runText(run) : '';
     slot.innerHTML = `<div class="card send-card">
       <span class="grow"><span class="option-head">${icons.phone()}<strong class="grow">${t('process.phone')}</strong></span>
-      <span class="muted small">${t(pattern === 'mat' ? 'process.phone.mat.hint' : pattern === 'ar' ? 'process.phone.ar.hint' : 'process.phone.object.hint')}</span>
+      <span class="muted small">${t(hint)}</span>
       ${inHand ? `<span class="muted small">${t('process.phone.hand.hint')}</span>` : ''}
-      <span class="muted small">${t('process.phone.firstTime')}</span>
+      <span class="muted small">${t(walked ? 'process.phone.room.keepOpen' : 'process.phone.firstTime')}</span>
       ${status ? `<span class="small${active ? ' loading-line' : ''}" role="status">${active ? spinner() : ''}<span>${escapeHtml(status)}</span></span>` : ''}
       ${active ? `<progress max="1" value="${run!.progress}"></progress>` : ''}</span>
       ${
         run?.phase === 'done'
           ? `<a class="primary" href="${href({ name: 'view', id: room.id })}">${t('space.cta.view')}</a>`
-          : run?.phase === 'failed' && pattern !== 'ar'
+          : run?.phase === 'failed' && pattern !== 'ar' && !walked
             ? `<span class="actions"><button class="primary" data-act="rescan">${t('process.rescan')}</button>
                <button class="secondary" data-act="this-phone">${t('process.phone.retry')}</button></span>`
             : `<button class="primary" data-act="this-phone" ${active || !hasPhotos ? 'disabled' : ''}>${t('process.phone.start')}</button>`

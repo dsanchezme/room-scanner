@@ -80,6 +80,7 @@ Scan a single object, for example a table in a store, and generate a scaled 3D m
 - **Choose the object by tapping it (done):** the user taps the object in the live camera (common objects are marked before the tap); a model on the phone outlines it in about 0.2 s and the app follows it live through the capture, keeping its outline with every photo, so processing (phone or PC) knows exactly which object was meant. See [Choosing the object](architecture.md#choosing-the-object-orbit-pattern).
 - **Small objects turned in the hand (done, on the PC and on the phone):** the phone stays still and the user turns the object in three turns; photos are taken when the object has turned enough, and the engine places them from the object's texture with everything else masked out; the phone measures the turn between photos from matched details. See [Turning a small object in the hand](architecture.md#turning-a-small-object-in-the-hand-hand-pattern).
 - **Processing on the phone (done, first version):** no PC needed and the photos never leave the device. See [Processing an object on the phone](#processing-an-object-on-the-phone) below.
+- **Rooms processed on the phone (done, first version):** a room walked with AR tracking becomes walls, floor, ceiling, doors and windows on the phone, textured from the photos. See [Processing a walked room on the phone](architecture.md#processing-a-walked-room-on-the-phone). Next: correcting an opening by hand, and a check on a real capture against the tape.
 
 ### Processing an object on the phone
 

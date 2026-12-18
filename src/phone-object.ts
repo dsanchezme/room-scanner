@@ -59,7 +59,8 @@ export interface PhoneShot {
   image: RgbaImage;
 }
 
-export type PhoneErrorCode = 'noSensors' | 'objectNotFound' | 'modelLoad' | 'notPlaced' | 'noMat' | 'noAr';
+export type PhoneErrorCode =
+  'noSensors' | 'objectNotFound' | 'modelLoad' | 'notPlaced' | 'noMat' | 'noAr' | 'noFloor' | 'wallsNotFound';
 
 export class PhoneProcessError extends Error {
   constructor(readonly code: PhoneErrorCode) {
@@ -578,6 +579,8 @@ export function modelFromViews(
           ]
         : [],
     objects: [],
+    walls: [],
+    openings: [],
     stats: { photos: capture.photos, registered: used.length, points: positions.length / 3 },
     warnings,
   };

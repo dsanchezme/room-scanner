@@ -2,7 +2,9 @@ import {
   AmbientLight,
   Box3,
   BoxGeometry,
+  BufferGeometry,
   Color,
+  Float32BufferAttribute,
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
@@ -28,6 +30,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ModelBox } from './model-format';
+import type { PlanSegment } from './layout-list';
 
 /**
  * The 3D view of a processed space (three.js): the textured model, furniture boxes the user can
@@ -47,6 +50,12 @@ export type ViewMode = '3d' | 'plan';
 const PLAN_CUT_M = 1.2;
 const ACCENT = 0x4da3ff;
 const SELECTED = 0xffb020;
+/** Plan line colors: walls white, doors green, windows sky blue. */
+const PLAN_COLORS: Record<PlanSegment['kind'], number> = { wall: 0xf2f4f8, door: 0x3ddc84, window: 0x7fd4ff };
+/** Plan lines float this far above the floor so the floor texture does not hide them. */
+const PLAN_LINE_LIFT = 0.02;
+/** Width of the plan lines, meters (about a thin wall drawn on a floor plan). */
+const PLAN_BAND_M = 0.08;
 
 export interface ViewerCallbacks {
   onSelect(id: string | null): void;
@@ -93,6 +102,8 @@ export class RoomViewer {
   private readonly ortho = new OrthographicCamera(-5, 5, 5, -5, 0.05, 200);
   private readonly controls: OrbitControls;
   private readonly boxes = new Group();
+  /** Wall, door and window lines, shown in plan view only. */
+  private readonly layout = new Group();
   private readonly cut = new Plane(new Vector3(0, -1, 0), PLAN_CUT_M);
   private readonly raycaster = new Raycaster();
   private readonly floor = new Plane(new Vector3(0, 1, 0), 0);
@@ -119,7 +130,8 @@ export class RoomViewer {
     this.scene.add(new AmbientLight(0xffffff, 1.6));
     const sun = new DirectionalLight(0xffffff, 1.4);
     sun.position.set(3, 8, 5);
-    this.scene.add(sun, this.boxes);
+    this.scene.add(sun, this.boxes, this.layout);
+    this.layout.visible = false;
     this.perspective.position.set(4, 4, 5);
     this.controls = new OrbitControls(this.perspective, this.renderer.domElement);
     this.controls.addEventListener('change', () => this.render());
@@ -153,8 +165,45 @@ export class RoomViewer {
     this.view = view;
     this.controls.object = view === 'plan' ? this.ortho : this.perspective;
     this.controls.enableRotate = view === '3d';
+    this.layout.visible = view === 'plan';
     this.applyClipping();
     this.frameModel();
+  }
+
+  /**
+   * Draws the floor plan's walls, doors and windows (from `planSegments`) as bands just above the
+   * floor, seen in plan view, where vertical walls would otherwise be invisible edge-on.
+   */
+  setLayout(segments: readonly PlanSegment[]) {
+    for (const child of [...this.layout.children]) {
+      this.layout.remove(child);
+      if (child instanceof Mesh) {
+        child.geometry.dispose();
+        (child.material as Material).dispose();
+      }
+    }
+    const y = this.bounds.min.y + PLAN_LINE_LIFT;
+    for (const [kind, color] of Object.entries(PLAN_COLORS)) {
+      const pieces = segments.filter((s) => s.kind === kind);
+      if (!pieces.length) continue;
+      // WebGL draws lines one pixel wide whatever is asked, so each piece is a flat band.
+      const positions = pieces.flatMap((s) => {
+        const length = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) || 1;
+        const nx = (-(s.b[1] - s.a[1]) / length) * (PLAN_BAND_M / 2);
+        const nz = ((s.b[0] - s.a[0]) / length) * (PLAN_BAND_M / 2);
+        const c = [
+          [s.a[0] - nx, s.a[1] - nz],
+          [s.b[0] - nx, s.b[1] - nz],
+          [s.b[0] + nx, s.b[1] + nz],
+          [s.a[0] + nx, s.a[1] + nz],
+        ];
+        return [0, 1, 2, 0, 2, 3].flatMap((k) => [c[k][0], y, c[k][1]]);
+      });
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+      this.layout.add(new Mesh(geometry, new MeshBasicMaterial({ color, side: DoubleSide })));
+    }
+    this.render();
   }
 
   /** Keeps the model of a scanned object, drawn inside every box with its `objectId`. */
