@@ -21,8 +21,9 @@ import {
   type MatPose,
   type MatView,
 } from '../src/mat';
+import { PREVIEW_SIDE } from '../src/mat-client';
 import { MatDetector } from '../src/mat-detect';
-import { poseLookingAt, renderMatPhoto } from './synthetic-mat';
+import { phonePreview, poseLookingAt, renderMatPhoto } from './synthetic-mat';
 
 const A4 = MAT_LAYOUTS.a4;
 const FOCAL = 0.8;
@@ -195,6 +196,19 @@ describe('finding the markers in a photo', () => {
     const placed = placeView(A4, { width: 960, height: 720, sightings }, FOCAL)!;
     expect(distance(cameraCenter(placed.pose), cameraCenter(pose))).toBeLessThan(0.003);
   });
+
+  it('still follows a blurred, noisy, dim preview from 80 cm at the preview size', () => {
+    const height = (PREVIEW_SIDE * 3) / 4;
+    const detector = new MatDetector();
+    const tracker = new MatTracker();
+    let placed = 0;
+    for (let i = 0; i < 6; i++) {
+      const pose = poseLookingAt(i * 60, -35, 0.8, [0, 0.03, 0]);
+      const frame = phonePreview(renderMatPhoto(A4, pose, FOCAL, PREVIEW_SIDE, height), 2, 15);
+      if (tracker.update({ width: PREVIEW_SIDE, height, sightings: detector.detect(frame) })) placed++;
+    }
+    expect(placed).toBe(6);
+  }, 60_000);
 });
 
 describe('MatTracker', () => {

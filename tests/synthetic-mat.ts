@@ -169,3 +169,40 @@ export function renderMatPhoto(
   }
   return { width, height, data, mask: { width, height, data: mask }, sheet: { width, height, data: sheet } };
 }
+
+/**
+ * A photo as a phone's preview gives it: `blur` passes of a 3 × 3 box blur, noise of up to
+ * `noise` levels (fixed seed), and a dim, warm light.
+ */
+export function phonePreview(photo: MatPhoto, blur: number, noise: number): MatPhoto {
+  const { width: w, height: h } = photo;
+  let src = Float32Array.from(photo.data);
+  for (let pass = 0; pass < blur; pass++) {
+    const out = new Float32Array(src.length);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        for (let c = 0; c < 3; c++) {
+          let sum = 0;
+          let n = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const xx = x + dx;
+              const yy = y + dy;
+              if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+              sum += src[(yy * w + xx) * 4 + c];
+              n++;
+            }
+          }
+          out[(y * w + x) * 4 + c] = sum / n;
+        }
+      }
+    }
+    src = out;
+  }
+  let seed = 1;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
+  const light = [0.75, 0.65, 0.5];
+  const data = new Uint8ClampedArray(src.length);
+  for (let i = 0; i < data.length; i++) data[i] = i % 4 === 3 ? 255 : (src[i] + random() * noise) * light[i % 4];
+  return { ...photo, data };
+}
