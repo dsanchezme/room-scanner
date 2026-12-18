@@ -13,6 +13,7 @@ import {
   type Vec3,
 } from './math';
 import type { ModelBox, ModelResult, WarningCode } from '../../src/model-format';
+import { findRoomPlanes, wallDirection, type PlaneFit } from './walls';
 import { dimension, solveScale, type ScaleSample, type TapeMeasure } from '../../src/scale';
 
 /**
@@ -22,7 +23,10 @@ import { dimension, solveScale, type ScaleSample, type TapeMeasure } from '../..
  * numbers out, so every rule is covered by unit tests with synthetic rooms.
  */
 
-/** Robust extremes: ignore the outermost 2 % of points (noise seen through doors and windows). */
+/**
+ * Robust extremes where no wall plane is found: ignore the outermost 2 % of points (noise seen
+ * through doors and windows).
+ */
 const LOW = 0.02;
 const HIGH = 0.98;
 /** Points used for the orientation search; more adds time, not accuracy. */
@@ -47,6 +51,11 @@ export interface Analysis {
   outline: ModelResult['outline'];
   objects: ModelBox[];
   warnings: WarningCode[];
+  /**
+   * Rooms: how many of the six planes (walls, floor, ceiling) were found and how tightly their
+   * points hug them (root mean square, cm), once the scale is known. For the log and the benchmark.
+   */
+  planeFit?: { planes: number; rmsCm: number } | null;
 }
 
 /**
@@ -213,28 +222,39 @@ export function analyze(input: AnalysisInput): Analysis {
   const up = estimateUp(input.cameras);
   const upright = rotationBetween(up, [0, 1, 0]);
   const p1 = rotatePoints(input.points, upright);
-  let yaw = wallAngle(p1);
+  // A room's walls are found by their peaks, which stray points do not move (`walls.ts`).
+  let yaw = input.kind === 'room' ? wallDirection(p1) : wallAngle(p1);
   let p2 = rotatePoints(p1, rotY(yaw));
 
   const step = Math.max(1, Math.floor(p2.length / 3 / 200_000));
   let xs = sortedColumn(p2, 0, step);
   let zs = sortedColumn(p2, 2, step);
-  if (quantileSorted(zs, HIGH) - quantileSorted(zs, LOW) > quantileSorted(xs, HIGH) - quantileSorted(xs, LOW)) {
+  // A room is measured between its walls, floor and ceiling (`walls.ts`); a side where no plane
+  // stands out, and other kinds of space, fall back to the spread of the points.
+  let planes = input.kind === 'room' ? findRoomPlanes(p2, step) : null;
+  const along = (low: PlaneFit | null | undefined, high: PlaneFit | null | undefined, sorted: Float64Array) =>
+    (high?.position ?? quantileSorted(sorted, HIGH)) - (low?.position ?? quantileSorted(sorted, LOW));
+  if (along(planes?.z.low, planes?.z.high, zs) > along(planes?.x.low, planes?.x.high, xs)) {
     // Make X the long side.
     yaw += Math.PI / 2;
     p2 = rotatePoints(p1, rotY(yaw));
     xs = sortedColumn(p2, 0, step);
     zs = sortedColumn(p2, 2, step);
+    planes = planes && findRoomPlanes(p2, step);
   }
   const ys = sortedColumn(p2, 1, step);
-  const [x0, x1] = [quantileSorted(xs, LOW), quantileSorted(xs, HIGH)];
-  const [z0, z1] = [quantileSorted(zs, LOW), quantileSorted(zs, HIGH)];
-  const floorY = quantileSorted(ys, 0.01);
-  const ceilingY = quantileSorted(ys, 0.99);
+  const x0 = planes?.x.low?.position ?? quantileSorted(xs, LOW);
+  const x1 = planes?.x.high?.position ?? quantileSorted(xs, HIGH);
+  const z0 = planes?.z.low?.position ?? quantileSorted(zs, LOW);
+  const z1 = planes?.z.high?.position ?? quantileSorted(zs, HIGH);
+  const floorY = planes?.floor?.position ?? quantileSorted(ys, 0.01);
+  const ceilingY = planes?.ceiling?.position ?? quantileSorted(ys, 0.99);
   const ext: Extents = { long: x1 - x0, short: z1 - z0, height: ceilingY - floorY };
   const center: Vec3 = [(x0 + x1) / 2, floorY, (z0 + z1) / 2];
 
   const warnings: WarningCode[] = [];
+  const walls = planes ? [planes.x.low, planes.x.high, planes.z.low, planes.z.high] : [];
+  if (walls.some((w) => !w)) warnings.push('wallsNotFound');
   const samples = scaleSamples(input.kind, input.measures, ext);
   const scaleInfo = solveScale(samples);
   if (scaleInfo.factor == null) {
@@ -283,7 +303,12 @@ export function analyze(input: AnalysisInput): Analysis {
     if (!objects.length) warnings.push('noObjects');
   }
 
-  return { matrix, scale: scaleInfo, dimensions, outline, objects, warnings };
+  const fits = planes ? [...walls, planes.floor, planes.ceiling].filter((p): p is PlaneFit => !!p) : [];
+  const planeFit =
+    planes && f != null && fits.length
+      ? { planes: fits.length, rmsCm: Math.sqrt(fits.reduce((a, p) => a + p.rms ** 2, 0) / fits.length) * f * 100 }
+      : null;
+  return { matrix, scale: scaleInfo, dimensions, outline, objects, warnings, planeFit };
 }
 
 /** Grid cell for object detection, meters. */

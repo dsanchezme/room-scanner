@@ -306,6 +306,7 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
         stepsSinceLast: 0,
         auto,
         ar: frame.place,
+        source: 'ar',
       });
       outlineShot(id, blob, frame);
       ring?.markShot(where.headingDeg);

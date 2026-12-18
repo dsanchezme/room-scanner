@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from '
 import type { GeoPoint } from './projects';
 import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode } from './kinds';
 import type { ArPlace, ArTarget } from './ar';
+import type { PhotoSource } from './photo-camera';
 import type { MatSighting } from './mat';
 import { OBJECT_LIBRARY_ID } from './objects';
 import type { ModelBox, ModelResult } from './model-format';
@@ -101,6 +102,8 @@ export interface Shot {
   mat?: MatSighting[];
   /** AR captures: where the camera was and its lens, from the phone's AR tracking (`ar.ts`). */
   ar?: ArPlace;
+  /** Where the photo came from (`photo-camera.ts`); missing in photos saved before it was recorded. */
+  source?: PhotoSource;
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { Camera, Vec3 } from './hull';
+import { photoCamera, type PhotoCamera } from './photo-camera';
 
 /**
  * Photos placed by the phone's AR tracking (ARCore through WebXR). Each photo keeps the camera's
@@ -51,6 +52,15 @@ export function arCamera(place: ArPlace, width: number, height: number): Camera 
     width,
     height,
   };
+}
+
+/**
+ * The archive's camera for a photo `width × height` pixels (`photo-camera.ts`): the full pose and
+ * the lens from the projection matrix, with each axis's own focal length.
+ */
+export function arPhotoCamera(place: ArPlace, width: number, height: number): PhotoCamera {
+  const p = place.projection;
+  return photoCamera('ar', arCamera(place, width, height), { fx: (p[0] * width) / 2, fy: (p[5] * height) / 2 });
 }
 
 /** Where a point of session space shows in the photo, as shares of its width and height; null behind the camera. */

@@ -1,12 +1,24 @@
 import type { Capture } from './manifest';
+import { sharedLens } from '../../src/photo-camera';
 
 /**
  * The reconstruction pipeline as data: which tool runs with which arguments, in order. Pure, so
  * the exact command lines (and the GPU/CPU choice) are covered by unit tests; `runner.ts`
  * executes them.
  *
- *   COLMAP 4.1 (sparse):  features → matches → mapper → undistort → text model
+ *   COLMAP 4.1 (sparse):  features → matches → mapper → [align] → undistort → text model
  *   OpenMVS 2.4 (dense):  import → densify → mesh → texture (GLB)
+ *
+ * When the capture knows its cameras (AR tracking or the scan mat, manifest v5), COLMAP is told
+ * instead of guessing (`placementOf`):
+ *   - The lens is given (focal lengths, principal point) rather than guessed from the photo size.
+ *   - Known poses: with a camera for (nearly) every photo and one lens, COLMAP does not search
+ *     for the photos at all. It triangulates the matched points from the known cameras
+ *     (`point_triangulator`), then refines poses and points together (`bundle_adjuster`), so a
+ *     photo of a plain object with few matches is still placed.
+ *   - Alignment: with three or more known cameras, the model is then moved, turned and scaled onto
+ *     them (`model_aligner`, robust: cameras that disagree are outvoted). The model comes out in
+ *     meters with Y up, so scale no longer depends on the tape.
  *
  * The GPU is used where present: COLMAP's SIFT and matching through `use_gpu`, and OpenMVS
  * through its CUDA build (`runner.ts` picks the build; the CPU build has no GPU options at all,
@@ -24,12 +36,17 @@ export interface Step {
   args: string[];
   /** Share of the total time, for the progress bar (weights add up to 1 over all steps). */
   weight: number;
+  /** A step that may fail without failing the job (the model is then used as it is). */
+  optional?: boolean;
 }
 
 export const STEP_IDS = [
   'features',
   'matches',
   'mapper',
+  'triangulate',
+  'adjust',
+  'align',
   'undistort',
   'model',
   'import',
@@ -44,6 +61,9 @@ const WEIGHTS: Record<StepId, number> = {
   features: 0.06,
   matches: 0.14,
   mapper: 0.18,
+  triangulate: 0.06,
+  adjust: 0.04,
+  align: 0.01,
   undistort: 0.03,
   model: 0.01,
   import: 0.01,
@@ -91,6 +111,12 @@ export interface Workspace {
   dense: string;
   /** OpenMVS densify settings, `DENSIFY_CONFIG` (written before the densify step). */
   denseConfig: string;
+  /** The known cameras as a COLMAP text model (`knownModel`), for `point_triangulator`. */
+  known: string;
+  /** Known camera centers, one `name x y z` line per photo (`alignmentReferences`), for `model_aligner`. */
+  references: string;
+  /** OpenMVS masks (`<photo stem>.mask.png`, black = ignore), for captures that need them (`usesMasks`). */
+  denseMasks: string;
 }
 
 /** Paths inside a job folder (POSIX joins are fine: Windows accepts forward slashes). */
@@ -103,6 +129,9 @@ export function workspace(jobDir: string): Workspace {
     sparseText: `${jobDir}/sparse-text`,
     dense: `${jobDir}/dense`,
     denseConfig: `${jobDir}/densify.ini`,
+    known: `${jobDir}/known`,
+    references: `${jobDir}/references.txt`,
+    denseMasks: `${jobDir}/dense-masks`,
   };
 }
 
@@ -115,9 +144,128 @@ export function sameCamera(capture: Capture): boolean {
   return sizes.size === 1 && !sizes.has('0x0');
 }
 
+/** Below this share of photos with a known camera, COLMAP places the photos itself (then aligns). */
+export const MIN_KNOWN_SHARE = 0.8;
+/** Fewest known cameras to triangulate from, or to align to (a similarity needs three points). */
+export const MIN_KNOWN_CAMERAS = 3;
+
+/** One lens for all photos, in pixels. */
+export type Lens = NonNullable<ReturnType<typeof sharedLens>>;
+
+export interface Placement {
+  /** The lens every photo shares, when the capture knows it; null: COLMAP guesses it. */
+  lens: Lens | null;
+  /** Triangulate from the known poses instead of searching for them (`point_triangulator`). */
+  knownPoses: boolean;
+  /** Align the model to the known camera centers afterwards (`model_aligner`). */
+  align: boolean;
+}
+
+/** How the photos of a capture are placed in 3D: see the module comment. */
+export function placementOf(capture: Capture): Placement {
+  const known = capture.photos.filter((p) => p.camera).length;
+  // A photo turned in the hand moves the object, not the camera: its pose (if any) does not hold for the object.
+  if (usesMasks(capture) || known < MIN_KNOWN_CAMERAS) return { lens: null, knownPoses: false, align: false };
+  const lens = sharedLens(capture.photos.map((p) => ({ width: p.width, height: p.height, camera: p.camera ?? null })));
+  return {
+    lens,
+    knownPoses: !!lens && known >= capture.photos.length * MIN_KNOWN_SHARE,
+    align: true,
+  };
+}
+
+/**
+ * The largest disagreement (meters) between a known camera center and where the aligned model
+ * puts it, for that camera to count in the alignment: 5 % of how far apart the cameras are, at
+ * least 2 cm (a small object) and at most 50 cm (a big room).
+ */
+export function alignmentMaxError(centers: readonly (readonly [number, number, number])[]): number {
+  let spread = 0;
+  for (let i = 0; i < centers.length; i++) {
+    for (let j = i + 1; j < centers.length; j++) {
+      const [a, b] = [centers[i], centers[j]];
+      spread = Math.max(spread, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+    }
+  }
+  return Math.round(Math.min(0.5, Math.max(0.02, 0.05 * spread)) * 1000) / 1000;
+}
+
+const fmt = (v: number) => String(Math.round(v * 1e6) / 1e6);
+
 export function planSteps(capture: Capture, ws: Workspace, gpu: boolean): Step[] {
   const flag = gpu ? '1' : '0';
   const sequential = capture.matcher === 'sequential' || capture.photos.length > EXHAUSTIVE_LIMIT;
+  const placement = placementOf(capture);
+  const { lens } = placement;
+  // Known poses come with no lens distortion (a pinhole, as AR and the mat model it); otherwise
+  // the known lens is only where COLMAP starts, and its distortion is still estimated.
+  const camera = !lens
+    ? ['--ImageReader.camera_model', 'SIMPLE_RADIAL']
+    : placement.knownPoses
+      ? [
+          '--ImageReader.camera_model',
+          'PINHOLE',
+          '--ImageReader.camera_params',
+          [lens.fx, lens.fy, lens.cx, lens.cy].map(fmt).join(','),
+        ]
+      : [
+          ...['--ImageReader.camera_model', 'SIMPLE_RADIAL'],
+          ...['--ImageReader.camera_params', [(lens.fx + lens.fy) / 2, lens.cx, lens.cy, 0].map(fmt).join(',')],
+        ];
+  const centers = capture.photos.flatMap((p) => (p.camera ? [p.camera.center] : []));
+  const place: Omit<Step, 'weight'>[] = placement.knownPoses
+    ? [
+        {
+          id: 'triangulate',
+          tool: 'colmap',
+          program: 'colmap',
+          args: [
+            'point_triangulator',
+            ...['--database_path', ws.database, '--image_path', ws.images],
+            ...['--input_path', ws.known, '--output_path', `${ws.sparse}/0`],
+          ],
+        },
+        {
+          id: 'adjust',
+          tool: 'colmap',
+          program: 'colmap',
+          args: [
+            'bundle_adjuster',
+            ...['--input_path', `${ws.sparse}/0`, '--output_path', `${ws.sparse}/0`],
+            // The lens is known: only where the cameras are and the points move.
+            ...['--BundleAdjustment.refine_focal_length', '0'],
+            ...['--BundleAdjustment.refine_principal_point', '0'],
+            ...['--BundleAdjustment.refine_extra_params', '0'],
+          ],
+        },
+      ]
+    : [
+        {
+          id: 'mapper',
+          tool: 'colmap',
+          program: 'colmap',
+          args: [
+            'mapper',
+            ...['--database_path', ws.database, '--image_path', ws.images, '--output_path', ws.sparse],
+            ...['--Mapper.multiple_models', '0'],
+          ],
+        },
+      ];
+  if (placement.align) {
+    place.push({
+      id: 'align',
+      tool: 'colmap',
+      program: 'colmap',
+      optional: true,
+      args: [
+        'model_aligner',
+        ...['--input_path', `${ws.sparse}/0`, '--output_path', `${ws.sparse}/0`],
+        ...['--ref_images_path', ws.references, '--ref_is_gps', '0', '--alignment_type', 'custom'],
+        ...['--min_common_images', String(MIN_KNOWN_CAMERAS)],
+        ...['--alignment_max_error', String(alignmentMaxError(centers))],
+      ],
+    });
+  }
   const steps: Omit<Step, 'weight'>[] = [
     {
       id: 'features',
@@ -126,11 +274,11 @@ export function planSteps(capture: Capture, ws: Workspace, gpu: boolean): Step[]
       args: [
         'feature_extractor',
         ...['--database_path', ws.database, '--image_path', ws.images],
-        ...['--ImageReader.camera_model', 'SIMPLE_RADIAL'],
+        ...camera,
         // An object turned in the hand: the still background would say the camera never moved,
         // so features come from the object only (`<photo>.png` masks, written by `process.ts`).
         ...(usesMasks(capture) ? ['--ImageReader.mask_path', ws.masks] : []),
-        ...['--ImageReader.single_camera', sameCamera(capture) ? '1' : '0'],
+        ...['--ImageReader.single_camera', lens || sameCamera(capture) ? '1' : '0'],
         ...['--FeatureExtraction.use_gpu', flag],
         ...['--FeatureExtraction.max_image_size', String(MAX_IMAGE_SIZE)],
         ...['--SiftExtraction.max_num_features', '8192'],
@@ -150,16 +298,7 @@ export function planSteps(capture: Capture, ws: Workspace, gpu: boolean): Step[]
           ]
         : ['exhaustive_matcher', ...['--database_path', ws.database], ...['--FeatureMatching.use_gpu', flag]],
     },
-    {
-      id: 'mapper',
-      tool: 'colmap',
-      program: 'colmap',
-      args: [
-        'mapper',
-        ...['--database_path', ws.database, '--image_path', ws.images, '--output_path', ws.sparse],
-        ...['--Mapper.multiple_models', '0'],
-      ],
-    },
+    ...place,
     {
       id: 'undistort',
       tool: 'colmap',
@@ -198,6 +337,9 @@ export function planSteps(capture: Capture, ws: Workspace, gpu: boolean): Step[]
         ...['-w', ws.dense, '-i', `${ws.dense}/scene.mvs`, '-o', `${ws.dense}/scene_dense.mvs`],
         ...['--resolution-level', '1', '--max-resolution', String(DENSE_MAX_SIZE)],
         ...['--dense-config-file', ws.denseConfig],
+        // An object turned in the hand: depth only where the object is (`.mask.png`, black = ignore),
+        // so the still background does not smear round it.
+        ...(usesMasks(capture) ? ['--mask-path', ws.denseMasks, '--ignore-mask-label', '0'] : []),
         ...['-v', '2'],
       ],
     },
@@ -253,6 +395,10 @@ export function parseProgress(step: StepId, line: string, photos: number): numbe
   if ((step === 'features' || step === 'undistort') && bracket) {
     const total = Number(bracket[2]);
     return total > 0 ? Number(bracket[1]) / total : null;
+  }
+  if (step === 'triangulate') {
+    const reg = line.match(/Triangulating image #\d+ \((\d+)\)/);
+    if (reg && photos > 0) return Math.min(1, Number(reg[1]) / photos);
   }
   if (step === 'mapper') {
     const reg = line.match(/Registering image #\d+ \((?:num_reg_frames=)?(\d+)\)/);

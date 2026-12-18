@@ -5,7 +5,9 @@
  * anything the pipeline relies on is checked. Pure.
  */
 
-export const SUPPORTED_VERSIONS = [2, 3, 4];
+import { parsePhotoCamera, PHOTO_SOURCES, type PhotoCamera, type PhotoSource } from '../../src/photo-camera';
+
+export const SUPPORTED_VERSIONS = [2, 3, 4, 5];
 
 export interface Capture {
   version: number;
@@ -37,6 +39,10 @@ export interface Capture {
     mat?: { center: [number, number, number] } | null;
     /** AR captures (pattern `ar`): the camera center AR tracking gave, meters in the session's space. */
     ar?: { center: [number, number, number] } | null;
+    /** v5, AR and scan mat captures: the camera's full pose and lens, if sound (`photo-camera.ts`). */
+    camera?: PhotoCamera | null;
+    /** v5: where the photo came from, if recorded. */
+    source?: PhotoSource | null;
   }[];
 }
 
@@ -87,6 +93,8 @@ export function parseManifest(raw: unknown): Capture {
     mask?: unknown;
     mat?: unknown;
     ar?: unknown;
+    camera?: unknown;
+    source?: unknown;
   };
   const photos = (m.shots as RawShot[]).map((s, i) => {
     if (typeof s?.file !== 'string' || !PHOTO_PATH.test(s.file)) {
@@ -95,15 +103,20 @@ export function parseManifest(raw: unknown): Capture {
     if (s.mask != null && (typeof s.mask !== 'string' || !MASK_PATH.test(s.mask))) {
       throw new ManifestError(`Invalid mask name at position ${i + 1}`);
     }
+    const width = Number(s.width) || 0;
+    const height = Number(s.height) || 0;
     return {
       file: s.file,
-      width: Number(s.width) || 0,
-      height: Number(s.height) || 0,
+      width,
+      height,
       spot: Number.isInteger(s.spot) && (s.spot as number) >= 0 ? (s.spot as number) : 0,
       target: parseTarget(s.target),
       mask: typeof s.mask === 'string' ? s.mask : null,
       mat: parseMat(s.mat),
       ar: parseMat(s.ar),
+      // A camera that does not add up is dropped, never trusted: the photo is then placed by COLMAP alone.
+      camera: parsePhotoCamera(s.camera, width, height),
+      source: PHOTO_SOURCES.includes(s.source as PhotoSource) ? (s.source as PhotoSource) : null,
     };
   });
   if (new Set(photos.map((p) => p.file)).size !== photos.length) throw new ManifestError('Duplicate photo names');

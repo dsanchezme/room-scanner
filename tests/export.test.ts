@@ -128,7 +128,7 @@ describe('buildManifest for an object chosen by tapping it', () => {
     const [chosen, plain] = buildManifest(object, shots, new Date(0), 'd').shots;
     expect(chosen.target).toEqual({ x: 0.512, y: 0.4, box: [0.3, 0.25, 0.4, 0.3] });
     expect(chosen.mask).toBe('masks/001.png');
-    expect(buildManifest(object, shots, new Date(0), 'd').version).toBe(MANIFEST_VERSION);
+    expect(buildManifest(object, shots, new Date(0), 'd').version).toBe(4);
     expect(plain.target).toBeNull();
     expect(plain.mask).toBeNull();
     expect(buildManifest(newObject('Mug', 0, 'hand'), [], new Date(0), 'd').capture.pattern).toBe('hand');
@@ -207,5 +207,60 @@ describe('buildManifest with AR tracking', () => {
     expect(manifest.shots[0].ar).toEqual({ center: [0.1235, 1.2, -0.4] });
     expect(manifest.shots[1].ar).toBeNull();
     expect('ar' in manifest.shots[0] && !('mat' in manifest.shots[0])).toBe(true);
+  });
+});
+
+describe('buildManifest v5: full cameras', () => {
+  const base: Shot = {
+    id: 's0',
+    roomId: 'o',
+    blob: new Blob(),
+    width: 864,
+    height: 1920,
+    takenAt: 0,
+    headingDeg: null,
+    pitchDeg: null,
+    spot: 0,
+    sharpness: 1,
+    stepsSinceLast: 0,
+    auto: true,
+  };
+  const projection = [1.8, 0, 0, 0, 0, 0.81, 0, 0, 0, 0, -1, -1, 0, 0, -0.02, 0];
+  const view = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.2, 1.2, 0.5, 1];
+
+  it('writes each AR photo camera: pose and lens, and where the photo came from', () => {
+    const object = newObject('Sample block', 0, 'ar');
+    const manifest = buildManifest(
+      object,
+      [
+        { ...base, ar: { view, projection }, source: 'ar' },
+        { ...base, id: 's1', source: 'ar' },
+      ],
+      new Date(0),
+      'd',
+    );
+    expect(manifest.version).toBe(MANIFEST_VERSION);
+    expect(MANIFEST_VERSION).toBe(5);
+    // Camera looking along −Z (AR) is OpenCV x right, y down, z forward: rows (1,0,0), (0,−1,0), (0,0,−1).
+    expect(manifest.shots[0].camera).toEqual({
+      source: 'ar',
+      rotation: [1, 0, 0, 0, -1, 0, 0, 0, -1],
+      center: [0.2, 1.2, 0.5],
+      fx: 777.6,
+      fy: 777.6,
+      cx: 432,
+      cy: 960,
+    });
+    expect(manifest.shots[0].source).toBe('ar');
+    expect(manifest.shots[1].camera).toBeNull();
+  });
+
+  it('records the photo source in any capture, and stays v3 or v4 when there is nothing new', () => {
+    const room = newRoom('project-1', 'Office', '1');
+    const withSource = buildManifest(room, [{ ...base, source: 'video' }], new Date(0), 'd');
+    expect(withSource.version).toBe(5);
+    expect(withSource.shots[0].source).toBe('video');
+    expect('camera' in withSource.shots[0]).toBe(false);
+    expect(buildManifest(room, [base], new Date(0), 'd').version).toBe(3);
   });
 });

@@ -28,7 +28,8 @@ const argAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 
 describe('planSteps', () => {
   it('runs COLMAP then OpenMVS in order', () => {
-    expect(planSteps(capture(), ws, true).map((s) => s.id)).toEqual([...STEP_IDS]);
+    const known = ['triangulate', 'adjust', 'align'];
+    expect(planSteps(capture(), ws, true).map((s) => s.id)).toEqual(STEP_IDS.filter((id) => !known.includes(id)));
   });
 
   it('uses the GPU in COLMAP only when there is one', () => {

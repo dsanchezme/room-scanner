@@ -91,7 +91,7 @@ Every photo that shows two or more markers says exactly where the camera was, wh
 - On the phone (`buildMatModel`): nothing to calibrate; the hull is carved in meters round the point the outlines meet at, nothing below the sheet, with a strict hull (99.5 % of the photos, outlines grown a quarter voxel) since the cameras are exact. Synthetic 12 × 6 × 6 cm plain block, 32 photos: footprint 12.4 × 6.1 cm, height about 6.5 cm (the top, seen only from above, comes out a little high).
 - Outlines that took the mat: the tap-to-outline tool often returns a plain object joined to the plain white sheet. `trimMat` (`mat-mask.ts`, pure) takes it back out: each outline pixel's ray meets the sheet's plane at a known point, and the pixel is dropped when that point is on the sheet and its color is the paper's (sampled from the sheet's blank border in the same photo) or, over a marker, the ink's. The biggest region is kept with its holes filled (a glint looks like paper). A white object on the white sheet would be erased whole, so then the outline is left as it was.
 - Outlines that missed part of the object: with a strict hull one such outline would cut the object for every photo. A tolerant hull is carved first, and photos whose outline covers much less of it than the median (`outlineCovers` in `hull.ts`) are left out of the strict one.
-- On the PC: the mat's texture helps COLMAP; the manifest gives each photo's camera center from the mat (`shots[].mat.center`) and the engine takes meters per unit from the distances between cameras (`scaleFromCenters`, `matScale`).
+- On the PC: the mat's texture helps COLMAP; the manifest gives each photo's camera from the mat (`shots[].camera`, v5: pose and the mat's shared focal length) and the engine uses it as for AR (known lens, known poses, alignment); older engines take meters per unit from the distances between camera centers (`shots[].mat.center`, `scaleFromCenters`, `matScale`).
 - Scale: `scaleFromReference` labels it ESTIMATED with the source `scanMat`; tape values, if given, only check it (`scaleDisagrees` above 10 %, for example a sheet printed "fit to page").
 
 ### With AR tracking (ar pattern)
@@ -103,7 +103,7 @@ Where the browser offers it (Android Chrome with ARCore: WebXR `immersive-ar` wi
 - Capture: the orbit's three rings (35°, 60° and 15° looking down); `anglesRound` gives where the camera is round the object and `decideAr` (`orbit.ts`) guides as the orbit does. Each photo is outlined in the background from the same prompt points; rays through the outlines' middles meet at the object's middle (`RayMeet`), which then replaces the guess for later photos and for processing.
 - An AR session's space is not shared with the next one, so a capture is done in one go: opening it again offers to delete the earlier photos and start over.
 - On the phone (`buildArModel`): the hull's cameras come straight from the poses (`arCamera`), the hull is carved in meters round where the outlines meet, nothing below the table, strict as on the mat. Synthetic 12 × 6 × 6 cm block, 32 rendered views (unit test): footprint within 11.6 to 12.8 × 5.6 to 6.6 cm, height 6 to 7 cm. In desktop Chromium with a simulated AR session walking round a box, the whole capture ran (48 photos, every one outlined) and processed to 12 × 6 × 6 cm.
-- On the PC: the manifest gives each photo's camera center (`shots[].ar.center`) and the engine takes meters per unit from the distances between cameras, as for the mat.
+- On the PC: the manifest gives each photo's full camera (`shots[].camera`, v5: pose and lens from the projection matrix, `arPhotoCamera`). The engine gives the lens to COLMAP, triangulates from the known poses instead of searching for them, and aligns the model to the camera centers, so it comes out in meters with Y up ([pc-engine.md](pc-engine.md#pipeline)).
 - Scale: `scaleFromReference` labels it ESTIMATED with the source `arTracking`.
 
 ## Processing location: user's choice
@@ -114,7 +114,7 @@ Processing can run on the phone (slower, lighter result, no computer needed) or 
 
 A Node.js program in `engine/`, installed once with a standard Windows setup (`engine/installer/`, built by CI) and run in its own visible window. It uses an NVIDIA GPU (CUDA builds of COLMAP and OpenMVS) when one is present and the CPU otherwise; the result is the same, only slower. The app talks to it over a local API on `127.0.0.1`, so the browser on the PC does the Google Drive work and the engine never needs an account. Details: [pc-engine.md](pc-engine.md).
 
-Pure, unit-tested parts: `analysis.ts` (vertical, wall alignment, scale, furniture boxes), `pipeline.ts` (command lines, progress), `manifest.ts` and `archive.ts` (untrusted input), `http-policy.ts` (who may call the API), `jobs.ts` (queue), `inbox.ts`, `config.ts`, `gpu.ts`, `colmap.ts`, `ply.ts`. Thin: `process.ts`, `runner.ts`, `server.ts`, `store.ts`, `main.ts`.
+Pure, unit-tested parts: `analysis.ts` (vertical, scale, furniture boxes), `walls.ts` (wall direction, walls, floor and ceiling as planes), `pipeline.ts` (command lines, progress, how photos are placed), `known-model.ts` (known cameras for COLMAP), `benchmark.ts` (accuracy scores), `manifest.ts` and `archive.ts` (untrusted input), `http-policy.ts` (who may call the API), `jobs.ts` (queue), `inbox.ts`, `config.ts`, `gpu.ts`, `colmap.ts`, `ply.ts`. Thin: `process.ts`, `runner.ts`, `server.ts`, `store.ts`, `main.ts`.
 
 ## Processed models and the viewer
 
@@ -137,12 +137,18 @@ Every 150 ms `decide()` (`src/guidance.ts`) applies these rules in order:
 5. Frame below the absolute sharpness floor → wait.
 6. Otherwise shoot (at most every 400 ms). Glare or blank surfaces only add a hint; they never block a photo.
 
-## Export format (`manifest.json`, version 4)
+## Export format (`manifest.json`, version 5)
+
+A capture is written with the lowest version that holds what it has, so an engine installed before a version keeps processing captures that do not need it. The engine reads v2 to v5.
 
 - `room`: id, name, floor, kind (v3)
 - `capture`: pattern, matcher, maskSky (v3)
 - `measures[]`: `key`, `required`, `valueCm`, `status` (`MEASURED` | `PENDING`)
-- `shots[]`: `file`, `takenAt`, `width`, `height`, `headingDeg`, `pitchDeg`, `spot` (capture place), `sharpness`, `stepsSinceLast`, `auto`, and from v4 `target` (`x`, `y`, `box: [x, y, w, h]`, shares of the photo, or null) and `mask` (`masks/<n>.png`, white = the chosen object, or null); scan mat captures (pattern `mat`) also `mat` (`center: [x, y, z]`, the camera in meters from the middle of the mat, or null); AR captures (pattern `ar`) also `ar` (`center: [x, y, z]`, the camera in meters in the AR session's space, or null)
+- `shots[]`: `file`, `takenAt`, `width`, `height`, `headingDeg`, `pitchDeg`, `spot` (capture place), `sharpness`, `stepsSinceLast`, `auto`, and from v4 `target` (`x`, `y`, `box: [x, y, w, h]`, shares of the photo, or null) and `mask` (`masks/<n>.png`, white = the chosen object, or null); scan mat captures (pattern `mat`) also `mat` (`center: [x, y, z]`, the camera in meters from the middle of the mat, or null); AR captures (pattern `ar`) also `ar` (`center: [x, y, z]`, the camera in meters in the AR session's space, or null); from v5, AR and scan mat captures also `camera` (`source`: `ar` or `mat`; `rotation`: the camera-from-world rotation, row-major 3 × 3, camera axes x right, y down, z forward as in COLMAP and OpenCV; `center`: meters, Y up; `fx`, `fy`, `cx`, `cy`: pinhole lens in pixels of the photo; or null when neither placed the photo; `src/photo-camera.ts`), and any photo `source` (`photo`: the camera's photo mode, `video`: a frame of the live video, `ar`: the AR camera image)
+
+### Keeping photos alike (`camera-lock.ts`)
+
+At the first photo of a visit the app locks white balance, and for objects also focus at its current distance, where the browser allows it (`applyConstraints`): refocusing changes the focal length a little, which the reconstruction would otherwise guess photo by photo. A room keeps focusing, since it is seen from 30 cm to 5 m. Exposure stays automatic: locked, a window turns the rest of a room dark. If the camera's photo mode (`takePhoto`) fails once, the rest of the scan uses video frames, so all photos keep one size.
 
 ## Pilot findings (2026-12-14)
 

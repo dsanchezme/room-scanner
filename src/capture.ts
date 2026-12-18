@@ -1,3 +1,5 @@
+import { lockAtFirstPhoto, usePhotoMode, type LockCapabilities, type LockSettings } from './camera-lock';
+import type { PhotoSource } from './photo-camera';
 import { addShot, listShots, saveRoom, setShotMask, setShotMat, uid, type Room, type Shot } from './db';
 import { analyze, type FrameStats } from './quality';
 import { createSensors } from './sensors';
@@ -244,6 +246,13 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   const ImageCaptureCtor = (window as unknown as { ImageCapture?: new (track: MediaStreamTrack) => ImageCaptureLike })
     .ImageCapture;
   const imageCapture = ImageCaptureCtor ? new ImageCaptureCtor(stream.getVideoTracks()[0]) : null;
+  /** One photo size per scan: once a photo comes from the video, the rest do too (`camera-lock.ts`). */
+  let photoMode = usePhotoMode(
+    !!imageCapture,
+    existing.map((s) => s.source),
+  );
+  /** Focus and white balance are locked at the first photo of this visit (`lockAtFirstPhoto`). */
+  let locked = false;
 
   const frameSize = (): Size => ({ width: video.videoWidth, height: video.videoHeight });
 
@@ -531,17 +540,40 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     void shoot(false, null);
   });
 
-  /** Full-resolution photo via ImageCapture when available, otherwise the current video frame. */
-  async function grabFullResolution(): Promise<{ blob: Blob; width: number; height: number }> {
-    if (imageCapture) {
+  /** Locks focus (objects) and white balance where the camera allows it, so the photos stay alike. */
+  async function lockCamera() {
+    if (locked) return;
+    locked = true;
+    const track = stream?.getVideoTracks()[0];
+    if (!track?.getCapabilities) return;
+    const lock = lockAtFirstPhoto(
+      profile.pattern,
+      track.getCapabilities() as LockCapabilities,
+      track.getSettings() as LockSettings,
+    );
+    if (!Object.keys(lock).length) return;
+    try {
+      await track.applyConstraints({ advanced: [lock as MediaTrackConstraintSet] });
+    } catch (error) {
+      console.warn('Could not lock the camera settings', error);
+    }
+  }
+
+  /**
+   * Full-resolution photo via ImageCapture when available, otherwise the current video frame.
+   * If photo mode fails once, the rest of the scan uses video frames, so all photos share one size.
+   */
+  async function grabFullResolution(): Promise<{ blob: Blob; width: number; height: number; source: PhotoSource }> {
+    if (imageCapture && photoMode) {
       try {
         const blob = await imageCapture.takePhoto();
         const bitmap = await createImageBitmap(blob);
-        const result = { blob, width: bitmap.width, height: bitmap.height };
+        const result = { blob, width: bitmap.width, height: bitmap.height, source: 'photo' as const };
         bitmap.close();
         return result;
       } catch (error) {
-        console.warn('takePhoto failed, falling back to the video frame', error);
+        console.warn('takePhoto failed, using video frames for the rest of this scan', error);
+        photoMode = false;
       }
     }
     const canvas = document.createElement('canvas');
@@ -551,7 +583,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/jpeg', 0.95),
     );
-    return { blob, width: canvas.width, height: canvas.height };
+    return { blob, width: canvas.width, height: canvas.height, source: 'video' };
   }
 
   async function shoot(auto: boolean, stats: FrameStats | null) {
@@ -564,13 +596,15 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     const id = uid();
     try {
       const frame = stats ?? analyze(video);
-      const { blob, width, height } = await grabFullResolution();
+      const { blob, width, height, source } = await grabFullResolution();
+      void lockCamera();
       await addShot({
         id,
         roomId: room.id,
         blob,
         width,
         height,
+        source,
         takenAt: Date.now(),
         headingDeg,
         pitchDeg,
