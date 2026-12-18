@@ -153,6 +153,26 @@ describe('analyze a room between its walls', () => {
     }
   });
 
+  it('takes the scale from AR tracking when given, with tape values only checking it', () => {
+    const k = 0.6;
+    const { points, cameras: cams } = reconstruction(k);
+    const reference = { key: 'arTracking', factor: 1 / k };
+    const alone = analyze({ points, cameras: cams, kind: 'room', measures: [], reference });
+    expect(alone.scale.sources).toEqual(['arTracking']);
+    expect(Math.abs(alone.dimensions.length.valueCm! - 420)).toBeLessThan(2);
+    expect(Math.abs(alone.dimensions.height.valueCm! - 250)).toBeLessThan(2);
+    expect(alone.dimensions.height.status).toBe('ESTIMATED');
+    const wrongTape = analyze({
+      points,
+      cameras: cams,
+      kind: 'room',
+      measures: [{ key: 'height', valueCm: 300 }],
+      reference,
+    });
+    expect(wrongTape.scale.factor).toBeCloseTo(1 / k, 9);
+    expect(wrongTape.warnings).toContain('scaleDisagrees');
+  });
+
   it('warns when a wall is missing, and still measures the rest', () => {
     const { points, cameras: cams } = reconstruction(1, { missingWall: true });
     const result = analyze({ points, cameras: cams, kind: 'room', measures: [{ key: 'height', valueCm: 250 }] });

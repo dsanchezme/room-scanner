@@ -62,3 +62,25 @@ describe('i18n', () => {
     expect(detectLocale(stored, langs)).toBe(expected);
   });
 });
+
+describe('every UI string is used', () => {
+  it('has no string that no code asks for', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : [],
+      );
+    const code = [...files('src'), ...files('engine/src')]
+      .filter((f) => !f.endsWith('i18n.ts'))
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n');
+    // Keys built at run time: `coach.${pattern}.${n}` and the like.
+    const prefixes = [...code.matchAll(/`([a-zA-Z.]+)\.\$\{/g)].map((m) => `${m[1]}.`);
+    const unused = Object.keys(MESSAGES.en).filter((key) => {
+      const base = key.replace(/\.one$/, ''); // singular variants go with their plural (`tn`)
+      return !code.includes(`'${base}'`) && !prefixes.some((p) => base.startsWith(p));
+    });
+    expect(unused).toEqual([]);
+  });
+});

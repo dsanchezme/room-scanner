@@ -14,7 +14,7 @@ import {
 } from './math';
 import type { ModelBox, ModelResult, WarningCode } from '../../src/model-format';
 import { findRoomPlanes, wallDirection, type PlaneFit } from './walls';
-import { dimension, solveScale, type ScaleSample, type TapeMeasure } from '../../src/scale';
+import { dimension, scaleFromReference, solveScale, type ScaleSample, type TapeMeasure } from '../../src/scale';
 
 /**
  * Turns a reconstruction (arbitrary scale and orientation) into a room in meters: finds which
@@ -41,6 +41,11 @@ export interface AnalysisInput {
   cameras: readonly CameraPose[];
   kind: string;
   measures: readonly TapeMeasure[];
+  /**
+   * Meters per unit from a reference the capture knew (AR tracking of a room walked round): used
+   * as the scale, with the tape values only checking it (`scaleFromReference`).
+   */
+  reference?: { key: string; factor: number } | null;
 }
 
 export interface Analysis {
@@ -256,7 +261,7 @@ export function analyze(input: AnalysisInput): Analysis {
   const walls = planes ? [planes.x.low, planes.x.high, planes.z.low, planes.z.high] : [];
   if (walls.some((w) => !w)) warnings.push('wallsNotFound');
   const samples = scaleSamples(input.kind, input.measures, ext);
-  const scaleInfo = solveScale(samples);
+  const scaleInfo = input.reference ? scaleFromReference(input.reference, samples) : solveScale(samples);
   if (scaleInfo.factor == null) {
     warnings.push(input.kind === 'stairs' ? 'noScaleRule' : 'noScale');
   } else if ((scaleInfo.spread ?? 0) > 0.1) {

@@ -109,7 +109,6 @@ const es = {
   'space.renamed': 'Nombre guardado',
   'space.delete': 'Borrar espacio…',
   'space.confirmDelete': '¿Borrar "{name}" y sus {count} fotos de este teléfono?',
-  'space.photos': '{count} fotos guardadas en este teléfono',
 
   'chip.measured': 'MEDIDO',
   'chip.estimated': 'ESTIMADO',
@@ -300,7 +299,10 @@ const es = {
     'Toca para sincronizar con tu cuenta de Google. Las fotos siguen en el .zip de cada espacio en Drive.',
   'sync.card.signInTitle': '¿Ya usaste la app en otro dispositivo?',
   'sync.card.signInHint': 'Conecta la misma cuenta de Google para ver aquí tus proyectos y espacios.',
-  'settings.lab': 'Pruebas',
+  'settings.dev': 'Para desarrolladores',
+  'settings.dev.on': 'Opciones de desarrollo',
+  'settings.dev.hint':
+    'Muestra la prueba de realidad aumentada y el modo con brújula en teléfonos con realidad aumentada.',
   'settings.arTest': 'Probar el seguimiento con realidad aumentada',
   'arTest.title': 'Prueba de realidad aumentada',
   'arTest.intro':
@@ -592,6 +594,27 @@ const es = {
   'coach.tips.ar':
     'Hazlo de una vez: si cierras la cámara, la próxima vez se empieza de nuevo. No hace falta cinta métrica.',
   'guide.arLost': 'El teléfono perdió su ubicación. Muévelo despacio apuntando a la mesa.',
+  'walk.lost': 'El teléfono perdió su ubicación. Vuelve despacio a donde estabas y apunta a algo con detalles.',
+  'walk.plainWalls':
+    'Estas paredes son demasiado lisas: así el escaneo no va a salir. Apunta a esquinas, puertas, muebles o cuadros.',
+  'walk.slower': 'Más despacio: camina y gira con calma.',
+  'walk.keepWalking': 'Sigue caminando despacio junto a las paredes.',
+  'walk.lookUp': 'Apunta un poco hacia el techo mientras caminas.',
+  'walk.lookDown': 'Apunta un poco hacia el piso mientras caminas.',
+  'walk.done': 'Listo: ya cubriste todo el cuarto. Puedes terminar o seguir para más detalle.',
+  'walk.count': '{count} fotos',
+  'newSpace.ar': 'Este teléfono tiene realidad aumentada: un interior se escanea caminando por él, sin cinta métrica.',
+  'coach.title.walk': 'Camina alrededor del cuarto con realidad aumentada',
+  'coach.walk.1': 'Párate cerca de una pared',
+  'coach.walk.1.hint': 'Con las luces encendidas. Mueve el teléfono despacio unos segundos para que se ubique.',
+  'coach.walk.2': 'Camina despacio por todo el cuarto',
+  'coach.walk.2.hint': 'A un paso de las paredes, con el teléfono apuntando a ellas. Las fotos se toman solas.',
+  'coach.walk.3': 'Apunta también al techo y al piso',
+  'coach.walk.3.hint': 'Sigue los mensajes hasta que diga que el cuarto está cubierto.',
+  'coach.tips.walk': 'Hazlo de una vez: si cierras la cámara, empieza de nuevo. No necesitas cinta métrica.',
+  'space.capture.walk': '{shots} fotos caminando',
+  'process.room.ar.hint':
+    'La realidad aumentada ubicó cada foto en metros: el tamaño sale de ahí y las medidas con cinta solo sirven para comprobarlo.',
   'arCapture.starting': 'Abriendo la realidad aumentada…',
   'arCapture.unsupported':
     'Este teléfono o navegador no ofrece realidad aumentada con acceso a la cámara. Elige otro modo para este objeto.',
@@ -641,6 +664,7 @@ const es = {
   'newObject.name': 'Nombre',
   'newObject.placeholder': 'Mesa de comedor',
   'newObject.hint': 'No necesita proyecto: queda en tu lista de objetos.',
+  'newObject.otherModes': 'Otras formas',
   'newObject.submit': 'Crear y escanear',
   'model.warning.objectNotFound':
     'No se pudo separar el objeto del fondo. Se muestra todo lo capturado y solo hay las medidas tomadas con cinta.',
@@ -751,7 +775,6 @@ const en: Record<MessageKey, string> = {
   'space.renamed': 'Name saved',
   'space.delete': 'Delete space…',
   'space.confirmDelete': 'Delete "{name}" and its {count} photos from this phone?',
-  'space.photos': '{count} photos stored on this phone',
 
   'chip.measured': 'MEASURED',
   'chip.estimated': 'ESTIMATED',
@@ -939,7 +962,9 @@ const en: Record<MessageKey, string> = {
   'sync.card.hint': "Tap to sync with your Google account. Photos stay in each space's .zip in Drive.",
   'sync.card.signInTitle': 'Used the app on another device already?',
   'sync.card.signInHint': 'Connect the same Google account to see your projects and spaces here.',
-  'settings.lab': 'Tests',
+  'settings.dev': 'For developers',
+  'settings.dev.on': 'Developer options',
+  'settings.dev.hint': 'Shows the augmented reality test and the compass mode on phones with augmented reality.',
   'settings.arTest': 'Test augmented reality tracking',
   'arTest.title': 'Augmented reality test',
   'arTest.intro':
@@ -1225,6 +1250,29 @@ const en: Record<MessageKey, string> = {
   'coach.ar.3.hint': 'At chest height, from above and lower down. Follow the arrow: the photos take themselves.',
   'coach.tips.ar': 'Do it in one go: if you close the camera, it starts over next time. No tape measure needed.',
   'guide.arLost': 'The phone lost track of where it is. Move it slowly, pointing at the table.',
+  'walk.lost':
+    'The phone lost track of where it is. Go back slowly to where you were and point at something with detail.',
+  'walk.plainWalls':
+    'These walls are too plain: the scan will not work like this. Point at corners, doors, furniture or pictures.',
+  'walk.slower': 'Slower: walk and turn calmly.',
+  'walk.keepWalking': 'Keep walking slowly along the walls.',
+  'walk.lookUp': 'Point a little towards the ceiling as you walk.',
+  'walk.lookDown': 'Point a little towards the floor as you walk.',
+  'walk.done': 'Done: the whole room is covered. You can finish or keep going for more detail.',
+  'walk.count': '{count} photos',
+  'newSpace.ar':
+    'This phone has augmented reality: an indoor space is scanned by walking round it, no tape measure needed.',
+  'coach.title.walk': 'Walk round the room with augmented reality',
+  'coach.walk.1': 'Stand near a wall',
+  'coach.walk.1.hint': 'With the lights on. Move the phone slowly for a few seconds so it finds its place.',
+  'coach.walk.2': 'Walk slowly round the whole room',
+  'coach.walk.2.hint': 'A step away from the walls, with the phone pointing at them. The photos take themselves.',
+  'coach.walk.3': 'Point at the ceiling and the floor too',
+  'coach.walk.3.hint': 'Follow the messages until it says the room is covered.',
+  'coach.tips.walk': 'Do it in one go: if you close the camera, it starts over. No tape measure needed.',
+  'space.capture.walk': '{shots} photos walking',
+  'process.room.ar.hint':
+    'Augmented reality placed every photo in meters: the size comes from there, and tape measurements only check it.',
   'arCapture.starting': 'Starting augmented reality…',
   'arCapture.unsupported':
     'This phone or browser does not offer augmented reality with camera access. Choose another mode for this object.',
@@ -1272,6 +1320,7 @@ const en: Record<MessageKey, string> = {
   'newObject.name': 'Name',
   'newObject.placeholder': 'Dining table',
   'newObject.hint': 'It needs no project: it goes in your list of objects.',
+  'newObject.otherModes': 'Other ways',
   'newObject.submit': 'Create and scan',
   'model.warning.objectNotFound':
     'The object could not be told apart from its surroundings. Everything captured is shown, and only the tape measurements are known.',

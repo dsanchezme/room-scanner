@@ -60,7 +60,7 @@ type Mode = 'loading' | 'choosing' | 'capturing';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The camera picture as a JPEG. */
-async function toJpeg(frame: ArFrame): Promise<Blob> {
+export async function toJpeg(frame: ArFrame): Promise<Blob> {
   const canvas = new OffscreenCanvas(frame.width, frame.height);
   canvas.getContext('2d')!.putImageData(new ImageData(frame.pixels, frame.width, frame.height), 0, 0);
   return canvas.convertToBlob({ type: 'image/jpeg', quality: PHOTO_QUALITY });
@@ -451,8 +451,8 @@ export async function openArCapture(root: HTMLElement, room: Room, onExit: () =>
   void decisionTick();
 }
 
-/** Asks before deleting the photos of an earlier AR capture of this object. */
-function confirmStartOver(): Promise<boolean> {
+/** Asks before deleting the photos of an earlier AR capture. */
+export function confirmStartOver(): Promise<boolean> {
   return new Promise((resolve) => {
     const title = t('arCapture.startOver.title');
     let answered = false;
@@ -477,7 +477,7 @@ function confirmStartOver(): Promise<boolean> {
   });
 }
 
-function showFailure(root: HTMLElement, text: string, onExit: () => void) {
+export function showFailure(root: HTMLElement, text: string, onExit: () => void) {
   root.innerHTML = `<div class="coach">
       <main class="content"><p class="coach-text">${text}</p></main>
       <div class="bottom-action"><button class="primary" data-act="back">${t('common.close')}</button></div>

@@ -29,6 +29,7 @@ export async function loadFacts(room: Room): Promise<SpaceFacts> {
   return {
     kind: kindOf(room),
     objectMode: room.objectMode,
+    roomMode: room.roomMode,
     shotsPerSpot: await shotsPerSpot(room.id),
     pendingRequired: pendingRequiredCount(room),
     sentAt: lastSentAt(room),

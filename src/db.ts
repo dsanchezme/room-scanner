@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { GeoPoint } from './projects';
-import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode } from './kinds';
+import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode, type RoomMode } from './kinds';
 import type { ArPlace, ArTarget } from './ar';
 import type { PhotoSource } from './photo-camera';
 import type { MatSighting } from './mat';
@@ -60,6 +60,8 @@ export interface Room {
   kind?: CaptureKind;
   /** For an object: walked around (the default) or turned in the hand. Read it with `profileOf`. */
   objectMode?: ObjectMode;
+  /** For a room: photosphere (the default) or walked round with AR tracking. Read it with `profileOf`. */
+  roomMode?: RoomMode;
   name: string;
   floor: string;
   createdAt: number;
@@ -266,15 +268,21 @@ export function newRoom(
   floor: string,
   kind: CaptureKind = 'room',
   now = Date.now(),
+  roomMode: RoomMode = 'sphere',
 ): Room {
+  const ar = kind === 'room' && roomMode === 'ar';
   return {
     id: uid(),
     projectId,
     kind,
+    ...(ar ? { roomMode } : {}),
     name: name.trim(),
     floor: floor.trim(),
     createdAt: now,
-    measures: measuresFor(kind),
+    // A room walked with AR is scaled by the tracking: its tape values are optional checks.
+    measures: ar
+      ? profileOf({ kind, roomMode }).measures.map(({ key, required }) => ({ key, required, valueCm: null }))
+      : measuresFor(kind),
   };
 }
 
