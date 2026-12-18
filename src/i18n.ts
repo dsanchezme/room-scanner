@@ -477,6 +477,11 @@ const es = {
   'guide.ringDone': 'Vuelta completa. Toca "Siguiente vuelta".',
   'guide.objectDone': 'Objeto completo. Toca "Terminar".',
   'guide.objectLost': 'Perdiste el objeto de vista. Apunta de nuevo hacia él.',
+  'hand.plain.title': 'Este objeto es muy liso para escanearlo en la mano',
+  'hand.plain.body':
+    'El teléfono sigue el giro por pequeños detalles del objeto, y casi no encuentra ninguno. Ponlo sobre el tapete de escaneo: allí los cuadros impresos dicen dónde está el teléfono.',
+  'hand.plain.stop': 'Parar y usar el tapete',
+  'hand.plain.keep': 'Seguir de todos modos',
   'hand.needsObject':
     'Para escanear en la mano hay que elegir el objeto, y la detección de objetos no está disponible.',
   'hand.phoneStill': 'Deja el teléfono quieto: gira solo el objeto.',
@@ -1041,6 +1046,11 @@ const en: Record<MessageKey, string> = {
   'guide.ringDone': 'Round complete. Tap "Next round".',
   'guide.objectDone': 'Object complete. Tap "Finish".',
   'guide.objectLost': 'The object is out of view. Point the phone at it again.',
+  'hand.plain.title': 'This object is too plain to scan in the hand',
+  'hand.plain.body':
+    'The phone follows the turn by small details on the object, and it finds almost none. Put it on the scan mat instead: there the printed squares tell where the phone is.',
+  'hand.plain.stop': 'Stop and use the mat',
+  'hand.plain.keep': 'Keep going anyway',
   'hand.needsObject': 'Scanning in the hand needs the object to be chosen, and object detection is not available.',
   'hand.phoneStill': 'Keep the phone still: turn only the object.',
   'hand.slower': 'Turn the object more slowly.',

@@ -27,6 +27,15 @@
 - **SHA-256:** `0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb`
 - **Size:** 4,602,795 bytes.
 
+## hand_landmarker.task
+
+- **What:** MediaPipe Hand Landmarker (float16): finds hands in a photo and 21 points on each. When an object is scanned in the hand, the capture screen uses it to take the user's fingers out of the object's outline (`src/outline-worker.ts`, `src/hand-cut.ts`).
+- **Authors:** Google (model card "Hand Tracking (Lite/Full) with Fairness", October 2021: https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf).
+- **License:** Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), as stated in the model card.
+- **This file:** https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task, unchanged.
+- **SHA-256:** `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1`
+- **Size:** 7,819,105 bytes.
+
 They run with MediaPipe Tasks for Web (`@mediapipe/tasks-vision` 0.10.35, Apache License 2.0), whose WebAssembly is also served by the app. That version is pinned on purpose: later versions report usage statistics to Google.
 
 They all run entirely on the user's device; no photo is sent anywhere.
