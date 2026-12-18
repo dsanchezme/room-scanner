@@ -19,7 +19,7 @@ import {
 } from './hull';
 import { smooth, surfaceNets, vertexNormals } from './mesh';
 import { EXTRAS_KEY, MODEL_FORMAT_VERSION, type ModelResult, type WarningCode } from './model-format';
-import { matCamera, solveMat, type MatView } from './mat';
+import { matCamera, solveMat, type MatLayout, type MatView } from './mat';
 import {
   dimension,
   MAT_SCALE_KEY,
@@ -28,7 +28,8 @@ import {
   solveScale,
   type TapeMeasure,
 } from './scale';
-import { trimMat } from './mat-mask';
+import { boxMask, boxOfVoxels, fitToRegion } from './mat-box';
+import { joinOutlines, matDifference, trimMat } from './mat-mask';
 import { maskUsable } from './segment';
 
 /**
@@ -83,6 +84,10 @@ const SURFACE_LEVEL = 0.9;
  */
 const MAT_SURFACE_LEVEL = 0.995;
 const MAT_GROW = 0.25;
+/** Room left round the object's box, meters: the tolerant hull is a little fat already. */
+const BOX_PAD = 0.01;
+/** An outline with more than this share outside the object's box is of something else [ESTIMATED]. */
+const MAX_OUTSIDE_BOX = 0.35;
 /** Grid of the tolerant hull that checks the outlines. */
 const CHECK_GRID = 48;
 /** The tolerant hull keeps a point most photos agree on. */
@@ -404,12 +409,46 @@ export function buildMatModel(
     ...cam,
     center: [cam.center[0] - shift[0], cam.center[1] - shift[1], cam.center[2] - shift[2]] as [number, number, number],
   }));
+  const fitted = fitToObjectBox(
+    used.map(({ shot, cam }, i) => ({ shot, matCam: cam, cam: moved[i] })),
+    solution.layout,
+    -shift[1],
+  );
   return modelFromViews(
     capture,
-    used.map(({ shot }) => shot),
-    moved,
+    fitted.map(({ shot }) => shot),
+    fitted.map(({ cam }) => cam),
     { ...options, floorY: -shift[1], metric: true },
   );
+}
+
+/**
+ * Fits every outline to the object's box (`mat-box.ts`): the box round what most outlines agree
+ * on; an outline mostly outside it is of something else and is left out, the others are cut back
+ * to it and filled in with what clearly differs from the mat (`matDifference`). Each view's `cam`
+ * is in the carving frame, `matCam` the same camera in the mat's own frame.
+ */
+function fitToObjectBox<T extends { shot: MatShot; matCam: Camera; cam: Camera }>(
+  views: readonly T[],
+  layout: MatLayout,
+  floorY: number,
+): T[] {
+  const shots = views.map((v) => v.shot);
+  const cams = views.map((v) => v.cam);
+  const grid = { n: CHECK_GRID, half: gridHalfSize(shots, cams) };
+  const voxels = keptVoxels(carve(shots, cams, grid, 3, MAT_GROW), grid, TOLERANT_LEVEL);
+  const box = boxOfVoxels(voxels, voxelSize(grid), BOX_PAD, floorY);
+  if (!box) return [...views];
+  const fitted = views.flatMap((view) => {
+    const { mask, image } = view.shot;
+    const region = boxMask(box, view.cam, mask.width, mask.height);
+    const cut = fitToRegion(mask, region);
+    if (cut.outside > MAX_OUTSIDE_BOX) return [];
+    const extra = matDifference(region, image, view.matCam, layout);
+    const joined = joinOutlines(cut.mask, extra);
+    return maskUsable(joined) ? [{ ...view, shot: { ...view.shot, mask: joined } }] : [];
+  });
+  return fitted.length >= MIN_VIEWS ? fitted : [...views];
 }
 
 /**

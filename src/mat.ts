@@ -617,6 +617,14 @@ export function matCamera(pose: MatPose, focal: number, width: number, height: n
   };
 }
 
+/** Where one frame was taken from on the mat: what the outline tool needs to take the mat out of an outline. */
+export interface MatPlace {
+  paper: MatPaper;
+  pose: MatPose;
+  /** Focal length, share of the frame's longer side. */
+  focal: number;
+}
+
 /** Focal length estimates kept by the live tracker. */
 const TRACKED_ESTIMATES = 25;
 
@@ -634,11 +642,12 @@ export class MatTracker {
   }
 
   /** Where the camera is round the mat in this frame, or null if the mat is not seen well enough. */
-  update(view: MatView): ReturnType<typeof viewAngles> | null {
+  update(view: MatView): (ReturnType<typeof viewAngles> & { place: MatPlace }) | null {
     this.layout = layoutOf([view]) ?? this.layout;
     if (!this.layout) return null;
     const placed = placeView(this.layout, view, this.focal);
     if (!placed) return null;
+    const place: MatPlace = { paper: this.layout.paper, pose: placed.pose, focal: this.focal };
     const markers = pairsOf(this.layout, view);
     const h = fitHomography(
       markers.flatMap((m) => m.world).map((p) => [p[0], p[2]]),
@@ -649,6 +658,6 @@ export class MatTracker {
       this.estimates.push(f);
       if (this.estimates.length > TRACKED_ESTIMATES) this.estimates.shift();
     }
-    return viewAngles(placed.pose);
+    return { ...viewAngles(placed.pose), place };
   }
 }

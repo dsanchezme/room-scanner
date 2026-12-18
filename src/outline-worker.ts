@@ -3,6 +3,8 @@ import { InteractiveSegmenter, ObjectDetector } from '@mediapipe/tasks-vision';
 import wasmLoaderUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.js?url';
 import wasmBinaryUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url';
 import type { Mask } from './hull';
+import type { MatPlace } from './mat';
+import { trimMatAt } from './mat-mask';
 import { outlineFromCategories, type DetectedBox } from './outline';
 import type { NormPoint, Size } from './selection';
 
@@ -16,7 +18,15 @@ import type { NormPoint, Size } from './selection';
 
 export type OutlineRequest =
   | { type: 'load'; outlineModelUrl: string; detectorModelUrl: string }
-  | { type: 'outline'; id: number; source: ImageBitmap | Blob; point: NormPoint; size: Size }
+  | {
+      type: 'outline';
+      id: number;
+      source: ImageBitmap | Blob;
+      point: NormPoint;
+      size: Size;
+      /** On the scan mat: where the frame was taken from, so the sheet is taken out of the outline. */
+      mat?: MatPlace;
+    }
   | { type: 'detect'; id: number; source: ImageBitmap };
 
 export type OutlineResponse =
@@ -81,11 +91,20 @@ async function outline(request: Extract<OutlineRequest, { type: 'outline' }>) {
       );
     });
     if (!masks.length) throw new Error('The outline model gave no mask');
-    const { width, height, data } = masks[0];
+    const mask = request.mat ? trimMatAt(masks[0], pixels(bitmap, masks[0]), request.mat) : masks[0];
+    const { width, height, data } = mask;
     post({ type: 'mask', id: request.id, width, height, data }, [data.buffer]);
   } finally {
     bitmap.close();
   }
+}
+
+/** The frame's colors at the mask's size. */
+function pixels(bitmap: ImageBitmap, size: Size) {
+  const canvas = new OffscreenCanvas(size.width, size.height);
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.drawImage(bitmap, 0, 0, size.width, size.height);
+  return context.getImageData(0, 0, size.width, size.height);
 }
 
 async function detect(request: Extract<OutlineRequest, { type: 'detect' }>) {

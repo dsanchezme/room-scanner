@@ -1,4 +1,5 @@
 import type { Mask } from './hull';
+import type { MatPlace } from './mat';
 import type { DetectedBox } from './outline';
 import type { OutlineRequest, OutlineResponse } from './outline-worker';
 import type { NormPoint, OutlineAt, Size } from './selection';
@@ -51,8 +52,11 @@ export class Selector {
     return this.pending.size > 0;
   }
 
-  /** An `OutlineAt` over one frame or photo; a frame (ImageBitmap) is handed over to the worker. */
-  over(source: ImageBitmap | Blob): OutlineAt {
+  /**
+   * An `OutlineAt` over one frame or photo; a frame (ImageBitmap) is handed over to the worker.
+   * With `mat`, where the frame was taken from on the scan mat, the sheet is taken out of the outline.
+   */
+  over(source: ImageBitmap | Blob, mat?: MatPlace | null): OutlineAt {
     return (point: NormPoint, size: Size) => {
       // An ImageBitmap can be sent once; later outlines of the same frame need their own copy.
       const own = source instanceof Blob ? source : createImageBitmap(source);
@@ -61,7 +65,10 @@ export class Selector {
           new Promise<Mask>((resolve, reject) => {
             const id = this.nextId++;
             this.pending.set(id, { kind: 'mask', resolve, reject });
-            this.send({ type: 'outline', id, source: copy, point, size }, copy instanceof ImageBitmap ? [copy] : []);
+            this.send(
+              { type: 'outline', id, source: copy, point, size, mat: mat ?? undefined },
+              copy instanceof ImageBitmap ? [copy] : [],
+            );
           }),
       );
     };

@@ -1,5 +1,5 @@
 import { project, resizeCamera, type Camera, type Mask } from './hull';
-import { sheetToMat, type MatLayout } from './mat';
+import { matCamera, MAT_LAYOUTS, sheetToMat, type MatLayout, type MatPlace } from './mat';
 import { labelRegions, regionMask } from './segment';
 
 /**
@@ -147,4 +147,54 @@ export function trimMat(mask: Mask, image: MatImage, cam: Camera, layout: MatLay
   const biggest = regions.reduce((best, r) => (r.size > (best?.size ?? 0) ? r : best), regions[0]);
   if (!biggest || biggest.size < before * LEAST_KEPT) return mask;
   return regionMask(trimmed, label, biggest.id);
+}
+
+/** `trimMat` for a frame placed by the live tracker: the camera is made at the mask's size. */
+export function trimMatAt(mask: Mask, image: MatImage, place: MatPlace): Mask {
+  const cam = matCamera(place.pose, place.focal, mask.width, mask.height);
+  return trimMat(mask, image, cam, MAT_LAYOUTS[place.paper]);
+}
+
+/** A pixel on the sheet this far from the paper's tint (summed chromaticity difference) is surely not the mat. */
+const NOT_MAT = 0.12;
+
+/**
+ * The mat difference: pixels inside `region` whose ray meets the sheet but whose color is
+ * clearly not the paper's or the ink's (both neutral). They can only be the object (or its
+ * colored reflection right beside it), so they fill in what the outline tool missed of a
+ * colored object. A neutral object (white, grey, black) gives nothing here. `cam` is in the mat
+ * frame at the mask's size; empty when the paper is not in view.
+ */
+export function matDifference(region: Mask, image: MatImage, cam: Camera, layout: MatLayout): Mask {
+  const { width: w, height: h } = region;
+  const data = new Uint8Array(w * h);
+  const paper = paperColor(image, resizeCamera(cam, image.width, image.height), layout);
+  if (!paper) return { width: w, height: h, data };
+  const kx = image.width / w;
+  const ky = image.height / h;
+  const sp = paper[0] + paper[1] + paper[2];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (!region.data[p]) continue;
+      const at = sheetPoint(cam, layout, x + 0.5, y + 0.5);
+      if (!at || at[0] < 0 || at[1] < 0 || at[0] > layout.width || at[1] > layout.height) continue;
+      const c = pixel(image, (x + 0.5) * kx, (y + 0.5) * ky);
+      if (!c) continue;
+      const sc = c[0] + c[1] + c[2];
+      if (sc < 1) continue;
+      const diff =
+        Math.abs(c[0] / sc - paper[0] / sp) + Math.abs(c[1] / sc - paper[1] / sp) + Math.abs(c[2] / sc - paper[2] / sp);
+      if (diff >= NOT_MAT) data[p] = 1;
+    }
+  }
+  return { width: w, height: h, data };
+}
+
+/** The union of two outlines of the same size, its biggest region kept with its holes filled. */
+export function joinOutlines(a: Mask, b: Mask): Mask {
+  const both: Mask = { ...a, data: a.data.map((v, i) => v | b.data[i]) };
+  const { label, regions } = labelRegions(both);
+  const biggest = regions.reduce((best, r) => (r.size > (best?.size ?? 0) ? r : best), regions[0]);
+  return biggest ? regionMask(both, label, biggest.id) : both;
 }

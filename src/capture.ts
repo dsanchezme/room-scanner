@@ -5,7 +5,7 @@ import { Spot } from './spots';
 import { decide, type Arrow, type GuidanceDecision } from './guidance';
 import { decidePath, facingError } from './path';
 import { decideMat, decideOrbit, OrbitRingProgress, type MatFix } from './orbit';
-import { MatTracker } from './mat';
+import { MatTracker, type MatPlace } from './mat';
 import { MatFinder, PHOTO_SIDE, PREVIEW_SIDE } from './mat-client';
 import { kindOf, profileOf, type HandTurn, type OrbitRing, type PathPass } from './kinds';
 import { APPEARANCE_SIDE, appearance, appearanceChange, decideHand } from './hand';
@@ -192,8 +192,9 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   /** Scan mat: the markers' worker, the camera's place round the mat, and when it was last seen. */
   const matFinder = isMat ? new MatFinder() : null;
   const matTracker = new MatTracker();
-  let matFix: (MatFix & { at: number }) | null = null;
-  const currentMat = (): MatFix | null => (matFix && performance.now() - matFix.at < MAT_STALE_MS ? matFix : null);
+  let matFix: (MatFix & { place: MatPlace; at: number }) | null = null;
+  const currentMat = (): (MatFix & { place: MatPlace }) | null =>
+    matFix && performance.now() - matFix.at < MAT_STALE_MS ? matFix : null;
   /** Where the camera is looking from, for the ring map and its slots: the mat's or the compass's. */
   const ringHeading = (): number | null => (isMat ? (currentMat()?.headingDeg ?? null) : sensors.state.headingDeg);
 
@@ -264,6 +265,8 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         setWorking(false);
         msg.textContent = t('select.tap');
         void hintLoop();
+        // On the mat, follow the camera from the start: the tap's outline is then cleared of the sheet.
+        if (isMat && !matLooping) void matLoop();
       },
       (error: unknown) => {
         console.warn('Object detection unavailable', error);
@@ -301,7 +304,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
     startSelect.disabled = true;
     const bitmap = await createImageBitmap(video);
     try {
-      chosen = await selectAt(point, frame, selector.over(bitmap));
+      chosen = await selectAt(point, frame, selector.over(bitmap, currentMat()?.place));
     } catch (error) {
       console.warn('Could not find the object', error);
       chosen = null;
@@ -356,7 +359,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         const frame = frameSize();
         const bitmap = await createImageBitmap(video);
         try {
-          const found = await follow(tracker.last, frame, selector.over(bitmap));
+          const found = await follow(tracker.last, frame, selector.over(bitmap, currentMat()?.place));
           if (!current()) break;
           tracker.update(found);
           if (found) outline = { mask: found.mask, frame };
@@ -380,7 +383,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
         try {
           const found = await matFinder.find(await createImageBitmap(video), PREVIEW_SIDE);
           const at = matTracker.update(found);
-          if (at) matFix = { headingDeg: at.headingDeg, pitchDeg: at.pitchDeg, at: performance.now() };
+          if (at) matFix = { headingDeg: at.headingDeg, pitchDeg: at.pitchDeg, place: at.place, at: performance.now() };
         } catch (error) {
           console.warn('Could not look for the scan mat', error);
         }
@@ -403,7 +406,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   /** Outlines the chosen object in a photo just stored, in the background, and keeps it with the photo. */
   function outlineShot(id: string, blob: Blob, size: Size, last: TargetTracker['last']) {
     if (!selector) return;
-    const job = follow(last, size, selector.over(blob), SHOT_MASK_SIDE)
+    const job = follow(last, size, selector.over(blob, currentMat()?.place), SHOT_MASK_SIDE)
       .then(async (found) => {
         if (!found) return;
         await setShotMask(id, shotTarget(found.target), new Blob([encodeMaskPng(found.mask)], { type: 'image/png' }));
