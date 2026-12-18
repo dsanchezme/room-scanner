@@ -8,6 +8,7 @@
  *   #/space/<id>/process      where to process: this phone or a PC
  *   #/space/<id>/view         the processed 3D model (also for models of spaces not on this device)
  *   #/pc                      process captures on this PC (engine, Drive, models)
+ *   #/ar-test                 test of the phone's AR tracking (from Settings)
  *   #/capture/<id>            guided capture (full screen)
  *   #/objects  #/measure  #/settings   the other tabs
  *
@@ -22,6 +23,7 @@ export type Route =
   | { name: 'process'; id: string }
   | { name: 'view'; id: string }
   | { name: 'pc' }
+  | { name: 'arTest' }
   | { name: 'capture'; id: string }
   | { name: 'objects' }
   | { name: 'measure' }
@@ -53,6 +55,8 @@ export function parseRoute(hash: string): Route {
     case 'settings':
     case 'pc':
       return { name: view };
+    case 'ar-test':
+      return { name: 'arTest' };
   }
   return { name: 'projects' };
 }
@@ -74,6 +78,8 @@ export function href(route: Route): string {
       return `#/space/${e(route.id)}/view`;
     case 'capture':
       return `#/capture/${e(route.id)}`;
+    case 'arTest':
+      return '#/ar-test';
     default:
       return `#/${route.name}`;
   }
@@ -89,6 +95,7 @@ export function tabOf(route: Route): Tab | null {
     case 'settings':
       return route.name;
     case 'pc':
+    case 'arTest':
       return 'settings';
     default:
       return 'projects';
