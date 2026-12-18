@@ -4,8 +4,10 @@ import {
   arCamera,
   belowBox,
   cameraCenter,
+  expectedBox,
   fillShare,
   flipRows,
+  plausibleOutline,
   widthAt,
   middleGuess,
   promptPoints,
@@ -179,5 +181,30 @@ describe('how much of the picture the object fills', () => {
     const p = place([0, 1, 0.3], [0, 1, 0]);
     expect(fillShare(p, [0, 1, 0], 0.04)).toBeCloseTo((0.04 * PROJECTION[0]) / 0.6, 6);
     expect(widthAt(p, [0, 1, 0], fillShare(p, [0, 1, 0], 0.04))).toBeCloseTo(0.04, 6);
+  });
+});
+
+describe('outlines that can be the object', () => {
+  const p = place([0, 1.1, 0.35], [0, 0.8, 0]);
+  const frame = { width: 432, height: 960 };
+  const middle: Vec3 = [0, 0.8, 0];
+  const at = projectPoint(p, middle)!;
+  const fill = fillShare(p, middle, 0.04);
+  const around = (w: number, dx = 0) => ({ x: at.x + dx - w / 2, y: at.y - 0.02, w, h: 0.04 });
+
+  it('keeps an outline where the object shows, about its size', () => {
+    expect(plausibleOutline(p, middle, 0.04, around(fill), frame)).toBe(true);
+    expect(plausibleOutline(p, middle, 0.04, around(fill * 1.4), frame)).toBe(true);
+  });
+
+  it('drops a square of the table beside it, the whole table, or a sliver', () => {
+    expect(plausibleOutline(p, middle, 0.04, around(fill, 3 * fill), frame)).toBe(false);
+    expect(plausibleOutline(p, middle, 0.04, { x: 0, y: 0.3, w: 1, h: 0.7 }, frame)).toBe(false);
+    expect(plausibleOutline(p, middle, 0.04, around(fill * 0.2), frame)).toBe(false);
+    const box = expectedBox(p, middle, 0.04, frame)!;
+    expect(plausibleOutline(p, middle, 0.04, box, frame)).toBe(true);
+    expect(box.w * frame.width).toBeCloseTo(box.h * frame.height, 6);
+    // Without a size, only the place counts.
+    expect(plausibleOutline(p, middle, null, around(fill * 0.2), frame)).toBe(true);
   });
 });
