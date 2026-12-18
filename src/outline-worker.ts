@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
-import { InteractiveSegmenter, ObjectDetector } from '@mediapipe/tasks-vision';
+import { HandLandmarker, InteractiveSegmenter, ObjectDetector } from '@mediapipe/tasks-vision';
 import wasmLoaderUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.js?url';
 import wasmBinaryUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url';
+import { handRegion, withoutHand } from './hand-cut';
 import type { Mask } from './hull';
 import { outlineFromCategories, type DetectedBox } from './outline';
 import type { NormPoint, Size } from './selection';
@@ -15,8 +16,16 @@ import type { NormPoint, Size } from './selection';
  */
 
 export type OutlineRequest =
-  | { type: 'load'; outlineModelUrl: string; detectorModelUrl: string }
-  | { type: 'outline'; id: number; source: ImageBitmap | Blob; point: NormPoint; size: Size }
+  | { type: 'load'; outlineModelUrl: string; detectorModelUrl: string; handModelUrl: string }
+  | {
+      type: 'outline';
+      id: number;
+      source: ImageBitmap | Blob;
+      point: NormPoint;
+      size: Size;
+      /** The object is held in the hand: take the hand out of its outline. */
+      hand?: boolean;
+    }
   | { type: 'detect'; id: number; source: ImageBitmap };
 
 export type OutlineResponse =
@@ -38,6 +47,17 @@ interface Models {
   detector: ObjectDetector;
 }
 let models: Promise<Models> | null = null;
+let handModelUrl = '';
+/** Loaded only for objects scanned in the hand, on their first outline. */
+let hands: Promise<HandLandmarker> | null = null;
+
+async function loadHands(): Promise<HandLandmarker> {
+  return HandLandmarker.createFromOptions(await fileset(), {
+    baseOptions: { modelAssetPath: handModelUrl, delegate: 'CPU' },
+    numHands: 2,
+    runningMode: 'IMAGE',
+  });
+}
 
 /**
  * MediaPipe's module build registers its loader as `globalThis.ModuleFactory` when imported, and
@@ -81,7 +101,19 @@ async function outline(request: Extract<OutlineRequest, { type: 'outline' }>) {
       );
     });
     if (!masks.length) throw new Error('The outline model gave no mask');
-    const { width, height, data } = masks[0];
+    let mask = masks[0];
+    if (request.hand) {
+      try {
+        hands ??= loadHands();
+        const found = (await hands).detect(bitmap).landmarks;
+        if (found.length) mask = withoutHand(mask, handRegion(found, mask.width, mask.height));
+      } catch (error) {
+        // The outline is still worth having with the fingers in it.
+        console.warn('Could not look for the hand', error);
+        hands = null;
+      }
+    }
+    const { width, height, data } = mask;
     post({ type: 'mask', id: request.id, width, height, data }, [data.buffer]);
   } finally {
     bitmap.close();
@@ -115,6 +147,7 @@ async function detect(request: Extract<OutlineRequest, { type: 'detect' }>) {
 self.addEventListener('message', (event: MessageEvent<OutlineRequest>) => {
   const request = event.data;
   if (request.type === 'load') {
+    handModelUrl = request.handModelUrl;
     models ??= load(request);
     models.then(
       () => post({ type: 'ready' }),

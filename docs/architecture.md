@@ -75,6 +75,11 @@ The phone processes them too (`buildHandModel` in `hand-object.ts`), with the sa
 
 The outlines and photos are moved so the object sits in the middle (the hull's cameras aim there), then the shape, colors and scale are made as for an orbit capture. On a synthetic 12 × 8 × 10 cm box (three turns, 46 photos at 16–30° apart) it gives 12 × 9 × 10 cm, with all 46 photos placed, in about 16 s in desktop Chromium (a phone is slower). Turns of more than about 30° between photos lose the matches (corner patches change too much). Untested on real photos [ESTIMATED limits].
 
+Two checks during the capture:
+
+- **Plain objects are told early.** The phone can only follow the turn from details on the object, so the first 3 outlined photos are looked at (`texture.ts`): corners inside the outline that are corners in absolute terms (the smaller eigenvalue of the gradients round them at least 20; the corner finder alone keeps the strongest corners even on a plain surface, where they are noise or a face edge). If most photos show fewer than 25 [ESTIMATED], a sheet says the object is too plain for the hand and suggests the scan mat; the user can still go on. A synthetic plain block gets the warning after 3 photos.
+- **The hand is taken out of the outline.** In the outline worker, MediaPipe Hand Landmarker (`public/models/hand_landmarker.task`, loaded only for this pattern) finds the hands; `hand-cut.ts` draws their bones and palm and takes that region out of the outline, keeps the biggest region and fills its holes, so a finger in front of the object does not carve a hole into it while fingers sticking out are cut off.
+
 ### On the scan mat (mat pattern)
 
 The most reliable way to scan a small object, and the default when creating one: "On the scan mat" (`Room.objectMode = 'mat'`, `MAT_PROFILE` in `kinds.ts`). The user prints a sheet (A4 or Letter, made on the device by `mat-pdf.ts`, no download) with a ring of 20 to 22 square markers (ArUco MIP 36h12, 28 mm, `mat.ts` has their places) round a free middle where the object stands, and a 10 cm bar to check the print scale. The ids differ between A4 and Letter, so the photos say which sheet was used.

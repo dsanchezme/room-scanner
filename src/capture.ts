@@ -16,6 +16,7 @@ import { $ } from './html';
 import { icons, openSheet, spinner, toast } from './ui';
 import { encodeMaskPng } from './png';
 import {
+  fitSize,
   follow,
   hintBoxes,
   offCenter,
@@ -29,6 +30,10 @@ import {
   type Target,
 } from './selection';
 import { Selector } from './selector';
+import { toGrey } from './features';
+import type { Mask } from './hull';
+import { resizeMask } from './segment';
+import { objectDetails, textureVerdict, TEXTURE_SIDE } from './texture';
 import { showCoach } from './views/coach';
 
 /**
@@ -256,7 +261,7 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   }
 
   if (choosesObject) {
-    selector = new Selector();
+    selector = new Selector({ hand: isHand });
     setChoosing(true);
     msg.textContent = t('select.loading');
     setWorking(true);
@@ -412,10 +417,48 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
       .then(async (found) => {
         if (!found) return;
         await setShotMask(id, shotTarget(found.target), new Blob([encodeMaskPng(found.mask)], { type: 'image/png' }));
+        if (isHand) await checkTexture(blob, found.mask);
       })
       .catch((error: unknown) => console.warn('Could not outline the object in a photo', error));
     pendingOutlines.add(job);
     void job.finally(() => pendingOutlines.delete(job));
+  }
+
+  /** In the hand: details found on the object in the first photos, to warn early about a plain one. */
+  const textureDetails: number[] = [];
+  let textureWarned = false;
+  async function checkTexture(blob: Blob, mask: Mask) {
+    if (textureWarned || textureVerdict(textureDetails)) return;
+    const bitmap = await createImageBitmap(blob);
+    const size = fitSize({ width: bitmap.width, height: bitmap.height }, TEXTURE_SIDE);
+    const canvas = new OffscreenCanvas(size.width, size.height);
+    const context = canvas.getContext('2d', { willReadFrequently: true })!;
+    context.drawImage(bitmap, 0, 0, size.width, size.height);
+    bitmap.close();
+    const grey = toGrey(context.getImageData(0, 0, size.width, size.height).data, size.width, size.height);
+    textureDetails.push(objectDetails(grey, resizeMask(mask, size.width, size.height)));
+    if (textureVerdict(textureDetails) === 'plain' && running) warnPlain();
+  }
+
+  /** The object has too few details to follow it turning in the hand: say so now, not after the last photo. */
+  function warnPlain() {
+    textureWarned = true;
+    paused = true;
+    navigator.vibrate?.(80);
+    const title = t('hand.plain.title');
+    const { sheet, close } = openSheet(
+      `<div class="sheet-form">
+        <h2>${title}</h2>
+        <p class="muted">${t('hand.plain.body')}</p>
+        <div class="actions">
+          <button class="primary" data-act="done">${t('hand.plain.stop')}</button>
+          <button class="secondary" data-act="cancel">${t('hand.plain.keep')}</button>
+        </div>
+      </div>`,
+      title,
+      () => (paused = false),
+    );
+    sheet.querySelector('[data-act=done]')?.addEventListener('click', () => (close(), void exit()));
   }
 
   const goNext = () => {

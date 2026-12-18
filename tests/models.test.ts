@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 const notice = readFileSync('public/models/NOTICE.md', 'utf8');
 
 describe('bundled models', () => {
-  it.each(['u2netp.onnx', 'magic_touch.tflite', 'efficientdet_lite0.tflite'])(
+  it.each(['u2netp.onnx', 'magic_touch.tflite', 'efficientdet_lite0.tflite', 'hand_landmarker.task'])(
     '%s is the exact file its notice names',
     (file) => {
       const section = notice.slice(notice.indexOf(`## ${file}`));

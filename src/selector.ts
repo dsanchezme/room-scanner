@@ -6,6 +6,7 @@ import type { NormPoint, OutlineAt, Size } from './selection';
 /** The outline and detector models, served by the app itself (`public/models/`). */
 export const OUTLINE_MODEL_PATH = 'models/magic_touch.tflite';
 export const DETECTOR_MODEL_PATH = 'models/efficientdet_lite0.tflite';
+export const HAND_MODEL_PATH = 'models/hand_landmarker.task';
 
 type Waiting =
   | { kind: 'mask'; resolve: (mask: Mask) => void; reject: (error: Error) => void }
@@ -22,7 +23,8 @@ export class Selector {
   private nextId = 1;
   readonly ready: Promise<void>;
 
-  constructor() {
+  /** With `hand`, the object is held in the hand and the hand is taken out of its outlines. */
+  constructor(private readonly options: { hand?: boolean } = {}) {
     this.ready = new Promise((resolve, reject) => {
       this.worker.addEventListener('message', (event: MessageEvent<OutlineResponse>) => {
         const message = event.data;
@@ -43,6 +45,7 @@ export class Selector {
       type: 'load',
       outlineModelUrl: new URL(OUTLINE_MODEL_PATH, location.href).href,
       detectorModelUrl: new URL(DETECTOR_MODEL_PATH, location.href).href,
+      handModelUrl: new URL(HAND_MODEL_PATH, location.href).href,
     });
   }
 
@@ -61,7 +64,10 @@ export class Selector {
           new Promise<Mask>((resolve, reject) => {
             const id = this.nextId++;
             this.pending.set(id, { kind: 'mask', resolve, reject });
-            this.send({ type: 'outline', id, source: copy, point, size }, copy instanceof ImageBitmap ? [copy] : []);
+            this.send(
+              { type: 'outline', id, source: copy, point, size, hand: this.options.hand },
+              copy instanceof ImageBitmap ? [copy] : [],
+            );
           }),
       );
     };
