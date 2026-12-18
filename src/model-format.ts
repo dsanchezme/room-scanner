@@ -54,6 +54,7 @@ export const WARNING_CODES = [
   'noObjects',
   'objectNotFound',
   'phoneShape',
+  'wallsNotFound',
 ] as const;
 export type WarningCode = (typeof WARNING_CODES)[number];
 

@@ -1,7 +1,9 @@
 import { zip, type Zippable } from 'fflate';
 import { listShots, type Room, type Shot } from './db';
 import { kindOf, profileOf, type CaptureKind, type KindProfile } from './kinds';
-import { cameraCenter, solveMat } from './mat';
+import { arPhotoCamera } from './ar';
+import { cameraCenter, matCamera, solveMat } from './mat';
+import { photoCamera, type PhotoCamera, type PhotoSource } from './photo-camera';
 
 /**
  * Packs a room into a .zip: the original photos plus a manifest.json with the measurements and
@@ -11,10 +13,13 @@ import { cameraCenter, solveMat } from './mat';
 
 /**
  * v3 adds the kind of space, its capture pattern and processing hints; v4 the chosen object's
- * place (`target`) and outline (`mask`) in each photo. A capture without them is still written
- * as v3, so engines installed before v4 keep processing it.
+ * place (`target`) and outline (`mask`) in each photo; v5 each photo's full camera (`camera`:
+ * pose and lens, from AR tracking or the scan mat) and where the photo came from (`source`).
+ * A capture is written with the lowest version that holds what it has, so engines installed
+ * before a version keep processing the captures that do not need it.
  */
-export const MANIFEST_VERSION = 4;
+export const MANIFEST_VERSION = 5;
+const MANIFEST_VERSION_WITH_TARGETS = 4;
 const MANIFEST_VERSION_WITHOUT_TARGETS = 3;
 
 export interface ManifestShot {
@@ -40,6 +45,13 @@ export interface ManifestShot {
   mat?: { center: [number, number, number] } | null;
   /** AR captures only: where AR tracking put the camera, meters in the session's space (Y up), or null. */
   ar?: { center: [number, number, number] } | null;
+  /**
+   * v5, AR and scan mat captures: the camera's full pose and lens (`photo-camera.ts`), or null
+   * when neither placed the photo. The engine gives them to COLMAP instead of guessing them.
+   */
+  camera?: PhotoCamera | null;
+  /** v5: where the photo came from, when the app recorded it (`photo`, `video` or `ar`). */
+  source?: PhotoSource;
 }
 
 export interface Manifest {
@@ -84,8 +96,21 @@ export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Da
     const [x, y, z] = cameraCenter(placed.pose).map((v) => Math.round(v * 10000) / 10000);
     return { center: [x, y, z] };
   };
+  /** Photo `i`'s full camera, from AR tracking or the mat; null when neither placed it. */
+  const cameraOf = (s: Shot, i: number): PhotoCamera | null => {
+    if (withAr) return s.ar ? arPhotoCamera(s.ar, s.width, s.height) : null;
+    const placed = mat?.views[i];
+    return placed ? photoCamera('mat', matCamera(placed.pose, mat!.focal, s.width, s.height)) : null;
+  };
+  const cameras = onMat || withAr ? shots.map(cameraOf) : null;
+  const version =
+    cameras?.some(Boolean) || shots.some((s) => s.source)
+      ? MANIFEST_VERSION
+      : shots.some((s) => s.target || s.mask)
+        ? MANIFEST_VERSION_WITH_TARGETS
+        : MANIFEST_VERSION_WITHOUT_TARGETS;
   return {
-    version: shots.some((s) => s.target || s.mask) ? MANIFEST_VERSION : MANIFEST_VERSION_WITHOUT_TARGETS,
+    version,
     app: 'room-scanner',
     exportedAt: exportedAt.toISOString(),
     device,
@@ -123,6 +148,8 @@ export function buildManifest(room: Room, shots: readonly Shot[], exportedAt: Da
       mask: s.mask ? maskFileName(i, shots.length) : null,
       ...(onMat ? { mat: matOf(i) } : {}),
       ...(withAr ? { ar: arOf(s) } : {}),
+      ...(cameras ? { camera: cameras[i] } : {}),
+      ...(s.source ? { source: s.source } : {}),
     })),
   };
 }

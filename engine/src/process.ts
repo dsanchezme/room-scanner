@@ -9,7 +9,17 @@ import type { EngineConfig } from './config';
 import { cropTriangles, embedResources, placeModel, readGlb, writeGlb } from '../../src/glb';
 import { JobError, type Work } from './jobs';
 import { ManifestError } from './manifest';
-import { DENSIFY_CONFIG, overallProgress, parseProgress, planSteps, usesMasks, workspace } from './pipeline';
+import { readImageIds } from './colmap-db';
+import { alignmentReferences, knownModel } from './known-model';
+import {
+  DENSIFY_CONFIG,
+  overallProgress,
+  parseProgress,
+  placementOf,
+  planSteps,
+  usesMasks,
+  workspace,
+} from './pipeline';
 import { parsePly } from './ply';
 import { parseCamerasTxt, SilhouetteFilter, targetDirection, type SilhouetteView } from './silhouette';
 import { decodeMaskPng, encodeMaskPng } from '../../src/png';
@@ -58,17 +68,40 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
         say(`Object turned in the hand: ${written} of ${capture.photos.length} photos have the object's outline`);
         if (written < 3) throw new JobError('badArchive', "Too few photos with the object's outline");
       }
-      await mkdir(ws.sparse, { recursive: true });
+      await mkdir(join(ws.sparse, '0'), { recursive: true });
       await mkdir(ws.sparseText, { recursive: true });
       await writeFile(ws.denseConfig, DENSIFY_CONFIG);
+      const placement = placementOf(capture);
+      if (placement.align) await writeFile(ws.references, alignmentReferences(capture));
+      const known = capture.photos.filter((p) => p.camera).length;
+      say(
+        placement.knownPoses
+          ? `Known cameras for ${known} of ${capture.photos.length} photos: triangulating from them`
+          : placement.align
+            ? `Known cameras for ${known} of ${capture.photos.length} photos: aligning to them after COLMAP`
+            : 'No known cameras: COLMAP places the photos',
+      );
+      if (usesMasks(capture)) {
+        await mkdir(ws.denseMasks, { recursive: true });
+        await writeDenseMasks(capture, masks, (name, png) => writeFile(join(ws.denseMasks, name), png));
+      }
 
       const steps = planSteps(capture, ws, gpu);
       for (const [index, step] of steps.entries()) {
         if (signal.aborted) throw new JobError('internal', 'Cancelled');
         report.update({ phase: step.id, progress: overallProgress(steps, index, 0) });
         say(`Step ${step.id}`);
+        if (step.id === 'triangulate' && placement.lens) {
+          // The known cameras, under the ids COLMAP gave the photos when it read them.
+          const model = knownModel(capture, placement.lens, readImageIds(ws.database));
+          await mkdir(ws.known, { recursive: true });
+          await writeFile(join(ws.known, 'cameras.txt'), model.cameras);
+          await writeFile(join(ws.known, 'images.txt'), model.images);
+          await writeFile(join(ws.known, 'points3D.txt'), model.points);
+        }
         const tries = candidates(step, config, gpu);
         let best = 0; // tools restart their counters in sub-stages: never move the bar back
+        let skipped = false;
         for (const [attempt, executable] of tries.entries()) {
           try {
             await runProgram(executable, step.args, {
@@ -85,11 +118,21 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
             });
             break;
           } catch (error) {
+            if (step.optional && !signal.aborted && attempt === tries.length - 1) {
+              say(`Step ${step.id} failed, going on without it: ${(error as Error).message.split('\n')[0]}`);
+              skipped = true;
+              break;
+            }
             if (signal.aborted || attempt === tries.length - 1) throw error;
             say(`${executable} failed, trying the next build: ${(error as Error).message.split('\n')[0]}`);
           }
         }
-        if (step.id === 'mapper' && !existsSync(join(ws.sparse, '0'))) {
+        if (step.id === 'align' && !skipped) say('Model aligned to the known cameras: meters, Y up');
+        if (
+          (step.id === 'mapper' || step.id === 'triangulate') &&
+          !existsSync(join(ws.sparse, '0', 'images.bin')) &&
+          !existsSync(join(ws.sparse, '0', 'images.txt'))
+        ) {
           throw new JobError('reconstructionFailed', 'COLMAP could not place the photos in 3D');
         }
       }
@@ -131,6 +174,11 @@ export function createWork(config: EngineConfig, store: FileJobStore, gpu: boole
         analysis = object;
       } else {
         analysis = analyze({ points: cloud.positions, cameras, kind: capture.kind, measures: capture.measures });
+      }
+      if (analysis.planeFit) {
+        say(
+          `Measured between ${analysis.planeFit.planes} of 6 planes, fit within ${analysis.planeFit.rmsCm.toFixed(1)} cm`,
+        );
       }
       const warnings = [...analysis.warnings];
       if (cameras.length < capture.photos.length * MIN_REGISTERED_SHARE) warnings.unshift('fewRegistered');
@@ -237,7 +285,35 @@ export async function writeColmapMasks(
   return written;
 }
 
-/** The cameras of the photos of the first turn (`spot` 0). */
+/**
+ * Writes OpenMVS's masks for an object turned in the hand: `<photo stem>.mask.png` for every photo
+ * (OpenMVS needs one for each), black where depth must be ignored. A photo without a readable
+ * outline gets an all-white mask: nothing of it is ignored.
+ */
+export async function writeDenseMasks(
+  capture: Capture,
+  masks: ReadonlyMap<string, Uint8Array>,
+  write: (name: string, png: Uint8Array) => Promise<void>,
+): Promise<number> {
+  let written = 0;
+  for (const photo of capture.photos) {
+    const name = photo.file.slice('photos/'.length);
+    const stem = name.replace(/\.[^.]+$/, '');
+    const bytes = masks.get(name);
+    let png: Uint8Array | null = null;
+    if (bytes && photo.width && photo.height) {
+      try {
+        png = encodeMaskPng(resizeMask(decodeMaskPng(bytes), photo.width, photo.height));
+        written++;
+      } catch {
+        png = null;
+      }
+    }
+    await write(`${stem}.mask.png`, png ?? encodeMaskPng({ width: 8, height: 8, data: new Uint8Array(64).fill(1) }));
+  }
+  return written;
+}
+
 /**
  * For an object photographed on the scan mat or walked round with AR tracking, meters per unit
  * of COLMAP's model: where the mat (or AR) and COLMAP each put the same cameras
@@ -254,6 +330,7 @@ export function matScale(capture: Capture, cameras: readonly CameraPose[]): numb
   return scaleFromCenters(pairs);
 }
 
+/** The cameras of the photos of the first turn (`spot` 0). */
 export function firstTurn(capture: Capture, cameras: readonly CameraPose[]): CameraPose[] {
   const first = new Set(capture.photos.filter((p) => (p.spot ?? 0) === 0).map((p) => p.file.slice('photos/'.length)));
   return cameras.filter((c) => first.has(c.name));
