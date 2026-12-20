@@ -23,6 +23,7 @@ import {
 import { MODEL_SIZE, predictionToMask, resizeMask } from './segment';
 import { pixelsOf, SegmentModel } from './segment-model';
 import { buildRoomModel, type RoomShot, type RoomStep } from './room-model';
+import type { SessionTrace } from './room-trace';
 import { readHits, type SurfaceHit } from './surface';
 
 /**
@@ -63,6 +64,8 @@ export interface PhoneJob {
   engineVersion: string;
   /** AR captures: where the object is in the session's space. */
   arTarget?: ArTarget | null;
+  /** Rooms walked with AR: the room traced at the start of the walk, if it was. */
+  trace?: SessionTrace | null;
 }
 
 export type PhoneWorkerMessage =
@@ -194,6 +197,7 @@ async function runRoom(job: PhoneJob, capture: PhoneCapture) {
     generator: job.generator,
     engineVersion: job.engineVersion,
     onProgress: (step, fraction) => post({ type: 'progress', step, fraction }),
+    trace: job.trace ?? null,
   });
   post({ type: 'done', glb, result }, [glb.buffer]);
 }

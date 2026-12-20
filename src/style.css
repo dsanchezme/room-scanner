@@ -1646,7 +1646,18 @@ progress {
   background: transparent;
 }
 
-/* ---------- Floor plan drawn with AR (`views/plan-draw.ts`, `views/plan.ts`) ---------- */
+/* ---------- Floor plan traced with AR (`views/plan-trace.ts`, `views/plan.ts`) ---------- */
+/* The tracing layer over a capture screen; while a walk starts with it, the walk's own bars wait. */
+.trace-layer {
+  position: absolute;
+  inset: 0;
+}
+.capture.tracing > .cap-top,
+.capture.tracing > .guide,
+.capture.tracing > .cap-bottom,
+.capture.tracing > .flash {
+  display: none;
+}
 .plan-draw .aim {
   position: absolute;
   left: 50%;

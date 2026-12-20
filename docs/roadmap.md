@@ -6,13 +6,16 @@ The app becomes a general scanner with two modes. **Space** is the current focus
 
 The goal: a reasonably accurate plan of a house scanned with the phone, floor by floor, with walls, doors and windows.
 
-1. **Plan of a room drawn with AR (done, first version).** Corners tapped on the floor, the ceiling height, doors and windows marked on their walls; SVG and DXF export. Phone only, no PC, all `ESTIMATED`. See [architecture](architecture.md#floor-plan-drawn-with-ar-floor-plants).
+1. **Plan of a room drawn with AR (done, first version).** Corners tapped on the floor, the ceiling height, doors and windows marked on their walls; SVG and DXF export. Phone only, no PC, all `ESTIMATED`. See [architecture](architecture.md#floor-plan-traced-with-ar-floor-plants).
 2. **Check it on a real phone (next).** Draw a few rooms with a Galaxy A22 and compare each wall, the height and the openings with a tape; write the errors down here before promising any figure in the UI.
 3. **A floor of the house in one plan (planned).** Rooms of the same floor (`Room.floor`) joined into one plan. Two ways, to be tried in this order:
    - _One walk per floor_: keep the AR session while walking from room to room, so every room's corners are already in one space. Simple and exact, but a session lost halfway (tracking lost, the phone locked) loses the link.
    - _Joining by shared doors_: each room drawn on its own, then placed by matching the door they share (same width; the door's two sides face each other), with the user confirming or dragging. Works with plans drawn on different days.
 4. **Wall thickness (planned).** Two rooms placed side by side give the thickness of the wall between them; outer walls need a value from the user.
-5. **Traced plan in the walked room's model (planned).** The phone's processing of a room walked with AR (`room-layout.ts`, `room-openings.ts`) finds walls from the edge of the floor hits when it sees no wall (`wallsNotFound`) and takes pictures for windows ([first real test](room-phone-field-test.md)). A traced plan gives it exact walls and openings instead. The two need one AR space: trace the corners in the same session as the walk (before or after it), or line the plan up with the walk's floor hits afterwards.
+5. **Traced plan in the walked room's model (done, first version).** The phone's processing of a room walked with AR (`room-layout.ts`, `room-openings.ts`) found walls from the edge of the floor hits when it saw no wall (`wallsNotFound`) and took pictures for windows ([first real test](room-phone-field-test.md)). Now the walk starts by tracing the room in the same AR session (it can be skipped), and the processing takes the walls from the tapped corners and uses the marked doors and windows instead of looking for them (`room-trace.ts`); the space gets its floor plan from the same trace. See [architecture](architecture.md#processing-a-walked-room-on-the-phone). Still to do:
+   - _Check it on a real phone_, with step 2.
+   - _The PC engine_ does not read the trace yet: the export (manifest v5) leaves `Room.walkTrace` out, so a walk processed on a PC still finds its own walls. Adding it means a manifest field and the engine aligning its model to the walk's AR space, which it already does for the cameras.
+   - _Openings marked but not finished_: when the user leaves the doors and windows step early, all openings are found in the photos; the marked ones could be kept and only the others looked for.
 
 ## 1. Space scanner
 

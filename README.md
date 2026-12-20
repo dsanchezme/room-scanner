@@ -8,11 +8,11 @@ Everything is free: the app is a static site with no server, photos stay on the 
 
 ## How it works
 
-1. **Guided capture (phone).** On Android phones with ARCore, walk round the room with augmented reality: photos are taken automatically as you move, each with its exact position in meters. Other phones capture like a photosphere: aim the reticle at each dot and the photo is taken automatically, from a few places in the room. See [docs/architecture.md](docs/architecture.md).
+1. **Guided capture (phone).** On Android phones with ARCore, first trace the room (tap its corners, then its doors and windows; it can be skipped), then walk round it with augmented reality: photos are taken automatically as you move, each with its exact position in meters. Other phones capture like a photosphere: aim the reticle at each dot and the photo is taken automatically, from a few places in the room. See [docs/architecture.md](docs/architecture.md).
 2. **Guided measurements.** Per space: length, width and ceiling height, door width and floor diagonal. With augmented reality the scale comes from the tracking and tape values are optional (they check it); a photosphere needs length, width and height. Anything not measured is exported as `PENDING`; measurements are never invented.
 3. **Export.** A `.zip` with `photos/` and `manifest.json` (measurements, per-photo sensor data and, with augmented reality, each photo's camera pose and lens), shared to the PC.
-4. **Processing on the phone or a PC.** On the phone, with no PC: objects, and rooms walked with augmented reality, which come out with walls, floor, ceiling, doors and windows (see [first real test](docs/room-phone-field-test.md)). On a PC, a free engine installed once with a double-click (COLMAP + OpenMVS; NVIDIA GPU when present, CPU otherwise). It reconstructs the space, scales it with the tape measurements and finds large furniture as boxes. With the app open on the PC it processes new captures from Google Drive on its own and puts the model back in Drive for the phone. See [docs/pc-engine.md](docs/pc-engine.md).
-5. **Floor plan traced with AR (phone only).** On an Android phone with ARCore, tap the corners of the floor going round the room, then the ceiling height and two opposite corners of each door and window: exact walls in any shape, and openings that curtains or pictures cannot fool. The app draws the plan with every wall's length, the area and the openings, and saves it as SVG or DXF (CAD). No photos, no tape, no PC; sizes are ESTIMATED. See [docs/architecture.md](docs/architecture.md#floor-plan-drawn-with-ar-floor-plants).
+4. **Processing on the phone or a PC.** On the phone, with no PC: objects, and rooms walked with augmented reality, which come out with walls, floor, ceiling, doors and windows; when the walk began with a trace, the walls and openings are the traced ones (see [first real test](docs/room-phone-field-test.md)). On a PC, a free engine installed once with a double-click (COLMAP + OpenMVS; NVIDIA GPU when present, CPU otherwise). It reconstructs the space, scales it with the tape measurements and finds large furniture as boxes. With the app open on the PC it processes new captures from Google Drive on its own and puts the model back in Drive for the phone. See [docs/pc-engine.md](docs/pc-engine.md).
+5. **Floor plan traced with AR (phone only).** On an Android phone with ARCore, tap the corners of the floor going round the room, then the ceiling height and two opposite corners of each door and window: exact walls in any shape, and openings that curtains or pictures cannot fool. The app draws the plan with every wall's length, the area and the openings, and saves it as SVG or DXF (CAD). No photos, no tape, no PC; sizes are ESTIMATED. A room walked with AR gets it from the trace at the start of its walk. See [docs/architecture.md](docs/architecture.md#floor-plan-traced-with-ar-floor-plants).
 6. **Viewer** on phone and PC: the textured 3D model or a clean grey view, a plan view cut at 1.2 m with walls, doors and windows drawn, the list of walls and openings with their sizes, dimensions marked MEASURED / ESTIMATED / PENDING, and furniture boxes to move, turn, rename, add or remove. It also opens `.glb` files from other apps.
 
 The UI is available in Spanish and English.
@@ -81,6 +81,7 @@ Project layout:
 | `src/room-model.ts`              | Pure: a walked room's model on the phone (walls, openings)   |
 | `src/room-layout.ts`             | Pure: floor, ceiling and wall outline of a walked room       |
 | `src/room-openings.ts`           | Pure: doors and windows found in a room's walls              |
+| `src/room-trace.ts`              | Pure: a room traced at the start of its walk, for processing |
 | `src/room-texture.ts`            | Pure: wall, floor and ceiling pictures from the photos       |
 | `src/layout-list.ts`             | Pure: walls and openings as the viewer lists and draws them  |
 | `src/floor-plan.ts`              | Pure: a room's plan traced with AR (corners, height, doors)  |
@@ -102,7 +103,8 @@ Project layout:
 - [ ] First run of the engine on a real Windows PC with a real capture
 - [x] Processing on the phone, no PC needed: objects, and rooms walked with AR (walls, floor, ceiling, doors, windows)
 - [x] Trace a room's corners and mark its doors and windows by tapping, as a floor plan of its own (SVG, DXF)
-- [ ] More accurate walked rooms on the phone: use the traced corners and openings in the walk's processing, cleaner textures (see [first real test](docs/room-phone-field-test.md))
+- [x] Walked rooms on the phone use the room traced at the start of the walk: its corners for the walls, its doors and windows
+- [ ] More accurate walked rooms on the phone: cleaner textures, the trace in the PC engine (see [first real test](docs/room-phone-field-test.md))
 - [ ] Layers that can be hidden (furniture, decor) to see the room empty
 - [x] Object scanner: walk around an object (e.g. a table in a store), get its scaled model cut out of its surroundings, and place it in a scanned space to check whether it fits
 - [ ] Check the AR floor plan against the tape on a real phone

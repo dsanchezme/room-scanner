@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import type { Opening } from '../src/floor-plan';
+import type { Vec3 } from '../src/hull';
+import { polygonArea, toModel } from '../src/room-layout';
+import type { RoomCloud } from '../src/room-points';
+import { parseTrace, tracedRoom, type SessionTrace } from '../src/room-trace';
+
+/**
+ * A made-up 5 × 3 m room traced in a session space turned 30° from it, with its floor 1.4 m
+ * below where the session started.
+ */
+
+const FLOOR_Y = -1.4;
+const TURN = (30 * Math.PI) / 180;
+const session = ([x, z]: [number, number]): Vec3 => [
+  Math.cos(TURN) * x - Math.sin(TURN) * z + 2,
+  FLOOR_Y,
+  Math.sin(TURN) * x + Math.cos(TURN) * z - 1,
+];
+const ROOM: [number, number][] = [
+  [0, 0],
+  [5, 0],
+  [5, 3],
+  [0, 3],
+];
+const empty: RoomCloud = { points: new Float32Array(0), normals: new Float32Array(0), origins: new Float32Array(0) };
+const door: Opening = { kind: 'door', wall: 0, fromM: 1, toM: 1.9, bottomM: 0, topM: 2.05 };
+const window_: Opening = { kind: 'window', wall: 1, fromM: 0.5, toM: 1.7, bottomM: 0.9, topM: 2 };
+
+const trace = (over: Partial<SessionTrace> = {}): SessionTrace => ({
+  floorY: FLOOR_Y,
+  corners: ROOM.map(session),
+  heightM: 2.5,
+  openings: [door, window_],
+  openingsMarked: true,
+  ...over,
+});
+const lengths = (outline: [number, number][]) =>
+  outline.map((a, k) => {
+    const b = outline[(k + 1) % outline.length];
+    return Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 100) / 100;
+  });
+
+describe('tracedRoom', () => {
+  it('lays the traced room out with its longer side along X, centered and counter-clockwise', () => {
+    const room = tracedRoom(trace(), empty, [0], null)!;
+    const { layout } = room;
+    expect(layout.floorY).toBe(FLOOR_Y);
+    expect(layout.ceilingY).toBeCloseTo(FLOOR_Y + 2.5);
+    expect(layout).toMatchObject({ ceilingSeen: true, heightTaped: false, wallsFromFloor: false, wallSupport: 1 });
+    expect(polygonArea(layout.outline)).toBeCloseTo(15);
+    expect(lengths(layout.outline)).toEqual([5, 3, 5, 3]);
+    const xs = layout.outline.map((p) => p[0]);
+    const zs = layout.outline.map((p) => p[1]);
+    expect(Math.max(...xs)).toBeCloseTo(2.5);
+    expect(Math.min(...xs)).toBeCloseTo(-2.5);
+    expect(Math.max(...zs)).toBeCloseTo(1.5);
+    // The frame agrees with toModel: the traced corners land on the outline.
+    const first = toModel(layout, trace().corners[0]);
+    expect(first[1]).toBeCloseTo(0);
+    expect(first[0]).toBeCloseTo(layout.outline[0][0]);
+    expect(first[2]).toBeCloseTo(layout.outline[0][1]);
+  });
+
+  it('puts the marked openings on their walls, as sure as can be', () => {
+    const { openings } = tracedRoom(trace(), empty, [0], null)!;
+    expect(openings).toHaveLength(4);
+    expect(openings![0]).toEqual([
+      { kind: 'door', offset: 1, width: expect.closeTo(0.9) as number, bottom: 0, height: 2.05, confidence: 1 },
+    ]);
+    expect(openings![1]).toEqual([
+      {
+        kind: 'window',
+        offset: 0.5,
+        width: expect.closeTo(1.2) as number,
+        bottom: 0.9,
+        height: expect.closeTo(1.1) as number,
+        confidence: 1,
+      },
+    ]);
+    expect(openings![2]).toEqual([]);
+  });
+
+  it('keeps each opening in its place when the room was traced clockwise', () => {
+    // The same room the other way round: wall j now runs from corner j of the reversed list.
+    const corners = [...ROOM].reverse().map(session);
+    // Wall 1 runs (5,3)→(5,0) and wall 2 (5,0)→(0,0): the window and door, measured from their far ends.
+    const openings: Opening[] = [
+      { kind: 'door', wall: 2, fromM: 3.1, toM: 4, bottomM: 0, topM: 2.05 },
+      { kind: 'window', wall: 1, fromM: 1.3, toM: 2.5, bottomM: 0.9, topM: 2 },
+    ];
+    const room = tracedRoom(trace({ corners, openings }), empty, [0], null)!;
+    expect(polygonArea(room.layout.outline)).toBeGreaterThan(0);
+    // Reversed back: the door is on the wall (0,0)→(5,0), 1 m from (0,0); the window 0.5 m up the next.
+    const all = room.openings!.flatMap((list, k) => list.map((o) => ({ ...o, k })));
+    const d = all.find((o) => o.kind === 'door')!;
+    const w = all.find((o) => o.kind === 'window')!;
+    expect(d.offset).toBeCloseTo(1);
+    expect(d.width).toBeCloseTo(0.9);
+    expect(w.offset).toBeCloseTo(0.5);
+    expect(w.width).toBeCloseTo(1.2);
+    expect(lengths(room.layout.outline)[d.k]).toBe(5);
+    expect(lengths(room.layout.outline)[w.k]).toBe(3);
+    expect(w.k).toBe((d.k + 1) % 4);
+  });
+
+  it('takes the height from the tape first, then the trace, then the points', () => {
+    expect(tracedRoom(trace(), empty, [0], 2.62)!.layout).toMatchObject({ heightTaped: true });
+    expect(tracedRoom(trace(), empty, [0], 2.62)!.layout.ceilingY).toBeCloseTo(FLOOR_Y + 2.62);
+    // No height at all: the ceiling is looked for in the points (none here, so it is a guess).
+    const guessed = tracedRoom(trace({ heightM: null }), empty, [0], null)!.layout;
+    expect(guessed.ceilingSeen).toBe(false);
+    expect(guessed.ceilingY).toBeGreaterThan(0);
+  });
+
+  it('leaves the openings to be found when they were not all marked', () => {
+    expect(tracedRoom(trace({ openingsMarked: false }), empty, [0], null)!.openings).toBeNull();
+  });
+
+  it('marks none when the room has none', () => {
+    const room = tracedRoom(trace({ openings: [] }), empty, [0], null)!;
+    expect(room.openings).toEqual([[], [], [], []]);
+  });
+
+  it('clips openings to their wall and the height, and drops what is left too small', () => {
+    const openings: Opening[] = [
+      { kind: 'window', wall: 2, fromM: 4.5, toM: 6, bottomM: 2, topM: 3.2 },
+      { kind: 'window', wall: 3, fromM: 2.95, toM: 3.4, bottomM: 1, topM: 2 },
+    ];
+    const room = tracedRoom(trace({ openings }), empty, [0], null)!;
+    const all = room.openings!.flat();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ offset: 4.5, bottom: 2 });
+    expect(all[0].width).toBeCloseTo(0.5);
+    expect(all[0].height).toBeCloseTo(0.5);
+  });
+
+  it('gives up on outlines that cannot be a room', () => {
+    const crossed = trace({
+      corners: (
+        [
+          [0, 0],
+          [5, 3],
+          [5, 0],
+          [0, 3],
+        ] as [number, number][]
+      ).map(session),
+    });
+    expect(tracedRoom(crossed, empty, [0], null)).toBeNull();
+    const tiny = trace({ corners: ROOM.map(([x, z]) => session([x / 5, z / 5])) });
+    expect(tracedRoom(tiny, empty, [0], null)).toBeNull();
+  });
+});
+
+describe('parseTrace', () => {
+  it('reads a stored trace back', () => {
+    expect(parseTrace(JSON.parse(JSON.stringify(trace())))).toEqual(trace());
+  });
+
+  it('rejects what is not a trace', () => {
+    expect(parseTrace(null)).toBeNull();
+    expect(parseTrace({ ...trace(), floorY: 'low' })).toBeNull();
+    expect(parseTrace({ ...trace(), corners: trace().corners.slice(0, 2) })).toBeNull();
+    expect(
+      parseTrace({
+        ...trace(),
+        corners: [
+          [0, 0],
+          [1, 0, 0],
+          [1, 0, 1],
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it('drops bad openings and reads a missing height or step as not done', () => {
+    const parsed = parseTrace({
+      floorY: FLOOR_Y,
+      corners: trace().corners,
+      openings: [door, { ...door, wall: 9 }, { ...door, kind: 'hatch' }, { ...door, toM: 0.5 }],
+    })!;
+    expect(parsed.openings).toEqual([door]);
+    expect(parsed.heightM).toBeNull();
+    expect(parsed.openingsMarked).toBe(false);
+  });
+});

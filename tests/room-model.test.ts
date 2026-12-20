@@ -13,6 +13,7 @@ import {
   random,
   render,
   ROOM,
+  toSession,
   TABLE,
   walkHits,
   walkPoses,
@@ -133,6 +134,49 @@ describe('buildRoomModel', () => {
     expect(json.materials).toHaveLength(6);
     expect(json.images).toHaveLength(6);
     expect(parseModelResult(json.extras?.roomScanner)).toEqual(result);
+  }, 120_000);
+
+  it('uses the traced corners and the marked door and window when the walk began with a trace', () => {
+    const corners: [number, number][] = [
+      [0, 0],
+      [ROOM.length, 0],
+      [ROOM.length, ROOM.width],
+      [0, ROOM.width],
+    ];
+    const trace = {
+      floorY: toSession([0, 0, 0])[1],
+      corners: corners.map(([x, z]) => toSession([x, 0, z])),
+      heightM: ROOM.height,
+      openings: [
+        { kind: 'door' as const, wall: 0, fromM: DOOR.x0, toM: DOOR.x1, bottomM: 0, topM: DOOR.top },
+        {
+          kind: 'window' as const,
+          wall: 1,
+          fromM: WINDOW.z0,
+          toM: WINDOW.z1,
+          bottomM: WINDOW.bottom,
+          topM: WINDOW.top,
+        },
+      ],
+      openingsMarked: true,
+    };
+    const { result } = buildRoomModel(capture(shots.length), shots, { ...options, trace });
+    expectSampleRoom(result);
+    expect(result.openings.every((o) => o.confidence === 1)).toBe(true);
+    expect(result.warnings).toEqual([]);
+  }, 120_000);
+
+  it('finds the walls in the photos when the trace cannot be a room', () => {
+    const point = toSession([1, 0, 1]);
+    const trace = {
+      floorY: point[1],
+      corners: [point, point, point],
+      heightM: null,
+      openings: [],
+      openingsMarked: true,
+    };
+    const { result } = buildRoomModel(capture(shots.length), shots, { ...options, trace });
+    expectSampleRoom(result);
   }, 120_000);
 
   it('works from the photos alone when the capture kept no AR hits', () => {

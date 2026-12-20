@@ -7,8 +7,8 @@ import type { MessageKey } from './i18n';
  * the floor, puts the aim circle on each corner where the floor meets the walls, going round the
  * room, and closes the outline at the first corner; then aims at the top edge of a wall for the
  * ceiling height, and at two opposite corners of each door and window on its wall. No photos, no
- * PC: the tracking gives every point in meters. Pure, so every rule
- * is unit tested; the screen is `views/plan-draw.ts`.
+ * PC: the tracking gives every point in meters. Pure, so every rule is unit tested; the screen
+ * is `views/plan-trace.ts`, alone (`views/plan-draw.ts`) or at the start of a walk (`ar-walk.ts`).
  *
  * Why corners on the floor and not hit tests on the walls: ARCore finds floors quickly but often
  * misses plain walls, and the line where floor and wall meet is easy to aim at. Once the floor's

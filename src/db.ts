@@ -3,6 +3,7 @@ import type { GeoPoint } from './projects';
 import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode, type RoomMode } from './kinds';
 import type { ArPlace, ArTarget } from './ar';
 import type { FloorPlan } from './floor-plan';
+import type { SessionTrace } from './room-trace';
 import type { PhotoSource } from './photo-camera';
 import type { MatSighting } from './mat';
 import type { SurfaceHit } from './surface';
@@ -81,6 +82,12 @@ export interface Room {
    * ceiling height, all ESTIMATED. Synced with the space; read it with `parsePlan`.
    */
   plan?: FloorPlan;
+  /**
+   * Rooms walked with AR: the room as it was traced at the start of the walk, in the walk's own
+   * AR session space (`room-trace.ts`), so its processing can use the corners and openings.
+   * Dropped when the walk is redone. Read it with `parseTrace`.
+   */
+  walkTrace?: SessionTrace;
 }
 
 export interface Shot {
