@@ -2,7 +2,19 @@
 
 The app becomes a general scanner with two modes. **Space** is the current focus.
 
-## 1. Space scanner (current focus)
+## 0. House floor plans (goal)
+
+The goal: a reasonably accurate plan of a house scanned with the phone, floor by floor, with walls, doors and windows.
+
+1. **Plan of a room drawn with AR (done, first version).** Corners tapped on the floor, the ceiling height, doors and windows marked on their walls; SVG and DXF export. Phone only, no PC, all `ESTIMATED`. See [architecture](architecture.md#floor-plan-drawn-with-ar-floor-plants).
+2. **Check it on a real phone (next).** Draw a few rooms with a Galaxy A22 and compare each wall, the height and the openings with a tape; write the errors down here before promising any figure in the UI.
+3. **A floor of the house in one plan (planned).** Rooms of the same floor (`Room.floor`) joined into one plan. Two ways, to be tried in this order:
+   - _One walk per floor_: keep the AR session while walking from room to room, so every room's corners are already in one space. Simple and exact, but a session lost halfway (tracking lost, the phone locked) loses the link.
+   - _Joining by shared doors_: each room drawn on its own, then placed by matching the door they share (same width; the door's two sides face each other), with the user confirming or dragging. Works with plans drawn on different days.
+4. **Wall thickness (planned).** Two rooms placed side by side give the thickness of the wall between them; outer walls need a value from the user.
+5. **Traced plan in the walked room's model (planned).** The phone's processing of a room walked with AR (`room-layout.ts`, `room-openings.ts`) finds walls from the edge of the floor hits when it sees no wall (`wallsNotFound`) and takes pictures for windows ([first real test](room-phone-field-test.md)). A traced plan gives it exact walls and openings instead. The two need one AR space: trace the corners in the same session as the walk (before or after it), or line the plan up with the walk's floor hits afterwards.
+
+## 1. Space scanner
 
 Capture a whole room with its large objects (appliances, tables, chairs, furniture), reconstruct it on the PC, scale it with tape measurements, and get floor plans plus movable furniture blocks for remodeling proposals.
 
@@ -51,14 +63,14 @@ Quality depends on the capture: even light gives even colors; lamps and windows 
 
 Standard, open formats only, so models from other apps can come in and ours can go out.
 
-| Use                                    | Format                                          | Notes                                                                                                                                                                                                  |
-| -------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 3D models (rooms and objects), primary | **glTF 2.0 / GLB**                              | Open Khronos standard; works in web viewers and in Android AR (WebXR, Scene Viewer). Units are meters by spec. Our metadata (measurement status, object labels) goes in glTF `extras`.                 |
-| Import of models from other apps       | GLB/glTF, OBJ, PLY, STL; USDZ where feasible    | Covers photogrammetry apps (Polycam, KIRI, Scaniverse exports), COLMAP/OpenMVS output and 3D catalogs. Files with unknown or wrong scale ask the user for one real dimension; sizes are never assumed. |
-| Export to other tools                  | GLB, OBJ, USDZ (for iPhone AR Quick Look)       |                                                                                                                                                                                                        |
-| 2D floor plans                         | DXF (CAD) and SVG                               |                                                                                                                                                                                                        |
-| Point clouds                           | PLY                                             | Raw reconstruction output                                                                                                                                                                              |
-| Project                                | `.zip` with `project.json` + GLB files + photos | Same idea as the capture archive (`manifest.json`)                                                                                                                                                     |
+| Use                                    | Format                                           | Notes                                                                                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 3D models (rooms and objects), primary | **glTF 2.0 / GLB**                               | Open Khronos standard; works in web viewers and in Android AR (WebXR, Scene Viewer). Units are meters by spec. Our metadata (measurement status, object labels) goes in glTF `extras`.                 |
+| Import of models from other apps       | GLB/glTF, OBJ, PLY, STL; USDZ where feasible     | Covers photogrammetry apps (Polycam, KIRI, Scaniverse exports), COLMAP/OpenMVS output and 3D catalogs. Files with unknown or wrong scale ask the user for one real dimension; sizes are never assumed. |
+| Export to other tools                  | GLB, OBJ, USDZ (for iPhone AR Quick Look)        |                                                                                                                                                                                                        |
+| 2D floor plans                         | DXF (CAD) and SVG (done for plans drawn with AR) |                                                                                                                                                                                                        |
+| Point clouds                           | PLY                                              | Raw reconstruction output                                                                                                                                                                              |
+| Project                                | `.zip` with `project.json` + GLB files + photos  | Same idea as the capture archive (`manifest.json`)                                                                                                                                                     |
 
 ### Quick measuring tool (planned)
 

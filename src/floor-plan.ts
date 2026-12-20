@@ -1,0 +1,506 @@
+import { cameraCenter, type ArPlace, type ArRay } from './ar';
+import type { Vec3 } from './hull';
+import type { MessageKey } from './i18n';
+
+/**
+ * A room's floor plan drawn on the phone with AR tracking (ARCore through WebXR): the user finds
+ * the floor, puts the aim circle on each corner where the floor meets the walls, going round the
+ * room, and closes the outline at the first corner; then aims at the top edge of a wall for the
+ * ceiling height, and at two opposite corners of each door and window on its wall. No photos, no
+ * PC: the tracking gives every point in meters. Pure, so every rule
+ * is unit tested; the screen is `views/plan-draw.ts`.
+ *
+ * Why corners on the floor and not hit tests on the walls: ARCore finds floors quickly but often
+ * misses plain walls, and the line where floor and wall meet is easy to aim at. Once the floor's
+ * height is known, the ray through the aim circle meets the floor's plane at the corner, with no
+ * further hit test. The height comes the same way: the ray meets the vertical plane of the wall it
+ * points at, and the height of that point above the floor is the ceiling's.
+ *
+ * Every size from a plan is ESTIMATED: tape values (MEASURED) always win.
+ *
+ * Plan coordinates: meters, seen from above, x to the right and y down the page (the session's
+ * z). The first corner is at the origin and the first wall runs along +x.
+ */
+
+/** A point of the plan: [x, y] in meters, seen from above. */
+export type Vec2 = [number, number];
+
+/** What an opening in a wall is. */
+export type OpeningKind = 'door' | 'window';
+export const OPENING_KINDS: readonly OpeningKind[] = ['door', 'window'];
+
+/**
+ * A door or window in a wall: taken by aiming at two opposite corners of it on the wall's plane.
+ * Positions run along wall `wall` (from its first corner towards the next), heights from the floor.
+ */
+export interface Opening {
+  kind: OpeningKind;
+  /** Index of the wall: wall i runs from corner i to corner i + 1 (the last one back to the first). */
+  wall: number;
+  /** Where it starts and ends along the wall (meters from the wall's first corner). */
+  fromM: number;
+  toM: number;
+  /** Its bottom and top above the floor (meters). A door's bottom is the floor (0). */
+  bottomM: number;
+  topM: number;
+}
+
+export interface FloorPlan {
+  /** Corners in the order they were taken, round the room; the outline closes back to the first. */
+  corners: Vec2[];
+  /** Floor to ceiling, meters, or null when it was not taken (or does not apply, outdoors). */
+  heightM: number | null;
+  /** Doors and windows, in the order they were taken. */
+  openings: Opening[];
+  /** When it was drawn (epoch ms). */
+  createdAt: number;
+  /** Where the sizes come from: always the phone's AR tracking, so they are ESTIMATED. */
+  source: 'arTracking';
+}
+
+export const PLAN = {
+  /** A surface counts as the floor only this far below the camera (meters): not a table or a bed. */
+  minFloorDropM: 0.9,
+  /** …and no further (a phone is not held this high). */
+  maxFloorDropM: 2.2,
+  /** The aim must point at least this far below level (degrees) to meet the floor… */
+  minDownDeg: 8,
+  /** …and meet it this close (horizontal meters): further away a small tilt moves the point a lot. */
+  maxReachM: 6,
+  /** A new corner this close to the last one is a double tap (meters). */
+  minCornerGapM: 0.15,
+  /** With three corners or more, aiming this close to the first one closes the outline (meters). */
+  closeM: 0.3,
+  /** Corners a plan needs to close. */
+  minCorners: 3,
+  /** Corners after which no more are taken: an outline this busy is a mistake. */
+  maxCorners: 40,
+  /** A ceiling height outside this range (meters) is a wrong aim, not a room. */
+  minHeightM: 1.5,
+  maxHeightM: 6,
+  /** The point on a wall may lie this far past its ends (meters): corners are aimed at by hand. */
+  wallMarginM: 0.3,
+  /** An opening narrower or lower than this (meters) is two taps on one spot, not a door or window. */
+  minOpeningM: 0.2,
+  /** Openings after which no more are taken. */
+  maxOpenings: 30,
+} as const;
+
+const DEG = Math.PI / 180;
+
+/**
+ * The floor's height from a hit test below the aim (session meters), or null when the surface
+ * hit is not low enough under the camera to be the floor.
+ */
+export function floorHeight(camera: Vec3, hit: Vec3 | null, cfg = PLAN): number | null {
+  if (!hit) return null;
+  const drop = camera[1] - hit[1];
+  return drop >= cfg.minFloorDropM && drop <= cfg.maxFloorDropM ? hit[1] : null;
+}
+
+/** Where the aim meets the floor, and whether it can be used as a corner. */
+export type FloorAim = { point: Vec3; usable: true } | { point: Vec3 | null; usable: false; reason: 'up' | 'far' };
+
+/** Where a ray meets the floor's plane (`floorY`): `up` when it points too little down, `far` when too far. */
+export function aimOnFloor(ray: ArRay, floorY: number, cfg = PLAN): FloorAim {
+  const { origin: o, direction: d } = ray;
+  const drop = o[1] - floorY;
+  if (drop <= 0 || d[1] > -Math.sin(cfg.minDownDeg * DEG)) return { point: null, usable: false, reason: 'up' };
+  const t = drop / -d[1];
+  const point: Vec3 = [o[0] + t * d[0], floorY, o[2] + t * d[2]];
+  if (Math.hypot(point[0] - o[0], point[2] - o[2]) > cfg.maxReachM) return { point, usable: false, reason: 'far' };
+  return { point, usable: true };
+}
+
+/** Horizontal distance between two points (meters). */
+export const flatDistance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+
+/** What a tap on "Add corner" would do with the aim at `point`. */
+export type CornerAction = 'add' | 'close' | 'tooClose' | 'full';
+
+export function cornerAction(corners: readonly Vec3[], point: Vec3, cfg = PLAN): CornerAction {
+  if (corners.length >= cfg.minCorners && flatDistance(point, corners[0]) <= cfg.closeM) return 'close';
+  if (corners.length >= cfg.maxCorners) return 'full';
+  const last = corners.at(-1);
+  if (last && flatDistance(point, last) < cfg.minCornerGapM) return 'tooClose';
+  return 'add';
+}
+
+/**
+ * The ceiling height where a ray meets the walls of a closed outline (`corners`, session space,
+ * on the floor at `floorY`): the wall met nearest along the ray, and the height of that point
+ * above the floor. Null when the ray meets no wall (it points away from all of them).
+ */
+export function aimOnWalls(ray: ArRay, corners: readonly Vec3[], floorY: number, cfg = PLAN): WallAim | null {
+  const { origin: o, direction: d } = ray;
+  const flat = Math.hypot(d[0], d[2]);
+  if (flat < 1e-6) return null;
+  let best: (WallAim & { t: number }) | null = null;
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % corners.length];
+    const ex = b[0] - a[0];
+    const ez = b[2] - a[2];
+    const length = Math.hypot(ex, ez);
+    if (length < 1e-6) continue;
+    // o + t·d = a + s·e in the floor's plane (x, z): Cramer's rule.
+    const den = d[0] * -ez - d[2] * -ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const rx = a[0] - o[0];
+    const rz = a[2] - o[2];
+    const t = (rx * -ez - rz * -ex) / den;
+    const s = (d[0] * rz - d[2] * rx) / den;
+    const margin = cfg.wallMarginM / length;
+    if (t <= 0 || s < -margin || s > 1 + margin) continue;
+    if (best && t >= best.t) continue;
+    const point: Vec3 = [o[0] + t * d[0], o[1] + t * d[1], o[2] + t * d[2]];
+    best = { heightM: point[1] - floorY, wall: i, alongM: Math.max(0, Math.min(1, s)) * length, point, t };
+  }
+  if (!best) return null;
+  return { heightM: best.heightM, wall: best.wall, alongM: best.alongM, point: best.point };
+}
+
+/** Where the aim meets a wall of the outline. */
+export interface WallAim {
+  /** Height of that point above the floor (meters). */
+  heightM: number;
+  /** Which wall (wall i runs from corner i to the next). */
+  wall: number;
+  /** How far along the wall from its first corner (meters, kept within the wall). */
+  alongM: number;
+  /** The point in session space. */
+  point: Vec3;
+}
+
+/** What a tap would do while taking a door or window, given its first corner (if taken) and the aim. */
+export type OpeningAction = 'start' | 'finish' | 'otherWall' | 'tooSmall' | 'full';
+
+export function openingAction(
+  first: WallAim | null,
+  aim: WallAim,
+  kind: OpeningKind,
+  taken: number,
+  cfg = PLAN,
+): OpeningAction {
+  if (!first) return taken >= cfg.maxOpenings ? 'full' : 'start';
+  if (aim.wall !== first.wall) return 'otherWall';
+  const opening = openingFrom(first, aim, kind);
+  const tall = opening.topM - opening.bottomM;
+  return opening.toM - opening.fromM < cfg.minOpeningM || tall < cfg.minOpeningM ? 'tooSmall' : 'finish';
+}
+
+/** The opening between two opposite corners aimed at on the same wall, rounded to the millimeter. */
+export function openingFrom(a: WallAim, b: WallAim, kind: OpeningKind): Opening {
+  const top = Math.max(a.heightM, b.heightM, 0);
+  // A door stands on the floor: its bottom is the floor, whatever the aim at its foot gave.
+  const bottom = kind === 'door' ? 0 : Math.max(0, Math.min(a.heightM, b.heightM));
+  return {
+    kind,
+    wall: a.wall,
+    fromM: round3(Math.min(a.alongM, b.alongM)),
+    toM: round3(Math.max(a.alongM, b.alongM)),
+    bottomM: round3(bottom),
+    topM: round3(top),
+  };
+}
+
+/** Whether a ceiling height is plausible for a room. */
+export const heightUsable = (heightM: number, cfg = PLAN) => heightM >= cfg.minHeightM && heightM <= cfg.maxHeightM;
+
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/**
+ * The plan of the corners taken in a session (meters, session space): moved so the first corner
+ * is at the origin and turned so the first wall runs along +x, rounded to the millimeter. The
+ * session's space is not kept: the next session's has another origin.
+ */
+export function toPlan(
+  corners: readonly Vec3[],
+  heightM: number | null,
+  openings: readonly Opening[] = [],
+  now = Date.now(),
+): FloorPlan {
+  if (corners.length < PLAN.minCorners) throw new Error('A plan needs at least three corners');
+  const [x0, , z0] = corners[0];
+  const angle = Math.atan2(corners[1][2] - z0, corners[1][0] - x0);
+  const [c, s] = [Math.cos(-angle), Math.sin(-angle)];
+  return {
+    corners: corners.map(([x, , z]) => {
+      const [dx, dz] = [x - x0, z - z0];
+      return [round3(dx * c - dz * s), round3(dx * s + dz * c)] as Vec2;
+    }),
+    heightM: heightM == null ? null : round3(heightM),
+    // Openings are kept along their walls, which turning the plan does not change.
+    openings: openings.map((o) => ({ ...o })),
+    createdAt: now,
+    source: 'arTracking',
+  };
+}
+
+/**
+ * The four corners of an opening on its wall in session space (bottom from, bottom to, top to,
+ * top from), for drawing it over the camera while the plan is being drawn.
+ */
+export function openingOutline(corners: readonly Vec3[], floorY: number, opening: Opening): Vec3[] {
+  const a = corners[opening.wall];
+  const b = corners[(opening.wall + 1) % corners.length];
+  const length = flatDistance(a, b) || 1;
+  const at = (m: number, h: number): Vec3 => {
+    const k = m / length;
+    return [a[0] + k * (b[0] - a[0]), floorY + h, a[2] + k * (b[2] - a[2])];
+  };
+  const { fromM: f, toM: t, bottomM: lo, topM: hi } = opening;
+  return [at(f, lo), at(t, lo), at(t, hi), at(f, hi)];
+}
+
+/** Where an opening lies on the plan: its two ends on its wall's line (meters, plan coordinates). */
+export function openingEnds(corners: readonly Vec2[], opening: Opening): [Vec2, Vec2] {
+  const a = corners[opening.wall];
+  const b = corners[(opening.wall + 1) % corners.length];
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const at = (m: number): Vec2 => {
+    const k = Math.max(0, Math.min(length, m)) / length;
+    return [a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])];
+  };
+  return [at(opening.fromM), at(opening.toM)];
+}
+
+/** Lengths of the walls (meters): wall i runs from corner i to the next, the last back to the first. */
+export function wallLengths(corners: readonly Vec2[]): number[] {
+  return corners.map((a, i) => {
+    const b = corners[(i + 1) % corners.length];
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+  });
+}
+
+/** Signed area (shoelace, square meters): positive when the corners run clockwise on the page. */
+export function signedArea(corners: readonly Vec2[]): number {
+  let sum = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
+    sum += a[0] * b[1] - b[0] * a[1];
+  }
+  return sum / 2;
+}
+
+/**
+ * Length and width of the plan (meters): its extent along its longest wall and across it. For a
+ * rectangular room these are the tape's length and width; for an L-shaped one, its outer box.
+ */
+export function planExtent(corners: readonly Vec2[]): { lengthM: number; widthM: number } {
+  const walls = wallLengths(corners);
+  const longest = walls.indexOf(Math.max(...walls));
+  const [a, b] = [corners[longest], corners[(longest + 1) % corners.length]];
+  const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const along = corners.map(([x, y]) => x * c + y * s);
+  const across = corners.map(([x, y]) => -x * s + y * c);
+  const span = (v: number[]) => Math.max(...v) - Math.min(...v);
+  const [u, v] = [span(along), span(across)];
+  return { lengthM: Math.max(u, v), widthM: Math.min(u, v) };
+}
+
+/** Everything a plan says, in centimeters and square meters, for the screen. All ESTIMATED. */
+export interface PlanFacts {
+  wallsCm: number[];
+  perimeterCm: number;
+  areaM2: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number | null;
+  /** Walls that cross each other: the outline was not taken in order round the room. */
+  crossed: boolean;
+  doors: number;
+  windows: number;
+}
+
+export function planFacts(plan: FloorPlan): PlanFacts {
+  const walls = wallLengths(plan.corners);
+  const extent = planExtent(plan.corners);
+  return {
+    wallsCm: walls.map((m) => Math.round(m * 100)),
+    perimeterCm: Math.round(walls.reduce((a, b) => a + b, 0) * 100),
+    areaM2: Math.round(Math.abs(signedArea(plan.corners)) * 100) / 100,
+    lengthCm: Math.round(extent.lengthM * 100),
+    widthCm: Math.round(extent.widthM * 100),
+    heightCm: plan.heightM == null ? null : Math.round(plan.heightM * 100),
+    crossed: selfCrossing(plan.corners),
+    doors: plan.openings.filter((o) => o.kind === 'door').length,
+    windows: plan.openings.filter((o) => o.kind === 'window').length,
+  };
+}
+
+/** Whether two walls that do not share a corner cross. */
+export function selfCrossing(corners: readonly Vec2[]): boolean {
+  const n = corners.length;
+  const side = (p: Vec2, q: Vec2, r: Vec2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue; // the last wall shares the first corner
+      const [a, b] = [corners[i], corners[(i + 1) % n]];
+      const [c, d] = [corners[j], corners[(j + 1) % n]];
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+    }
+  }
+  return false;
+}
+
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * A plan read back from storage or from another device (the synced library): null unless it is
+ * well formed, so a damaged record can never break a screen.
+ */
+export function parsePlan(value: unknown): FloorPlan | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  if (!Array.isArray(v.corners) || v.corners.length < PLAN.minCorners || v.corners.length > PLAN.maxCorners) {
+    return null;
+  }
+  const corners: Vec2[] = [];
+  for (const c of v.corners) {
+    if (!Array.isArray(c) || c.length !== 2 || !isNumber(c[0]) || !isNumber(c[1])) return null;
+    if (Math.abs(c[0]) > 1000 || Math.abs(c[1]) > 1000) return null;
+    corners.push([c[0], c[1]]);
+  }
+  const heightM = isNumber(v.heightM) && v.heightM > 0 ? v.heightM : null;
+  if (!isNumber(v.createdAt) || v.source !== 'arTracking') return null;
+  // Plans drawn before openings existed have none; a damaged opening is dropped, not the plan.
+  const openings = (Array.isArray(v.openings) ? v.openings : []).flatMap((o) => {
+    const opening = parseOpening(o, corners.length);
+    return opening ? [opening] : [];
+  });
+  return {
+    corners,
+    heightM,
+    openings: openings.slice(0, PLAN.maxOpenings),
+    createdAt: v.createdAt,
+    source: 'arTracking',
+  };
+}
+
+function parseOpening(value: unknown, walls: number): Opening | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const o = value as Record<string, unknown>;
+  if (!OPENING_KINDS.includes(o.kind as OpeningKind)) return null;
+  if (!Number.isInteger(o.wall) || (o.wall as number) < 0 || (o.wall as number) >= walls) return null;
+  const sizes = [o.fromM, o.toM, o.bottomM, o.topM];
+  if (!sizes.every((s) => isNumber(s) && s >= 0 && s < 1000)) return null;
+  const [fromM, toM, bottomM, topM] = sizes as number[];
+  if (toM < fromM || topM < bottomM) return null;
+  return { kind: o.kind as OpeningKind, wall: o.wall as number, fromM, toM, bottomM, topM };
+}
+
+/**
+ * Where a wall of the outline shows on screen: the segment between two session-space points,
+ * cut where it passes behind the camera, as shares of the view (`x` right, `y` down). Null when
+ * all of it is behind the camera.
+ */
+export function segmentOnScreen(
+  place: ArPlace,
+  a: Vec3,
+  b: Vec3,
+): [{ x: number; y: number }, { x: number; y: number }] | null {
+  const near = 0.05;
+  const depth = (p: Vec3) => {
+    const m = place.view;
+    const c = cameraCenter(place);
+    // Distance in front of the camera: along −Z of its frame.
+    return -((p[0] - c[0]) * m[8] + (p[1] - c[1]) * m[9] + (p[2] - c[2]) * m[10]);
+  };
+  let [p, q] = [a, b];
+  const [dp, dq] = [depth(p), depth(q)];
+  if (dp < near && dq < near) return null;
+  const cut = (from: Vec3, to: Vec3, df: number, dt: number): Vec3 => {
+    const k = (near - df) / (dt - df);
+    return [from[0] + k * (to[0] - from[0]), from[1] + k * (to[1] - from[1]), from[2] + k * (to[2] - from[2])];
+  };
+  if (dp < near) p = cut(p, q, dp, dq);
+  else if (dq < near) q = cut(q, p, dq, dp);
+  const pa = screenPoint(place, p);
+  const pb = screenPoint(place, q);
+  return pa && pb ? [pa, pb] : null;
+}
+
+/** Where a point in front of the camera shows on screen (shares of the view), or null behind it. */
+export function screenPoint(place: ArPlace, point: Vec3): { x: number; y: number } | null {
+  const { view: m, projection: p } = place;
+  const d: Vec3 = [point[0] - m[12], point[1] - m[13], point[2] - m[14]];
+  const x = d[0] * m[0] + d[1] * m[1] + d[2] * m[2];
+  const y = d[0] * m[4] + d[1] * m[5] + d[2] * m[6];
+  const z = d[0] * m[8] + d[1] * m[9] + d[2] * m[10];
+  if (z >= -1e-6) return null;
+  return { x: (1 + ((p[0] * x) / -z - p[8])) / 2, y: (1 - ((p[5] * y) / -z - p[9])) / 2 };
+}
+
+/**
+ * The steps of drawing a plan: find the floor, take the corners round the room, the ceiling
+ * height (rooms only; it may be skipped), then doors and windows (optional).
+ */
+export type PlanPhase = 'floor' | 'corners' | 'height' | 'openings';
+
+export interface PlanGuideInput {
+  phase: PlanPhase;
+  /** Whether the tracking knows where the phone is right now. */
+  tracking: boolean;
+  corners: number;
+  /** Corners: where the aim meets the floor and what a tap would do; null before the floor is known. */
+  aim: FloorAim | null;
+  action: CornerAction | null;
+  /** Height: the height the aim gives on a wall, or null when it meets none. */
+  heightM: number | null;
+  /** Openings: what a tap would do with the aim on a wall, or null when it meets none. */
+  opening: OpeningAction | null;
+}
+
+export interface PlanGuide {
+  message: MessageKey;
+  /** Whether the main button (add a corner, close, set the height, mark a door or window) works now. */
+  canTap: boolean;
+  /** A tap would close the outline. */
+  closes: boolean;
+}
+
+/** What the screen says and whether its main button works, from the step the user is at and the aim. */
+export function planGuide(input: PlanGuideInput): PlanGuide {
+  const none = { canTap: false, closes: false };
+  if (!input.tracking) return { ...none, message: 'plan.guide.tracking' };
+  if (input.phase === 'floor') return { ...none, message: 'plan.guide.floor' };
+  if (input.phase === 'height') {
+    if (input.heightM == null) return { ...none, message: 'plan.guide.noWall' };
+    if (!heightUsable(input.heightM)) return { ...none, message: 'plan.guide.ceilingEdge' };
+    return { ...none, message: 'plan.guide.height', canTap: true };
+  }
+  if (input.phase === 'openings') {
+    switch (input.opening) {
+      case null:
+        return { ...none, message: 'plan.guide.noWall' };
+      case 'start':
+        return { ...none, message: 'plan.guide.openingStart', canTap: true };
+      case 'finish':
+        return { ...none, message: 'plan.guide.openingEnd', canTap: true };
+      case 'otherWall':
+        return { ...none, message: 'plan.guide.sameWall' };
+      case 'tooSmall':
+        return { ...none, message: 'plan.guide.openingEnd' };
+      case 'full':
+        return { ...none, message: 'plan.guide.full' };
+    }
+  }
+  const aim = input.aim;
+  if (!aim || !aim.usable) return { ...none, message: aim?.reason === 'far' ? 'plan.guide.far' : 'plan.guide.down' };
+  switch (input.action) {
+    case 'close':
+      return { ...none, message: 'plan.guide.close', canTap: true, closes: true };
+    case 'tooClose':
+      return { ...none, message: 'plan.guide.moveOn' };
+    case 'full':
+      return { ...none, message: 'plan.guide.full' };
+    default:
+      return {
+        ...none,
+        message: input.corners === 0 ? 'plan.guide.first' : 'plan.guide.next',
+        canTap: true,
+      };
+  }
+}

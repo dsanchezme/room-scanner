@@ -2,6 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from '
 import type { GeoPoint } from './projects';
 import { KIND_PROFILES, profileOf, type CaptureKind, type ObjectMode, type RoomMode } from './kinds';
 import type { ArPlace, ArTarget } from './ar';
+import type { FloorPlan } from './floor-plan';
 import type { PhotoSource } from './photo-camera';
 import type { MatSighting } from './mat';
 import type { SurfaceHit } from './surface';
@@ -75,6 +76,11 @@ export interface Room {
   updatedAt?: number;
   /** AR captures: where the chosen object is in the AR session's space (`ar.ts`). */
   arTarget?: ArTarget;
+  /**
+   * The floor plan drawn with AR tracking (`floor-plan.ts`): walls, doors, windows and the
+   * ceiling height, all ESTIMATED. Synced with the space; read it with `parsePlan`.
+   */
+  plan?: FloorPlan;
 }
 
 export interface Shot {

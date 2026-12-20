@@ -1,6 +1,6 @@
 # Rooms processed on the phone: first real test and how to improve
 
-First real room walked with AR on the Galaxy A22 and processed on the phone (v0.14.0, December 2026). This page keeps what was seen, the likely causes, and ideas to make the model more accurate. Nothing here is built yet.
+First real room walked with AR on the Galaxy A22 and processed on the phone (v0.14.0, December 2026). This page keeps what was seen, the likely causes, and ideas to make the model more accurate. Capture ideas 1 and 2 (tracing the room and marking doors and windows by tapping) are built as a floor plan of their own ([architecture](architecture.md#floor-plan-drawn-with-ar-floor-plants)); the walk's processing does not use them yet. The rest is not built yet.
 
 ## What was seen
 

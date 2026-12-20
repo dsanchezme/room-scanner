@@ -20,6 +20,8 @@ import { showComingSoon, showSettings } from './views/settings';
 import { showObjects } from './views/objects';
 import { mountUploadStatus } from './views/upload-status';
 import { showViewer } from './views/viewer';
+import { showPlan } from './views/plan';
+import { openPlanDraw } from './views/plan-draw';
 import { showArTest } from './views/ar-test';
 import { showPc } from './views/pc';
 import { startAutoMode } from './views/pc-runner';
@@ -86,6 +88,14 @@ async function drawRoute() {
       return showProcess(app, current.id);
     case 'view':
       return showViewer(app, current.id);
+    case 'plan':
+      return showPlan(app, current.id);
+    case 'drawPlan': {
+      const room = await getRoom(current.id);
+      if (room) return openPlanDraw(app, room, () => (location.hash = href({ name: 'space', id: current.id })));
+      location.hash = href({ name: 'projects' });
+      return;
+    }
     case 'pc':
       return showPc(app);
     case 'arTest':
@@ -108,7 +118,7 @@ async function drawRoute() {
 }
 
 /** Screens that only list or show records: safe to redraw when a sync brings changes. */
-const REDRAW_ON_SYNC = new Set(['projects', 'project', 'space', 'objects', 'settings']);
+const REDRAW_ON_SYNC = new Set(['projects', 'project', 'space', 'objects', 'settings', 'plan']);
 subscribeSync((_state, outcome) => {
   if (outcome?.changedLocal && REDRAW_ON_SYNC.has(parseRoute(location.hash).name)) void route();
 });

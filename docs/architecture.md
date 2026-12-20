@@ -121,6 +121,29 @@ On a phone with AR tracking (Android Chrome with ARCore), a new indoor room is s
 - Settings → For developers (`dev.ts`, off by default) holds the AR tracking test.
 - A test fails if a UI string is no longer used anywhere (`tests/i18n.test.ts`).
 
+## Floor plan drawn with AR (`floor-plan.ts`)
+
+The goal is a plan of a whole house, floor by floor, with walls, doors and windows. Its base is a plan per room drawn on the phone with AR tracking (Android Chrome with ARCore: WebXR `immersive-ar` with `hit-test` and `dom-overlay`), with no photos, no tape and no PC. A room or open outdoor space offers it on its screen (a card under the four steps); a plan synced from another device shows on any device, while drawing needs AR.
+
+Drawing (`views/plan-draw.ts`, thin; every rule in `floor-plan.ts`, pure and unit tested):
+
+1. **Floor.** The user points at the floor; hit tests under the aim circle are tried every 250 ms, and the first surface between 0.9 and 2.2 m below the phone (`floorHeight`) is the floor, so a table or a bed is not taken for it.
+2. **Corners.** The user puts the aim circle on each corner where the floor meets the walls, going round the room, and taps "Add corner". No further hit test is needed: the ray through the circle meets the floor's plane at the corner (`aimOnFloor`), which works on plain walls and floors where ARCore finds no surface. The aim must point at least 8° down and meet the floor within 6 m, where a small tilt does not move the point much. The wall being drawn shows over the camera with its live length; a corner within 15 cm of the last one is ignored, and aiming within 30 cm of the first one (with three or more) closes the outline (`cornerAction`); "Close the plan" closes it from anywhere.
+3. **Ceiling height** (rooms only; it may be skipped). The user aims at the top edge of a wall: the ray meets that wall's vertical plane (`aimOnWalls`, the nearest wall along the ray, up to 30 cm past its ends), and the point's height above the floor is the ceiling's. Heights outside 1.5–6 m are refused as a wrong aim.
+4. **Doors and windows** (optional). The user picks door or window and aims at two opposite corners of it on the same wall (`openingAction`, `openingFrom`): each gives a place along the wall and a height. A door's bottom is the floor; a window keeps its sill height. Openings narrower or lower than 20 cm are two taps on one spot and are refused.
+
+Undo steps back one corner, the height or one opening. The plan is saved (`Room.plan`) once the outline is closed; leaving before that keeps the plan the space had. `toPlan` moves the corners to the plan's own frame (first corner at the origin, first wall along +x, millimeters), since an AR session's space means nothing in the next one. `Room.plan` is synced with the space (`sync.ts` keeps rooms whole) and read back with `parsePlan`, which drops a damaged plan or opening rather than break a screen.
+
+The plan screen (`views/plan.ts`, route `#/space/<id>/plan`) shows the drawing, the length and width (extent along and across the longest wall), height, area, perimeter, each wall with its doors and windows, and each opening's size. Everything is `ESTIMATED`; where the user taped a length, width or height, that `MEASURED` value is shown instead, with the plan's beside it. Walls that cross (corners tapped out of order, `selfCrossing`) show a warning.
+
+Export (`plan-export.ts`, pure): **SVG** (centimeters, walls with gaps where the openings are, door swings, windows, each wall's length; the downloaded file adds the space's name, area and date) and **DXF** (AutoCAD R12 text format, meters, y up, layers `WALLS`, `DOORS`, `WINDOWS`, `DIMENSIONS`), which LibreCAD, FreeCAD and other CAD programs open.
+
+Checked in desktop Chromium with a simulated AR session (a fake `navigator.xr` with a scripted pose and a floor at a known height): an L-shaped 5 × 4 m room with a 2 × 2 m notch came out with walls of 500, 200, 200, 200, 300 and 400 cm, 16 m², a 250 cm ceiling, a 90 × 205 cm door and a 120 × 120 cm window. Accuracy on a real phone is not measured yet [ESTIMATED: ARCore's tracking typically drifts a few centimeters over a room; to be checked against the tape].
+
+Why it exists next to the walk's automatic walls and openings (`room-layout.ts`, `room-openings.ts`): on the first real room those came from the edge of the floor hits rather than the walls (`wallsNotFound`), and a picture was taken for a window behind curtains ([first real test](room-phone-field-test.md)). Tapped corners and openings do not depend on what the photos show.
+
+Limits: walls are lines (no thickness yet); each room is its own plan, not yet joined with the others of its floor, and not yet used by the walk's processing (the two are drawn in different AR sessions); a corner hidden behind furniture has to be aimed at where it would be.
+
 ## Processing location: user's choice
 
 Processing can run on the phone (slower, lighter result, no computer needed) or on a PC (faster, dense mesh). See [roadmap](roadmap.md#where-processing-runs-the-user-decides). On the phone this works for scanned objects and for rooms walked with AR tracking: for objects, a module worker (`phone-worker.ts`) cuts the object out of each photo with a small segmentation model and builds its visual hull (`segment.ts`, `hull.ts`, `mesh.ts`, `phone-object.ts`, all pure and unit tested, including an end-to-end test on a rendered table); `views/phone-runner.ts` starts it and saves the model like one from a PC, and `phone-run.ts` tracks its progress for every screen. The runtime's WebAssembly and the model (`public/models/`) are cached on first use, not precached with the app. Details: [roadmap](roadmap.md#processing-an-object-on-the-phone). Rooms: see the next section.
