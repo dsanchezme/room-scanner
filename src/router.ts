@@ -7,6 +7,8 @@
  *   #/space/<id>/measures/<n> tape measurements, one at a time (n = index, optional)
  *   #/space/<id>/process      where to process: this phone or a PC
  *   #/space/<id>/view         the processed 3D model (also for models of spaces not on this device)
+ *   #/space/<id>/plan         the floor plan drawn with AR: walls, doors, windows; SVG and DXF
+ *   #/draw-plan/<id>          drawing the floor plan with AR (full screen)
  *   #/pc                      process captures on this PC (engine, Drive, models)
  *   #/ar-test                 test of the phone's AR tracking (from Settings)
  *   #/capture/<id>            guided capture (full screen)
@@ -22,6 +24,8 @@ export type Route =
   | { name: 'measures'; id: string; index: number }
   | { name: 'process'; id: string }
   | { name: 'view'; id: string }
+  | { name: 'plan'; id: string }
+  | { name: 'drawPlan'; id: string }
   | { name: 'pc' }
   | { name: 'arTest' }
   | { name: 'capture'; id: string }
@@ -46,9 +50,13 @@ export function parseRoute(hash: string): Route {
       }
       if (sub === 'process') return { name: 'process', id };
       if (sub === 'view') return { name: 'view', id };
+      if (sub === 'plan') return { name: 'plan', id };
       return { name: 'space', id };
     case 'capture':
       if (id) return { name: 'capture', id };
+      break;
+    case 'draw-plan':
+      if (id) return { name: 'drawPlan', id };
       break;
     case 'objects':
     case 'measure':
@@ -76,8 +84,12 @@ export function href(route: Route): string {
       return `#/space/${e(route.id)}/process`;
     case 'view':
       return `#/space/${e(route.id)}/view`;
+    case 'plan':
+      return `#/space/${e(route.id)}/plan`;
     case 'capture':
       return `#/capture/${e(route.id)}`;
+    case 'drawPlan':
+      return `#/draw-plan/${e(route.id)}`;
     case 'arTest':
       return '#/ar-test';
     default:
@@ -89,6 +101,7 @@ export function href(route: Route): string {
 export function tabOf(route: Route): Tab | null {
   switch (route.name) {
     case 'capture':
+    case 'drawPlan':
       return null;
     case 'objects':
     case 'measure':

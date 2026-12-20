@@ -1645,3 +1645,91 @@ progress {
 .capture.ar-capture {
   background: transparent;
 }
+
+/* ---------- Floor plan drawn with AR (`views/plan-draw.ts`, `views/plan.ts`) ---------- */
+.plan-draw .aim {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 3px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.plan-draw .aim::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #fff;
+}
+.plan-draw .aim.ready {
+  border-color: #ffb020;
+}
+.plan-draw .aim-readout {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 32px);
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.plan-draw .aim-readout:empty {
+  display: none;
+}
+.plan-draw .kind-toggle {
+  background: rgba(0, 0, 0, 0.35);
+}
+.plan-draw .kind-toggle[hidden],
+.plan-draw .cap-button[hidden] {
+  display: none;
+}
+.plan-draw .controls {
+  justify-content: center;
+  gap: 12px;
+}
+.plan-draw .round:disabled {
+  opacity: 0.4;
+}
+.plan-figure {
+  margin: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #fff;
+}
+.plan-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+}
+.plan-rows {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 0;
+}
+.plan-rows dt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.plan-rows dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}

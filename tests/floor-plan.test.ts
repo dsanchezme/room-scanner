@@ -1,0 +1,391 @@
+import { describe, expect, it } from 'vitest';
+import type { ArPlace, ArRay } from '../src/ar';
+import type { Vec3 } from '../src/hull';
+import {
+  aimOnFloor,
+  aimOnWalls,
+  cornerAction,
+  floorHeight,
+  openingAction,
+  openingEnds,
+  openingFrom,
+  openingOutline,
+  parsePlan,
+  PLAN,
+  planExtent,
+  planFacts,
+  planGuide,
+  screenPoint,
+  segmentOnScreen,
+  selfCrossing,
+  signedArea,
+  toPlan,
+  wallLengths,
+  type PlanGuideInput,
+  type Vec2,
+  type WallAim,
+} from '../src/floor-plan';
+
+/** A ray from `from` towards `to`. */
+function rayTo(from: Vec3, to: Vec3): ArRay {
+  const d: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+  const n = Math.hypot(...d);
+  return { origin: from, direction: [d[0] / n, d[1] / n, d[2] / n] };
+}
+
+/** A pose at `c` looking along heading `headingDeg` (clockwise from −Z) and `pitchDeg`, with a 90° lens. */
+function place(c: Vec3, headingDeg: number, pitchDeg = 0): ArPlace {
+  const [h, p] = [(headingDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180];
+  const forward = [Math.sin(h) * Math.cos(p), Math.sin(p), -Math.cos(h) * Math.cos(p)];
+  const right = [Math.cos(h), 0, Math.sin(h)];
+  const up = [
+    right[1] * forward[2] - right[2] * forward[1],
+    right[2] * forward[0] - right[0] * forward[2],
+    right[0] * forward[1] - right[1] * forward[0],
+  ];
+  return {
+    view: [...right, 0, ...up, 0, ...forward.map((v) => -v), 0, ...c, 1],
+    projection: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -0.2, 0],
+  };
+}
+
+/** Takes a room's corners the way the screen does: rays from a phone held at 1.4 m to each corner. */
+function takeCorners(corners: Vec2[], floorY = -0.2, offset: Vec3 = [0, 0, 0]): Vec3[] {
+  const camera: Vec3 = [offset[0], floorY + 1.4, offset[2]];
+  return corners.map(([x, z]) => {
+    const target: Vec3 = [x + offset[0], floorY, z + offset[2]];
+    // Stand a metre from the corner, towards the middle of the room, as a user would.
+    const from: Vec3 = [
+      camera[0] + (target[0] - camera[0]) * 0.6,
+      camera[1],
+      camera[2] + (target[2] - camera[2]) * 0.6,
+    ];
+    const aim = aimOnFloor(rayTo(from, target), floorY);
+    if (!aim.usable) throw new Error('corner not usable');
+    return aim.point;
+  });
+}
+
+const RECT: Vec2[] = [
+  [-2, -1.5],
+  [2, -1.5],
+  [2, 1.5],
+  [-2, 1.5],
+];
+// An L: 5 × 4 m with a 2 × 2 m corner cut out (area 16 m²).
+const L_SHAPE: Vec2[] = [
+  [0, 0],
+  [5, 0],
+  [5, 2],
+  [3, 2],
+  [3, 4],
+  [0, 4],
+];
+
+describe('finding the floor', () => {
+  it('takes a surface well below the phone as the floor', () => {
+    expect(floorHeight([0, 1.4, 0], [0.3, -0.05, -1])).toBe(-0.05);
+  });
+
+  it('does not take a table or a bed for the floor', () => {
+    expect(floorHeight([0, 1.4, 0], [0, 0.7, -1])).toBeNull();
+    expect(floorHeight([0, 1.4, 0], null)).toBeNull();
+  });
+});
+
+describe('aiming at the floor', () => {
+  it('finds where the aim meets the floor', () => {
+    const aim = aimOnFloor(rayTo([0, 1.5, 0], [0, 0, -1.5]), 0);
+    expect(aim.usable).toBe(true);
+    expect(aim.point![0]).toBeCloseTo(0);
+    expect(aim.point![2]).toBeCloseTo(-1.5);
+  });
+
+  it('asks to aim lower when the aim is level or up', () => {
+    expect(aimOnFloor(rayTo([0, 1.5, 0], [0, 1.5, -2]), 0)).toEqual({ point: null, usable: false, reason: 'up' });
+  });
+
+  it('refuses a corner too far away to aim at precisely', () => {
+    // 10° down from 1.5 m meets the floor about 8.5 m away.
+    const down = Math.tan((10 * Math.PI) / 180);
+    const aim = aimOnFloor(rayTo([0, 1.5, 0], [0, 1.5 - down, -1]), 0);
+    expect(aim).toMatchObject({ usable: false, reason: 'far' });
+  });
+});
+
+describe('taking corners', () => {
+  const taken: Vec3[] = [
+    [0, 0, 0],
+    [4, 0, 0],
+    [4, 0, 3],
+  ];
+
+  it('adds a corner away from the last one', () => {
+    expect(cornerAction(taken, [0, 0, 3])).toBe('add');
+  });
+
+  it('ignores a second tap on the same spot', () => {
+    expect(cornerAction(taken, [4.05, 0, 3.05])).toBe('tooClose');
+  });
+
+  it('closes the outline back at the first corner, once there are three', () => {
+    expect(cornerAction(taken, [0.1, 0, 0.1])).toBe('close');
+    // With two corners there is no outline to close yet: it is just another corner.
+    expect(cornerAction(taken.slice(0, 2), [0.1, 0, 0.1])).toBe('add');
+  });
+
+  it('stops at the most corners a plan may have', () => {
+    const many: Vec3[] = Array.from({ length: PLAN.maxCorners }, (_, i) => [i, 0, (i % 2) * 5]);
+    expect(cornerAction(many, [100, 0, 100])).toBe('full');
+  });
+});
+
+describe('a plan from the corners', () => {
+  it('measures a rectangular room', () => {
+    const plan = toPlan(takeCorners(RECT), 2.5, [], 1);
+    const facts = planFacts(plan);
+    expect(facts.wallsCm).toEqual([400, 300, 400, 300]);
+    expect(facts.areaM2).toBe(12);
+    expect(facts.perimeterCm).toBe(1400);
+    expect(facts).toMatchObject({ lengthCm: 400, widthCm: 300, heightCm: 250, crossed: false, doors: 0, windows: 0 });
+  });
+
+  it('puts the first corner at the origin and the first wall along x, wherever the session started', () => {
+    const plan = toPlan(takeCorners(RECT, 0.3, [7, 0, -3]), null);
+    expect(plan.corners[0]).toEqual([0, 0]);
+    expect(plan.corners[1][0]).toBeCloseTo(4, 3);
+    expect(plan.corners[1][1]).toBeCloseTo(0, 3);
+    expect(plan.heightM).toBeNull();
+  });
+
+  it('keeps the same sizes when the room is turned in the session', () => {
+    const turn = (deg: number) => {
+      const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+      return L_SHAPE.map(([x, y]) => [x * c - y * s, x * s + y * c] as Vec2);
+    };
+    const a = planFacts(toPlan(takeCorners(turn(0)), null));
+    const b = planFacts(toPlan(takeCorners(turn(37)), null));
+    expect(b.wallsCm).toEqual(a.wallsCm);
+    expect(b.areaM2).toBe(16);
+    expect(b.lengthCm).toBe(500);
+    expect(b.widthCm).toBe(400);
+  });
+
+  it('measures an L-shaped room', () => {
+    const facts = planFacts(toPlan(takeCorners(L_SHAPE), 2.4));
+    expect(facts.wallsCm).toEqual([500, 200, 200, 200, 300, 400]);
+    expect(facts.areaM2).toBe(16);
+    expect(facts.crossed).toBe(false);
+  });
+
+  it('needs three corners', () => {
+    expect(() => toPlan(takeCorners(RECT.slice(0, 2)), null)).toThrow();
+  });
+
+  it('tells corners taken out of order (walls that cross)', () => {
+    expect(selfCrossing([RECT[0], RECT[2], RECT[1], RECT[3]])).toBe(true);
+    expect(selfCrossing(L_SHAPE)).toBe(false);
+  });
+
+  it('gives the area the sign of the winding and the walls their lengths', () => {
+    expect(signedArea(RECT)).toBe(12);
+    expect(signedArea([...RECT].reverse())).toBe(-12);
+    expect(wallLengths(RECT)).toEqual([4, 3, 4, 3]);
+    expect(planExtent(RECT)).toEqual({ lengthM: 4, widthM: 3 });
+  });
+});
+
+describe('the ceiling height', () => {
+  const room: Vec3[] = RECT.map(([x, z]) => [x, 0, z]);
+
+  it('is where the aim meets the wall it points at', () => {
+    const hit = aimOnWalls(rayTo([0, 1.4, 0], [2, 2.5, 0.5]), room, 0)!;
+    expect(hit.wall).toBe(1); // from (2, −1.5) to (2, 1.5)
+    expect(hit.heightM).toBeCloseTo(2.5);
+    expect(hit.alongM).toBeCloseTo(2);
+  });
+
+  it('takes the nearest wall along the aim', () => {
+    const hit = aimOnWalls(rayTo([1.5, 1.4, 0], [2, 2.6, 0]), room, 0)!;
+    expect(hit.wall).toBe(1);
+    expect(hit.heightM).toBeCloseTo(2.6);
+  });
+
+  it('meets no wall when aiming straight up', () => {
+    expect(aimOnWalls({ origin: [0, 1.4, 0], direction: [0, 1, 0] }, room, 0)).toBeNull();
+  });
+
+  it('meets no wall when the walls are all behind the aim', () => {
+    expect(aimOnWalls(rayTo([5, 1.4, 0], [6, 2, 0]), room, 0)).toBeNull();
+  });
+});
+
+describe('doors and windows', () => {
+  const at = (wall: number, alongM: number, heightM: number): WallAim => ({ wall, alongM, heightM, point: [0, 0, 0] });
+
+  it('makes a door from two opposite corners, standing on the floor', () => {
+    expect(openingFrom(at(0, 1.8, 2.05), at(0, 0.98, 0.04), 'door')).toEqual({
+      kind: 'door',
+      wall: 0,
+      fromM: 0.98,
+      toM: 1.8,
+      bottomM: 0,
+      topM: 2.05,
+    });
+  });
+
+  it('keeps a window’s sill height', () => {
+    expect(openingFrom(at(2, 1, 0.9), at(2, 2.2, 2.1), 'window')).toMatchObject({ bottomM: 0.9, topM: 2.1 });
+  });
+
+  it('asks for the second corner on the same wall, and away from the first', () => {
+    const first = at(1, 1, 0.9);
+    expect(openingAction(null, first, 'window', 0)).toBe('start');
+    expect(openingAction(first, at(2, 1.5, 2), 'window', 0)).toBe('otherWall');
+    expect(openingAction(first, at(1, 1.05, 0.95), 'window', 0)).toBe('tooSmall');
+    expect(openingAction(first, at(1, 2, 2), 'window', 0)).toBe('finish');
+    expect(openingAction(null, first, 'door', PLAN.maxOpenings)).toBe('full');
+  });
+
+  it('outlines an opening on its wall in the session, for drawing it', () => {
+    const room: Vec3[] = RECT.map(([x, z]) => [x, -0.2, z]);
+    const outline = openingOutline(room, -0.2, openingFrom(at(1, 1, 0.9), at(1, 2, 2.1), 'window'));
+    expect(outline.map((p) => p.map((v) => Math.round(v * 100) / 100))).toEqual([
+      [2, 0.7, -0.5],
+      [2, 0.7, 0.5],
+      [2, 1.9, 0.5],
+      [2, 1.9, -0.5],
+    ]);
+  });
+
+  it('places an opening on its wall in the plan', () => {
+    const plan = toPlan(takeCorners(RECT), 2.5, [openingFrom(at(1, 1, 0), at(1, 1.9, 2), 'door')]);
+    const [a, b] = openingEnds(plan.corners, plan.openings[0]);
+    expect(a[0]).toBeCloseTo(4, 3);
+    expect(a[1]).toBeCloseTo(1, 3);
+    expect(b[1]).toBeCloseTo(1.9, 3);
+    expect(planFacts(plan)).toMatchObject({ doors: 1, windows: 0 });
+  });
+});
+
+describe('reading a stored plan', () => {
+  const plan = toPlan(takeCorners(RECT), 2.5, [{ kind: 'window', wall: 0, fromM: 1, toM: 2, bottomM: 1, topM: 2 }], 5);
+
+  it('reads back what was stored', () => {
+    expect(parsePlan(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
+  });
+
+  it('reads plans drawn before doors and windows existed', () => {
+    const old: Record<string, unknown> = { ...plan };
+    delete old.openings;
+    expect(parsePlan(old)?.openings).toEqual([]);
+  });
+
+  it('drops a damaged opening but keeps the plan', () => {
+    const damaged = {
+      ...plan,
+      openings: [...plan.openings, { kind: 'door', wall: 9, fromM: 0, toM: 1, bottomM: 0, topM: 2 }],
+    };
+    expect(parsePlan(damaged)?.openings).toEqual(plan.openings);
+  });
+
+  it.each([
+    null,
+    'plan',
+    { ...plan, corners: [[0, 0]] },
+    {
+      ...plan,
+      corners: [
+        [0, 0],
+        [1, 'x'],
+        [1, 1],
+      ],
+    },
+    { ...plan, source: 'tape' },
+    { ...plan, createdAt: 'yesterday' },
+  ])('refuses a damaged plan (%#)', (value) => {
+    expect(parsePlan(value)).toBeNull();
+  });
+});
+
+describe('drawing the outline over the camera', () => {
+  const ahead = place([0, 1.4, 0], 0);
+
+  it('shows a point straight ahead in the middle of the view', () => {
+    const p = screenPoint(ahead, [0, 1.4, -3])!;
+    expect(p.x).toBeCloseTo(0.5);
+    expect(p.y).toBeCloseTo(0.5);
+    expect(screenPoint(ahead, [0, 1.4, 3])).toBeNull();
+  });
+
+  it('cuts a wall where it passes behind the camera', () => {
+    const seg = segmentOnScreen(ahead, [0, 0, -2], [0, 0, 2])!;
+    expect(seg).not.toBeNull();
+    for (const p of seg) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+    expect(seg[0].y).toBeCloseTo(0.5 + 1.4 / 2 / 2); // (0, 0, −2): 1.4 m below, 2 m ahead
+  });
+
+  it('draws nothing of a wall wholly behind the camera', () => {
+    expect(segmentOnScreen(ahead, [-1, 0, 1], [1, 0, 2])).toBeNull();
+  });
+});
+
+describe('what the screen says', () => {
+  const base: PlanGuideInput = {
+    phase: 'corners',
+    tracking: true,
+    corners: 0,
+    aim: { point: [0, 0, -1], usable: true },
+    action: 'add',
+    heightM: null,
+    opening: null,
+  };
+
+  it('asks to move the phone while tracking is lost', () => {
+    expect(planGuide({ ...base, tracking: false })).toEqual({
+      message: 'plan.guide.tracking',
+      canTap: false,
+      closes: false,
+    });
+  });
+
+  it('asks to point at the floor first', () => {
+    expect(planGuide({ ...base, phase: 'floor' }).message).toBe('plan.guide.floor');
+  });
+
+  it('guides through the corners and closing', () => {
+    expect(planGuide(base)).toMatchObject({ message: 'plan.guide.first', canTap: true });
+    expect(planGuide({ ...base, corners: 2 })).toMatchObject({ message: 'plan.guide.next', canTap: true });
+    expect(planGuide({ ...base, corners: 3, action: 'close' })).toMatchObject({ closes: true, canTap: true });
+    expect(planGuide({ ...base, corners: 3, action: 'tooClose' })).toMatchObject({ canTap: false });
+    expect(planGuide({ ...base, aim: { point: null, usable: false, reason: 'up' } }).message).toBe('plan.guide.down');
+    expect(planGuide({ ...base, aim: { point: [0, 0, -9], usable: false, reason: 'far' } }).message).toBe(
+      'plan.guide.far',
+    );
+  });
+
+  it('takes a ceiling height only when it is plausible', () => {
+    const height = { ...base, phase: 'height' as const };
+    expect(planGuide({ ...height, heightM: 2.45 })).toMatchObject({ message: 'plan.guide.height', canTap: true });
+    expect(planGuide({ ...height, heightM: 1.1 })).toMatchObject({ message: 'plan.guide.ceilingEdge', canTap: false });
+    expect(planGuide({ ...height, heightM: null })).toMatchObject({ message: 'plan.guide.noWall', canTap: false });
+  });
+
+  it('guides through a door or window', () => {
+    const openings = { ...base, phase: 'openings' as const };
+    expect(planGuide({ ...openings, opening: 'start' })).toMatchObject({
+      message: 'plan.guide.openingStart',
+      canTap: true,
+    });
+    expect(planGuide({ ...openings, opening: 'finish' })).toMatchObject({
+      message: 'plan.guide.openingEnd',
+      canTap: true,
+    });
+    expect(planGuide({ ...openings, opening: 'otherWall' })).toMatchObject({
+      message: 'plan.guide.sameWall',
+      canTap: false,
+    });
+    expect(planGuide({ ...openings, opening: 'tooSmall' }).canTap).toBe(false);
+    expect(planGuide({ ...openings, opening: null }).message).toBe('plan.guide.noWall');
+  });
+});

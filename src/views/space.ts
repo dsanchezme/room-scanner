@@ -3,12 +3,25 @@ import { addShots, countShots, deleteRoom, getProject, getRoom, listShots, saveR
 import { shotsFromArchive } from '../archive-import';
 import { DriveClient } from '../drive';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
-import { hasRings, kindOf, profileOf } from '../kinds';
+import { hasRings, kindOf, profileOf, type CaptureKind } from '../kinds';
+import { ArSession } from '../ar-session';
+import { parsePlan, planFacts } from '../floor-plan';
 import { captureProgress, firstPendingIndex, nextStep, stepStates, STEPS, type Step, type StepState } from '../status';
-import { t, tn, type MessageKey } from '../i18n';
+import { getLocale, t, tn, type MessageKey } from '../i18n';
 import { escapeHtml } from '../html';
 import { href } from '../router';
-import { askText, bindMenu, frame, icons, measureChip, toast, topBar, withBusy, withBusyToast } from '../ui';
+import {
+  askText,
+  bindMenu,
+  frame,
+  icons,
+  loadingLine,
+  measureChip,
+  toast,
+  topBar,
+  withBusy,
+  withBusyToast,
+} from '../ui';
 import { formatDate, loadFacts, projectName, tabOfCapture } from './common';
 import { isObjectScan } from '../objects';
 
@@ -95,6 +108,7 @@ export async function showSpace(app: HTMLElement, id: string) {
     <header class="page-head inline"><h1>${escapeHtml(room.name)}</h1><span class="muted">${kindLine}</span></header>
     <main class="content">
       <ol class="steps">${STEPS.map((step, i) => stepCard(step, i, states[step], subtitle[step], body[step], targets[step], isObject)).join('')}</ol>
+      ${hasFloorPlan(kind) ? '<div data-role="plan"></div>' : ''}
     </main>
     <div class="bottom-action">
       <a class="primary" href="${ctaHref}">${cta}</a>
@@ -102,6 +116,9 @@ export async function showSpace(app: HTMLElement, id: string) {
       ${showEarly ? `<a class="link-button" href="${href({ name: 'process', id })}">${t('space.processEarly')}</a>` : ''}
     </div>`,
   );
+
+  const planSlot = app.querySelector<HTMLElement>('[data-role=plan]');
+  if (planSlot) void showPlanCard(planSlot, room);
 
   app.querySelector<HTMLButtonElement>('[data-act=fetch-photos]')?.addEventListener('click', async (e) => {
     const button = e.currentTarget as HTMLButtonElement;
@@ -156,6 +173,40 @@ async function fetchPhotos(roomId: string): Promise<number> {
   if (await countShots(roomId)) return 0;
   await addShots(shots);
   return shots.length;
+}
+
+/** Spaces with a floor plan drawn with AR: rooms and open outdoor spaces (not stairs or facades). */
+const hasFloorPlan = (kind: CaptureKind) => kind === 'room' || kind === 'outdoor';
+
+/**
+ * The floor plan drawn with AR: a card that opens it, or, on a phone with AR, a button to draw
+ * one. A plan synced from another device shows on any device; drawing needs AR.
+ */
+async function showPlanCard(slot: HTMLElement, room: Room) {
+  const plan = parsePlan(room.plan);
+  if (plan) {
+    const facts = planFacts(plan);
+    const parts = [
+      t('plan.areaValue', { value: facts.areaM2.toLocaleString(getLocale(), { maximumFractionDigits: 1 }) }),
+      tn('plan.wallCount', facts.wallsCm.length),
+      ...(facts.doors ? [tn('plan.doorCount', facts.doors)] : []),
+      ...(facts.windows ? [tn('plan.windowCount', facts.windows)] : []),
+    ];
+    slot.innerHTML = `<a class="card row-card" href="${href({ name: 'plan', id: room.id })}">
+        <span class="grow"><strong>${t('plan.title')}</strong><span class="muted small">${escapeHtml(parts.join(' · '))}</span></span>
+        ${icons.chevron()}
+      </a>`;
+    return;
+  }
+  slot.innerHTML = loadingLine(t('plan.checkingAr'), 'muted small');
+  if (!(await ArSession.supported())) {
+    slot.innerHTML = '';
+    return;
+  }
+  slot.innerHTML = `<a class="card row-card" href="${href({ name: 'drawPlan', id: room.id })}">
+      <span class="grow"><strong>${t('plan.draw')}</strong><span class="muted small">${t('plan.drawHint')}</span></span>
+      ${icons.chevron()}
+    </a>`;
 }
 
 function ctaFor(step: Step, hasPhotos: boolean): string {
