@@ -86,6 +86,8 @@ export class ArSession {
   cameraSize: Size | null = null;
   /** Runs once per session frame, after the pose is read: for drawing the controls. */
   onFrame: (() => void) | null = null;
+  /** How many times the session's space was reset: points taken before a reset no longer line up. */
+  resets = 0;
 
   private readonly grabs: Grab[] = [];
   private readonly hitTests: HitTest[] = [];
@@ -120,6 +122,8 @@ export class ArSession {
         { once: true },
       ),
     );
+    // The browser moved the session's origin (the tracking lost itself and started over).
+    space.addEventListener('reset', () => this.resets++);
     this.program = makeProgram(gl);
     this.quad = makeQuad(gl, this.program);
     session.requestAnimationFrame(this.frame);

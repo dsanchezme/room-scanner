@@ -5,8 +5,11 @@ import {
   aimOnFloor,
   aimOnWalls,
   cornerAction,
+  cornerFromSights,
   floorHeight,
+  onOneWall,
   openingAction,
+  openingBetween,
   openingEnds,
   openingFrom,
   openingOutline,
@@ -15,11 +18,14 @@ import {
   planExtent,
   planFacts,
   planGuide,
+  realign,
+  realignment,
   screenPoint,
   segmentOnScreen,
   selfCrossing,
   signedArea,
   toPlan,
+  trackingJumped,
   wallLengths,
   type PlanGuideInput,
   type Vec2,
@@ -238,13 +244,52 @@ describe('doors and windows', () => {
     expect(openingFrom(at(2, 1, 0.9), at(2, 2.2, 2.1), 'window')).toMatchObject({ bottomM: 0.9, topM: 2.1 });
   });
 
+  // Walls: 0 runs (−2, −1.5) → (2, −1.5), 1 runs (2, −1.5) → (2, 1.5), 2 and 3 back round; 4, 3, 4 and 3 m.
+  const room: Vec3[] = RECT.map(([x, z]) => [x, 0, z]);
+
   it('asks for the second corner on the same wall, and away from the first', () => {
     const first = at(1, 1, 0.9);
-    expect(openingAction(null, first, 'window', 0)).toBe('start');
-    expect(openingAction(first, at(2, 1.5, 2), 'window', 0)).toBe('otherWall');
-    expect(openingAction(first, at(1, 1.05, 0.95), 'window', 0)).toBe('tooSmall');
-    expect(openingAction(first, at(1, 2, 2), 'window', 0)).toBe('finish');
-    expect(openingAction(null, first, 'door', PLAN.maxOpenings)).toBe('full');
+    expect(openingAction(null, first, room, 'window', 0)).toBe('start');
+    expect(openingAction(first, at(2, 1.5, 2), room, 'window', 0)).toBe('otherWall');
+    expect(openingAction(first, at(1, 1.05, 0.95), room, 'window', 0)).toBe('tooSmall');
+    expect(openingAction(first, at(1, 2, 2), room, 'window', 0)).toBe('finish');
+    expect(openingAction(null, first, room, 'door', PLAN.maxOpenings)).toBe('full');
+  });
+
+  it('takes a door that ends at a corner, when the aim lands on the next wall', () => {
+    // From 3 m along wall 0 to its end at the corner; the aim at the corner met wall 1 just past it.
+    const first = at(0, 3, 2.1);
+    const atCorner = at(1, 0.1, 0.02);
+    expect(openingAction(first, atCorner, room, 'door', 0)).toBe('finish');
+    expect(openingBetween(first, atCorner, room, 'door')).toEqual({
+      kind: 'door',
+      wall: 0,
+      fromM: 3,
+      toM: 4,
+      bottomM: 0,
+      topM: 2.1,
+    });
+  });
+
+  it('takes a window that starts at a corner, when its first aim landed on the wall before', () => {
+    // The first aim, at the corner, met wall 0 near its end; the window is on wall 1.
+    const first = at(0, 3.85, 2);
+    const second = at(1, 1.2, 1);
+    const [a, b] = onOneWall(first, second, room)!;
+    expect(a).toMatchObject({ wall: 1, alongM: 0, heightM: 2 });
+    expect(a.point).toEqual([2, 2, -1.5]);
+    expect(b).toBe(second);
+    expect(openingBetween(first, second, room, 'window')).toMatchObject({ wall: 1, fromM: 0, toM: 1.2 });
+  });
+
+  it('works round the last corner too (the last wall and the first)', () => {
+    // Wall 3 runs (−2, 1.5) → (−2, −1.5): its end is the first corner, where wall 0 starts.
+    expect(openingBetween(at(0, 1, 2), at(3, 2.9, 0), room, 'door')).toMatchObject({ wall: 0, fromM: 0, toM: 1 });
+  });
+
+  it('refuses two walls far from the corner they share, or walls that do not meet', () => {
+    expect(onOneWall(at(0, 2, 2), at(1, 1, 1), room)).toBeNull();
+    expect(onOneWall(at(0, 3.9, 2), at(2, 0.1, 1), room)).toBeNull();
   });
 
   it('outlines an opening on its wall in the session, for drawing it', () => {
@@ -387,5 +432,148 @@ describe('what the screen says', () => {
     });
     expect(planGuide({ ...openings, opening: 'tooSmall' }).canTap).toBe(false);
     expect(planGuide({ ...openings, opening: null }).message).toBe('plan.guide.noWall');
+  });
+});
+
+describe('a corner hidden behind furniture', () => {
+  const corner: Vec3 = [2, -0.2, -1.5];
+  // Sights at the corner's vertical edge, above the furniture (1.6 m up), from two places.
+  const edge: Vec3 = [2, 1.4, -1.5];
+
+  it('is where two sights of its edge cross, seen from above', () => {
+    const found = cornerFromSights(rayTo([0, 1.2, 0], edge), rayTo([1, 1.3, 0.5], edge), -0.2);
+    expect(found.usable).toBe(true);
+    expect(found.point![0]).toBeCloseTo(corner[0]);
+    expect(found.point![1]).toBe(-0.2);
+    expect(found.point![2]).toBeCloseTo(corner[2]);
+  });
+
+  it('does not care how high each aim was', () => {
+    const found = cornerFromSights(rayTo([0, 1.2, 0], [2, 2.2, -1.5]), rayTo([1, 1.3, 0.5], [2, 0.9, -1.5]), 0);
+    expect(found.point![0]).toBeCloseTo(2);
+    expect(found.point![2]).toBeCloseTo(-1.5);
+  });
+
+  it('asks to step further aside when the two sights are nearly parallel', () => {
+    expect(cornerFromSights(rayTo([0, 1.2, 0], edge), rayTo([0.1, 1.2, 0.05], edge), 0)).toMatchObject({
+      usable: false,
+      reason: 'narrow',
+    });
+  });
+
+  it('tells two different edges apart: sights that cross behind the phone', () => {
+    // The second sight points away from the first one's edge.
+    expect(cornerFromSights(rayTo([0, 1.2, 0], edge), rayTo([1, 1.2, 0], [3, 1.2, 1]), 0)).toMatchObject({
+      usable: false,
+      reason: 'behind',
+    });
+  });
+
+  it('refuses a crossing too far away to measure', () => {
+    const far: Vec3 = [0, 1.4, -10];
+    expect(cornerFromSights(rayTo([-2, 1.2, 0], far), rayTo([2, 1.2, 0], far), 0)).toMatchObject({
+      usable: false,
+      reason: 'far',
+    });
+  });
+});
+
+describe('realigning the outline', () => {
+  const marked: Vec3[] = RECT.map(([x, z]) => [x, -0.2, z]);
+  // The same room after the tracking lost itself: turned 30° and shifted, with another floor height.
+  const turn = (30 * Math.PI) / 180;
+  const moved = (p: Vec3): Vec3 => [
+    p[0] * Math.cos(turn) - p[2] * Math.sin(turn) + 1.5,
+    0.1,
+    p[0] * Math.sin(turn) + p[2] * Math.cos(turn) - 0.7,
+  ];
+
+  it('moves every corner back onto the room from the last two aimed at again', () => {
+    const move = realignment([marked[3], marked[2]], [moved(marked[3]), moved(marked[2])])!;
+    expect(move).not.toBeNull();
+    const back = realign(marked, move, 0.1);
+    back.forEach((p, i) => {
+      const want = moved(marked[i]);
+      expect(p[0]).toBeCloseTo(want[0]);
+      expect(p[1]).toBe(0.1);
+      expect(p[2]).toBeCloseTo(want[2]);
+    });
+  });
+
+  it('takes small aiming errors, never stretching the outline', () => {
+    const aimed: [Vec3, Vec3] = [moved([-2.05, 0, 1.45]), moved([2.08, 0, 1.5])];
+    const back = realign(marked, realignment([marked[3], marked[2]], aimed)!, 0);
+    expect(Math.hypot(back[0][0] - back[1][0], back[0][2] - back[1][2])).toBeCloseTo(4);
+  });
+
+  it('refuses two aims not as far apart as the two corners', () => {
+    expect(realignment([marked[3], marked[2]], [moved(marked[3]), moved([0.5, 0, 1.5])])).toBeNull();
+    expect(realignment([marked[0], marked[0]], [moved(marked[0]), moved(marked[1])])).toBeNull();
+  });
+});
+
+describe('watching the tracking', () => {
+  it('tells a jump from a hand moving the phone', () => {
+    const a = { place: place([0, 1.4, 0], 0), time: 1000 };
+    expect(trackingJumped(a, { place: place([0.05, 1.4, 0], 10), time: 1033 })).toBe(false);
+    expect(trackingJumped(a, { place: place([0.6, 1.4, 0.2], 0), time: 1033 })).toBe(true);
+    // A long gap is a walk, not a jump.
+    expect(trackingJumped(a, { place: place([0.6, 1.4, 0.2], 0), time: 3000 })).toBe(false);
+  });
+});
+
+describe('what the screen says, beyond the steps', () => {
+  const base: PlanGuideInput = {
+    phase: 'corners',
+    tracking: true,
+    corners: 2,
+    aim: { point: [0, 0, -1], usable: true },
+    action: 'add',
+    heightM: null,
+    opening: null,
+  };
+
+  it('asks to turn more slowly, and takes no tap meanwhile', () => {
+    expect(planGuide({ ...base, turnDps: PLAN.maxTurnDps + 5 })).toMatchObject({
+      message: 'plan.guide.slower',
+      canTap: false,
+    });
+    expect(planGuide({ ...base, turnDps: 20 }).canTap).toBe(true);
+  });
+
+  it('guides a hidden corner through its two sights', () => {
+    expect(planGuide({ ...base, aim: null, action: null, sight: { step: 'first' } })).toMatchObject({
+      message: 'plan.guide.sightFirst',
+      canTap: true,
+    });
+    const crossing = { point: [1, 0, 1] as Vec3, usable: true as const };
+    expect(planGuide({ ...base, aim: null, sight: { step: 'second', corner: crossing } })).toMatchObject({
+      message: 'plan.guide.sightSecond',
+      canTap: true,
+    });
+    const narrow = { point: null, usable: false as const, reason: 'narrow' as const };
+    expect(planGuide({ ...base, sight: { step: 'second', corner: narrow } })).toMatchObject({
+      message: 'plan.guide.sightWider',
+      canTap: false,
+    });
+    const behind = { point: null, usable: false as const, reason: 'behind' as const };
+    expect(planGuide({ ...base, sight: { step: 'second', corner: behind } }).message).toBe('plan.guide.sightSame');
+    expect(
+      planGuide({ ...base, corners: 3, action: 'close', sight: { step: 'second', corner: crossing } }),
+    ).toMatchObject({
+      closes: true,
+    });
+  });
+
+  it('asks for the last corner, then the one before, to realign', () => {
+    expect(planGuide({ ...base, phase: 'openings', realign: 0 })).toMatchObject({
+      message: 'plan.guide.realignLast',
+      canTap: true,
+    });
+    expect(planGuide({ ...base, realign: 1 }).message).toBe('plan.guide.realignBefore');
+    expect(planGuide({ ...base, realign: 0, aim: { point: null, usable: false, reason: 'up' } })).toMatchObject({
+      message: 'plan.guide.down',
+      canTap: false,
+    });
   });
 });

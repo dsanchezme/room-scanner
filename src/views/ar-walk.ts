@@ -83,6 +83,7 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
     outdoor: kindOf(room) === 'outdoor',
     skippable: true,
     doneLabel: 'walk.startWalk',
+    draftKey: room.id,
   });
   captureEl.classList.remove('tracing');
   const trace = traced.action === 'skip' ? null : traced.trace;
