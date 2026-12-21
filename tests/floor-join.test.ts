@@ -11,7 +11,9 @@ import {
   placeByDoor,
   placementIn,
   startFloor,
+  wallsBetween,
   type FloorSpace,
+  type PlacedRoom,
 } from '../src/floor-join';
 import { parsePlan, toPlan, type FloorPlan, type Opening, type Vec2 } from '../src/floor-plan';
 import type { Vec3 } from '../src/hull';
@@ -185,6 +187,92 @@ describe('placing a room traced on its own by a door it shares', () => {
     expect(parsePlan(thick)!.placement!.byDoor).toEqual({ room: 'l' });
     const broken = { ...plan, placement: { ...plan.placement, byDoor: { room: '' } } };
     expect(parsePlan(broken)!.placement).toEqual({ ...plan.placement, byDoor: undefined });
+  });
+});
+
+describe('walls between the rooms of a floor', () => {
+  /** The walked rooms with the kitchen moved east by `gap` meters, and a door in each face of the wall. */
+  const rooms = (gap: number): PlacedRoom[] => {
+    const { living, kitchen } = walk();
+    const moved = placedPlan({ ...kitchen, openings: [door(2)] });
+    return [
+      { id: 'l', name: 'Living room', plan: placedPlan({ ...living, openings: [door(1)] }) },
+      { id: 'k', name: 'Kitchen', plan: { ...moved, corners: moved.corners.map(([x, y]): Vec2 => [x + gap, y]) } },
+    ];
+  };
+
+  it('finds the wall two rooms share and its thickness, with their door left open', () => {
+    const [wall] = wallsBetween(rooms(0.12));
+    expect(wall).toMatchObject({
+      rooms: ['l', 'k'],
+      names: ['Living room', 'Kitchen'],
+      thicknessM: 0.12,
+      taped: false,
+    });
+    // The living room's wall runs up x = 4 from y = 0; the door is at y = 1–1.8.
+    expect(wall.pieces).toHaveLength(2);
+    near(wall.pieces[0], [
+      [4, 0],
+      [4, 1],
+      [4.12, 1],
+      [4.12, 0],
+    ]);
+    near(wall.pieces[1], [
+      [4, 1.8],
+      [4, 3],
+      [4.12, 3],
+      [4.12, 1.8],
+    ]);
+  });
+
+  it('sees no wall where rooms touch, are too far apart, or only meet at a corner', () => {
+    expect(wallsBetween(rooms(0))).toEqual([]);
+    expect(wallsBetween(rooms(0.9))).toEqual([]);
+    const [living, kitchen] = rooms(0.12);
+    const corner = {
+      ...kitchen,
+      plan: { ...kitchen.plan, corners: kitchen.plan.corners.map(([x, y]): Vec2 => [x, y + 2.9]) },
+    };
+    expect(wallsBetween([living, corner])).toEqual([]);
+  });
+
+  it('takes a thickness taped at the door, and only for that wall', () => {
+    const [living, kitchen] = rooms(0.15);
+    const placed = { ...kitchen, byDoor: { room: 'l', thicknessM: 0.15 } };
+    expect(wallsBetween([living, placed])[0]).toMatchObject({ thicknessM: 0.15, taped: true });
+    const [, apart] = rooms(0.3);
+    expect(wallsBetween([living, { ...apart, byDoor: { room: 'l', thicknessM: 0.15 } }])[0]).toMatchObject({
+      thicknessM: 0.3,
+      taped: false,
+    });
+  });
+
+  it('draws the wall between rooms solid in the SVG and the DXF', () => {
+    const placed = rooms(0.12);
+    const solid = wallsBetween(placed).flatMap((w) => w.pieces);
+    const parts = placed.map((r) => ({ plan: r.plan, label: r.name }));
+    const svg = plansSvg(parts, { unit: 'cm', solid });
+    expect(svg).toContain('<g fill="#1d2430" stroke="none"><polygon points="400 0 400 100 412 100 412 0"/>');
+    expect(plansSvg(parts, { unit: 'cm' })).not.toContain('fill="#1d2430" stroke="none"');
+    const dxf = plansDxf(parts, solid);
+    expect(dxf.match(/\r\nSOLID\r\n/g)).toHaveLength(2);
+    // Corners 1, 2, 4, 3: (4, 0), (4, −1), (4.12, 0), (4.12, −1) with DXF's y up.
+    expect(dxf).toContain(
+      ' 10\r\n4\r\n 20\r\n0\r\n 30\r\n0\r\n 11\r\n4\r\n 21\r\n-1\r\n 31\r\n0\r\n 12\r\n4.12\r\n 22\r\n0\r\n',
+    );
+  });
+
+  it('follows a wall that is not square to the floor’s axes', () => {
+    const turn =
+      (deg: number) =>
+      (p: Vec2): Vec2 => {
+        const a = (deg * Math.PI) / 180;
+        return [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
+      };
+    const turned = rooms(0.2).map((r) => ({ ...r, plan: { ...r.plan, corners: r.plan.corners.map(turn(30)) } }));
+    const [wall] = wallsBetween(turned);
+    expect(wall.thicknessM).toBeCloseTo(0.2, 3);
+    expect(wall.pieces).toHaveLength(2);
   });
 });
 

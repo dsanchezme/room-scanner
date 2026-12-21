@@ -20,6 +20,17 @@ import { inward } from './plan-export';
  */
 
 export const FLOOR = {
+  /**
+   * Two walls of two rooms facing each other closer than this (meters) are one wall between
+   * them, of that thickness: the thickest inner wall of a house, an old load-bearing one.
+   */
+  maxWallM: 0.6,
+  /** …and at least this far apart: closer, the two faces are drawn as one line (rooms placed touching). */
+  minWallM: 0.03,
+  /** Facing means within this many degrees of opposite, and both ends at about the same distance. */
+  wallAngleDeg: 5,
+  /** Walls that face each other along less than this (meters) are a corner touching, not a wall. */
+  minWallOverlapM: 0.2,
   /** Two doorways said to be one may differ this much in width (meters) before the screen warns. */
   doorWidthMissM: 0.1,
   /** Two rooms overlapping more than this (square meters) were placed wrong: the tracking drifted. */
@@ -146,6 +157,115 @@ export function placeByDoor(
 /** Whether two doorways said to be one are about as wide: else the user likely picked the wrong one. */
 export function doorsAgree(a: Doorway, b: Doorway, cfg = FLOOR): boolean {
   return Math.abs(a.widthM - b.widthM) <= cfg.doorWidthMissM;
+}
+
+/**
+ * A wall between two rooms of the floor: a wall of one and a wall of the other facing each other
+ * across a gap no thicker than a wall (each room is traced along its own face of it).
+ */
+export interface WallBetween {
+  rooms: [string, string];
+  names: [string, string];
+  /** The gap between the two faces (meters): the wall's thickness, from the trace or taped at a door. */
+  thicknessM: number;
+  /** Taped at a door frame when one of the two rooms was placed against the other by a door (MEASURED). */
+  taped: boolean;
+  /**
+   * The solid wall between the two faces, as quadrilaterals around it (floor coordinates,
+   * meters): one piece between each two doors, arches or windows, which are left open.
+   */
+  pieces: Vec2[][];
+}
+
+const dot = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
+
+/** The stretches of [from, to] left once the intervals `cuts` are taken out (at least a centimeter each). */
+function without(from: number, to: number, cuts: [number, number][]): [number, number][] {
+  let parts: [number, number][] = [[from, to]];
+  for (const [c0, c1] of cuts) {
+    parts = parts.flatMap(([p0, p1]): [number, number][] => {
+      if (c1 <= p0 || c0 >= p1) return [[p0, p1]];
+      return [
+        [p0, Math.min(c0, p1)],
+        [Math.max(c1, p0), p1],
+      ].filter(([a, b]) => b - a >= 0.01) as [number, number][];
+    });
+  }
+  return parts;
+}
+
+/**
+ * The walls between the rooms of a floor: for every wall of one room, the walls of the others
+ * that run along it, facing it, a wall's thickness away (`FLOOR.minWallM`–`maxWallM`), along
+ * at least `minWallOverlapM`. The thickness is ESTIMATED, the trace's gap, unless one room was
+ * placed against the other by a door with a taped thickness and this is that wall (MEASURED).
+ */
+export function wallsBetween(rooms: readonly PlacedRoom[], cfg = FLOOR): WallBetween[] {
+  const cosFacing = Math.cos((cfg.wallAngleDeg * Math.PI) / 180);
+  const found: WallBetween[] = [];
+  for (let i = 0; i < rooms.length; i++) {
+    for (let j = i + 1; j < rooms.length; j++) {
+      const [ra, rb] = [rooms[i], rooms[j]];
+      const taped = [
+        ra.byDoor?.room === rb.id ? ra.byDoor : undefined,
+        rb.byDoor?.room === ra.id ? rb.byDoor : undefined,
+      ]
+        .map((d) => d?.thicknessM)
+        .find((v) => v !== undefined);
+      const ca = ra.plan.corners;
+      const cb = rb.plan.corners;
+      for (let wa = 0; wa < ca.length; wa++) {
+        const a0 = ca[wa];
+        const a1 = ca[(wa + 1) % ca.length];
+        const length = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]);
+        if (length < cfg.minWallOverlapM) continue;
+        const along: Vec2 = [(a1[0] - a0[0]) / length, (a1[1] - a0[1]) / length];
+        const nA = inward(ra.plan, wa);
+        for (let wb = 0; wb < cb.length; wb++) {
+          const b0 = cb[wb];
+          const b1 = cb[(wb + 1) % cb.length];
+          const nB = inward(rb.plan, wb);
+          if (dot(nA, nB) > -cosFacing) continue;
+          // How far each end of b is beyond wall a (outside room a), and where along a.
+          const out = (p: Vec2) => -dot([p[0] - a0[0], p[1] - a0[1]], nA);
+          const at = (p: Vec2) => dot([p[0] - a0[0], p[1] - a0[1]], along);
+          const [s0, s1] = [out(b0), out(b1)];
+          if (Math.min(s0, s1) < cfg.minWallM || Math.max(s0, s1) > cfg.maxWallM) continue;
+          const [t0, t1] = [Math.max(0, Math.min(at(b0), at(b1))), Math.min(length, Math.max(at(b0), at(b1)))];
+          if (t1 - t0 < cfg.minWallOverlapM) continue;
+          // Openings of either wall, as stretches along a, are left open through the wall.
+          const cuts: [number, number][] = [
+            ...ra.plan.openings.filter((o) => o.wall === wa).map((o): [number, number] => [o.fromM, o.toM]),
+            ...rb.plan.openings
+              .filter((o) => o.wall === wb)
+              .map((o): [number, number] => {
+                const [e0, e1] = openingEnds(cb, o);
+                return [Math.min(at(e0), at(e1)), Math.max(at(e0), at(e1))];
+              }),
+          ];
+          const onA = (t: number): Vec2 => [a0[0] + along[0] * t, a0[1] + along[1] * t];
+          // The point of b's face straight across from a's point at t.
+          const across = (t: number): Vec2 => {
+            const p = onA(t);
+            const s = dot([p[0] - b0[0], p[1] - b0[1]], nB) / dot(nA, nB);
+            return [p[0] - nA[0] * s, p[1] - nA[1] * s];
+          };
+          const pieces = without(t0, t1, cuts).map(([u0, u1]) => [onA(u0), onA(u1), across(u1), across(u0)]);
+          const gap = (s0 + s1) / 2;
+          // The taped value is the door's wall; another wall the two rooms share keeps the trace's gap.
+          const isTaped = taped !== undefined && Math.abs(gap - taped) <= 0.01;
+          found.push({
+            rooms: [ra.id, rb.id],
+            names: [ra.name, rb.name],
+            thicknessM: isTaped ? taped : round(gap, 3),
+            taped: isTaped,
+            pieces,
+          });
+        }
+      }
+    }
+  }
+  return found;
 }
 
 /** A space of a floor with its plan, if it has one. */

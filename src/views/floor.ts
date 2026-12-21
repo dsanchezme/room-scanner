@@ -8,6 +8,7 @@ import {
   placeByDoor,
   placedPlan,
   startFloor,
+  wallsBetween,
   type Doorway,
   type FloorSpace,
   type PlacedRoom,
@@ -42,10 +43,12 @@ export async function showFloor(app: HTMLElement, projectId: string, floor: stri
   const back = { href: href({ name: 'project', id: projectId }), label: projectName(project) };
   const area = facts.areaM2.toLocaleString(getLocale(), { maximumFractionDigits: 2 });
   const parts = joined.rooms.map((room) => ({ plan: room.plan, label: room.name }));
+  const walls = wallsBetween(joined.rooms);
+  const solid = walls.flatMap((wall) => wall.pieces);
   const redraw = () => showFloor(app, projectId, floor);
 
   const plan = joined.rooms.length
-    ? `<figure class="plan-figure">${plansSvg(parts, { unit: t('measures.unit') })}</figure>
+    ? `<figure class="plan-figure">${plansSvg(parts, { unit: t('measures.unit'), solid })}</figure>
       ${
         facts.overlapping.length
           ? `<ul class="warnings">${facts.overlapping
@@ -66,6 +69,23 @@ export async function showFloor(app: HTMLElement, projectId: string, floor: stri
         <h2 class="section-label">${t('floor.rooms')}</h2>
         ${joined.rooms.map(roomRow).join('')}
       </section>
+      ${
+        walls.length
+          ? `<section class="group">
+        <h2 class="section-label">${t('floor.innerWalls')}</h2>
+        <p class="muted small">${t('floor.innerWallsHint')}</p>
+        <div class="card"><dl class="plan-rows">${walls
+          .map((wall) => {
+            const cm = t('floor.thicknessValue', { cm: Math.round(wall.thicknessM * 100) });
+            const chip = wall.taped
+              ? `<span class="chip chip-measured">${t('chip.measured')} · ${cm}</span>`
+              : estimated(cm);
+            return `<dt>${escapeHtml(t('floor.innerWall', { a: wall.names[0], b: wall.names[1] }))}</dt><dd>${chip}</dd>`;
+          })
+          .join('')}</dl></div>
+      </section>`
+          : ''
+      }
       <div class="actions-row">
         <button class="primary" data-act="svg">${icons.download()} ${t('plan.downloadSvg')}</button>
         <button class="secondary" data-act="dxf">${icons.download()} ${t('plan.downloadDxf')}</button>
@@ -102,12 +122,12 @@ export async function showFloor(app: HTMLElement, projectId: string, floor: stri
       }),
     ];
     save(
-      new Blob([plansSvg(parts, { unit: t('measures.unit'), caption })], { type: 'image/svg+xml' }),
+      new Blob([plansSvg(parts, { unit: t('measures.unit'), caption, solid })], { type: 'image/svg+xml' }),
       fileName('svg'),
     );
   });
   app.querySelector('[data-act=dxf]')?.addEventListener('click', () => {
-    save(new Blob([plansDxf(parts)], { type: 'application/dxf' }), fileName('dxf'));
+    save(new Blob([plansDxf(parts, solid)], { type: 'application/dxf' }), fileName('dxf'));
   });
 
   app.querySelectorAll<HTMLButtonElement>('[data-take-out]').forEach((button) =>
@@ -284,11 +304,18 @@ function openPlaceSheet(
     list.hidden = !messages.length;
     list.innerHTML = messages.map((m) => `<li>${escapeHtml(m)}</li>`).join('');
     if ('error' in result) return;
-    const parts = [
-      ...placed.map((r) => ({ plan: r.plan, label: r.name })),
-      { plan: placedPlan({ ...room.plan, placement: result.placement }), label: room.name },
-    ];
-    $(sheet, '[data-role=preview]').innerHTML = plansSvg(parts, { unit: t('measures.unit') });
+    const moved: PlacedRoom = {
+      id: room.id,
+      name: room.name,
+      plan: placedPlan({ ...room.plan, placement: result.placement }),
+      byDoor: result.placement.byDoor,
+    };
+    const all = [...placed, moved];
+    const solid = wallsBetween(all).flatMap((wall) => wall.pieces);
+    $(sheet, '[data-role=preview]').innerHTML = plansSvg(
+      all.map((r) => ({ plan: r.plan, label: r.name })),
+      { unit: t('measures.unit'), solid },
+    );
   };
   form.addEventListener('input', preview);
   preview();
