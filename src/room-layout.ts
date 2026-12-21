@@ -49,6 +49,11 @@ export interface RoomLayout {
   center: [number, number];
   /** Room outline in the model frame (x z, meters), counter-clockwise. */
   outline: [number, number][];
+  /**
+   * A sloping ceiling (traced rooms only): its height above the floor at each point of
+   * `outline` (meters); `ceilingY` is then its highest point. Missing for a flat ceiling.
+   */
+  cornerHeights?: number[];
 }
 
 export const LAYOUT = {

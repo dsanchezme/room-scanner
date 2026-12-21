@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { ArPlace, ArRay } from '../src/ar';
 import type { Vec3 } from '../src/hull';
 import {
+  aimAtCornerTop,
   aimOnFloor,
   aimOnWalls,
   cornerAction,
   cornerFromSights,
   floorHeight,
+  heightAlongWall,
   onOneWall,
   openingAction,
   openingBetween,
@@ -416,6 +418,22 @@ describe('what the screen says', () => {
     expect(planGuide({ ...height, heightM: null })).toMatchObject({ message: 'plan.guide.noWall', canTap: false });
   });
 
+  it('guides through a sloping ceiling, corner by corner', () => {
+    const slope = { ...base, phase: 'height' as const, heightM: 2.45 };
+    const top = (usable: boolean) => ({ aim: { heightM: 1.2, missM: usable ? 0.05 : 0.8, usable } });
+    expect(planGuide({ ...slope, cornerTop: top(true) })).toMatchObject({
+      message: 'plan.guide.slopeMark',
+      canTap: true,
+    });
+    expect(planGuide({ ...slope, cornerTop: top(false) })).toMatchObject({
+      message: 'plan.guide.slopeAim',
+      canTap: false,
+    });
+    expect(planGuide({ ...slope, cornerTop: { aim: null } })).toMatchObject({ message: 'plan.guide.slopeAim' });
+    // Flat: the wall's top edge, as before.
+    expect(planGuide({ ...slope, cornerTop: null })).toMatchObject({ message: 'plan.guide.height' });
+  });
+
   it('guides through a door or window', () => {
     const openings = { ...base, phase: 'openings' as const };
     expect(planGuide({ ...openings, opening: 'start' })).toMatchObject({
@@ -575,5 +593,62 @@ describe('what the screen says, beyond the steps', () => {
       message: 'plan.guide.down',
       canTap: false,
     });
+  });
+});
+
+describe('a sloping ceiling', () => {
+  const floorY = -0.2;
+  const corner: Vec3 = [2, floorY, -1.5];
+  const eye: Vec3 = [0, floorY + 1.5, 0];
+
+  it('is as high over a corner as where the aim passes its vertical edge', () => {
+    const top = aimAtCornerTop(rayTo(eye, [2, floorY + 1.1, -1.5]), corner, floorY)!;
+    expect(top.heightM).toBeCloseTo(1.1, 6);
+    expect(top.missM).toBeCloseTo(0, 6);
+    expect(top.usable).toBe(true);
+    // A low knee wall under the roof is still a corner of the room.
+    expect(aimAtCornerTop(rayTo(eye, [2, floorY + 0.6, -1.5]), corner, floorY)!.usable).toBe(true);
+  });
+
+  it('takes a small miss of the edge, not another corner', () => {
+    const near = aimAtCornerTop(rayTo(eye, [2.1, floorY + 2.4, -1.5]), corner, floorY)!;
+    expect(near.usable).toBe(true);
+    expect(near.heightM).toBeGreaterThan(2.3);
+    const other = aimAtCornerTop(rayTo(eye, [2, floorY + 2.4, 1.5]), corner, floorY)!;
+    expect(other.usable).toBe(false);
+    expect(other.missM).toBeGreaterThan(PLAN.cornerTopMissM);
+  });
+
+  it('refuses an aim away from the corner, straight up, or at the floor', () => {
+    expect(aimAtCornerTop(rayTo(eye, [-2, floorY + 2, 1.5]), corner, floorY)).toBeNull();
+    expect(aimAtCornerTop({ origin: eye, direction: [0, 1, 0] }, corner, floorY)).toBeNull();
+    expect(aimAtCornerTop(rayTo(eye, [2, floorY + 0.1, -1.5]), corner, floorY)!.usable).toBe(false);
+  });
+
+  const heights = [2.6, 2.6, 1.2, 1.2];
+  const plan = toPlan(takeCorners(RECT), 2.6, [], 5, heights);
+
+  it('is kept with the plan, one height per corner, and read back', () => {
+    expect(plan.cornerHeightsM).toEqual(heights);
+    expect(parsePlan(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
+    expect(toPlan(takeCorners(RECT), 2.6, [], 5, [2.6, 1.2]).cornerHeightsM).toBeUndefined();
+    expect(toPlan(takeCorners(RECT), 2.6, [], 5).cornerHeightsM).toBeUndefined();
+  });
+
+  it('leaves a plan flat when its heights are damaged or do not match its corners', () => {
+    for (const bad of [[2.6, 2.6, 1.2], [2.6, 2.6, 1.2, -1], [2.6, 2.6, 1.2, 'x'], 'high']) {
+      const read = parsePlan({ ...plan, cornerHeightsM: bad });
+      expect(read).not.toBeNull();
+      expect(read!.cornerHeightsM).toBeUndefined();
+    }
+  });
+
+  it('gives its lowest and highest corner, and its height along a wall', () => {
+    expect(planFacts(plan).heightRangeCm).toEqual([120, 260]);
+    expect(planFacts(toPlan(takeCorners(RECT), 2.5)).heightRangeCm).toBeNull();
+    // Wall 1 runs from a 2.6 m corner to a 1.2 m one, 3 m long.
+    expect(heightAlongWall(plan, 1, 1.5)).toBeCloseTo(1.9, 6);
+    expect(heightAlongWall(plan, 0, 2)).toBeCloseTo(2.6, 6);
+    expect(heightAlongWall(toPlan(takeCorners(RECT), 2.5), 1, 1.5)).toBe(2.5);
   });
 });

@@ -152,9 +152,48 @@ describe('tracedRoom', () => {
   });
 });
 
+describe('tracedRoom under a sloping ceiling', () => {
+  // High (2.6 m) over the first long wall, low (1.2 m) over the other: the slope runs across the 3 m side.
+  const HEIGHTS = [2.6, 2.6, 1.2, 1.2];
+  /** The height the layout gives over each traced corner, in the trace's order. */
+  const heightsOverCorners = (t: SessionTrace) => {
+    const { layout } = tracedRoom(t, empty, [0], 2.4)!;
+    return t.corners.map((c) => {
+      const [x, , z] = toModel(layout, c);
+      const k = layout.outline.findIndex((q) => Math.hypot(q[0] - x, q[1] - z) < 1e-6);
+      return layout.cornerHeights![k];
+    });
+  };
+
+  it('keeps each corner its height, whichever way the room was traced', () => {
+    expect(heightsOverCorners(trace({ cornerHeightsM: HEIGHTS }))).toEqual(HEIGHTS);
+    const reversed = trace({ corners: [...ROOM].reverse().map(session), cornerHeightsM: [...HEIGHTS].reverse() });
+    expect(heightsOverCorners(reversed)).toEqual([...HEIGHTS].reverse());
+  });
+
+  it("is as high as its highest corner; a taped height stays the room's height", () => {
+    const { layout } = tracedRoom(trace({ cornerHeightsM: HEIGHTS }), empty, [0], 2.4)!;
+    expect(layout.ceilingY).toBeCloseTo(FLOOR_Y + 2.6);
+    expect(layout.heightTaped).toBe(true);
+    expect(tracedRoom(trace(), empty, [0], null)!.layout.cornerHeights).toBeUndefined();
+  });
+
+  it('ends a door or window at the ceiling over it', () => {
+    const room = tracedRoom(trace({ cornerHeightsM: HEIGHTS }), empty, [0], null)!;
+    const w = room.openings!.flat().find((o) => o.kind === 'window')!;
+    // Wall 1 falls from 2.6 to 1.2 m over 3 m: 1.807 m at the window's far end, 1.7 m along.
+    expect(w.bottom + w.height).toBeCloseTo(2.6 - (1.4 * 1.7) / 3, 3);
+    const d = room.openings!.flat().find((o) => o.kind === 'door')!;
+    expect(d.height).toBeCloseTo(2.05);
+  });
+});
+
 describe('parseTrace', () => {
   it('reads a stored trace back', () => {
     expect(parseTrace(JSON.parse(JSON.stringify(trace())))).toEqual(trace());
+    const sloped = trace({ cornerHeightsM: [2.6, 2.6, 1.2, 1.2] });
+    expect(parseTrace(JSON.parse(JSON.stringify(sloped)))).toEqual(sloped);
+    expect(parseTrace({ ...sloped, cornerHeightsM: [2.6, 1.2] })!.cornerHeightsM).toBeUndefined();
   });
 
   it('rejects what is not a trace', () => {

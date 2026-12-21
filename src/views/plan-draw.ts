@@ -43,7 +43,7 @@ export async function openPlanDraw(root: HTMLElement, room: Room, onExit: () => 
   ar.end();
   const trace = outcome.action === 'skip' ? null : outcome.trace;
   if (!trace) return onExit();
-  room.plan = toPlan(trace.corners, trace.heightM, trace.openings);
+  room.plan = toPlan(trace.corners, trace.heightM, trace.openings, Date.now(), trace.cornerHeightsM);
   await saveRoom(room);
   location.hash = href({ name: 'plan', id: room.id });
 }

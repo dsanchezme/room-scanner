@@ -1735,7 +1735,8 @@ progress {
   display: none;
 }
 .plan-draw .kind-toggle,
-.plan-draw .corner-toggle {
+.plan-draw .corner-toggle,
+.plan-draw .ceiling-toggle {
   background: rgba(0, 0, 0, 0.35);
 }
 /* Realigning the outline: offered once two corners are marked, and pressed on when the tracking was lost. */
@@ -1750,6 +1751,7 @@ progress {
 }
 .plan-draw .realign[hidden],
 .plan-draw .corner-toggle[hidden],
+.plan-draw .ceiling-toggle[hidden],
 .plan-draw .kind-toggle[hidden],
 .plan-draw .cap-button[hidden] {
   display: none;

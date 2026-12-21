@@ -206,6 +206,54 @@ describe('buildRoomModel', () => {
     expect(result.warnings).toEqual([]);
   }, 120_000);
 
+  it('follows a sloping ceiling traced corner by corner', () => {
+    const corners: [number, number][] = [
+      [0, 0],
+      [ROOM.length, 0],
+      [ROOM.length, ROOM.width],
+      [0, ROOM.width],
+    ];
+    // Full height over the door's wall, 1.6 m over the far one: the window's wall slopes.
+    const cornerHeightsM = [2.5, 2.5, 1.6, 1.6];
+    const trace = {
+      floorY: toSession([0, 0, 0])[1],
+      corners: corners.map(([x, z]) => toSession([x, 0, z])),
+      heightM: 2.5,
+      cornerHeightsM,
+      openings: [
+        { kind: 'door' as const, wall: 0, fromM: DOOR.x0, toM: DOOR.x1, bottomM: 0, topM: DOOR.top },
+        {
+          kind: 'window' as const,
+          wall: 1,
+          fromM: WINDOW.z0,
+          toM: WINDOW.z1,
+          bottomM: WINDOW.bottom,
+          topM: WINDOW.top,
+        },
+      ],
+      openingsMarked: true,
+    };
+    const { glb, result } = buildRoomModel(capture(shots.length), shots, { ...options, trace });
+    near(result.dimensions.height.valueCm, 250, 1);
+    const tops = result.walls.map((w) => w.heights!.map((h) => Math.round(h * 100)));
+    expect(tops.flat().sort()).toEqual([160, 160, 160, 160, 250, 250, 250, 250]);
+    expect(tops.filter(([a, b]) => a !== b)).toHaveLength(2);
+    // The window ends under the ceiling: 2.5 m falling to 1.6 m over 3.4 m, at 2.2 m along.
+    const win = result.openings.find((o) => o.kind === 'window')!;
+    near(win.bottom * 100 + win.height.valueCm!, 250 - (90 * WINDOW.z1) / ROOM.width, 1);
+    near(result.openings.find((o) => o.kind === 'door')!.height.valueCm, DOOR.top * 100, 1);
+    // The ceiling in the GLB slopes from 1.6 to 2.5 m.
+    const { json } = readGlb(glb);
+    const materials = (json.materials as { name: string }[]).map((m) => m.name);
+    const primitives = (
+      json.meshes as { primitives: { material: number; attributes: { POSITION: number } }[] }[]
+    ).flatMap((m) => m.primitives);
+    const ceiling = primitives.find((p) => materials[p.material] === 'ceiling')!;
+    const accessor = (json.accessors as { min: number[]; max: number[] }[])[ceiling.attributes.POSITION];
+    expect(accessor.min[1]).toBeCloseTo(1.6, 2);
+    expect(accessor.max[1]).toBeCloseTo(2.5, 2);
+  }, 120_000);
+
   it('finds the walls in the photos when the trace cannot be a room', () => {
     const point = toSession([1, 0, 1]);
     const trace = {

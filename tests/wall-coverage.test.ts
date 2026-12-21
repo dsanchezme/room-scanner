@@ -152,6 +152,17 @@ describe('coverage of a traced room', () => {
     expect(coverage.share({ kind: 'wall', wall: 1 })).toBe(0);
   });
 
+  it('counts a wall only up to a sloping ceiling', () => {
+    // 2.5 m high over the wall at z = −1.5, 1 m over the one at z = 1.5.
+    const sloped = RoomCoverage.of({ ...RECT, cornerHeightsM: [2.5, 2.5, 1, 1] }, false)!;
+    const flat = RoomCoverage.of(RECT, false)!;
+    for (const coverage of [sloped, flat]) alongWalls(coverage, -50);
+    // Looking down from a meter away sees the low wall whole, but not a full-height one.
+    expect(sloped.state({ kind: 'wall', wall: 2 })).toBe('done');
+    expect(flat.share({ kind: 'wall', wall: 2 })).toBeLessThan(0.6);
+    expect(sloped.share({ kind: 'wall', wall: 0 })).toBeLessThan(0.6);
+  });
+
   it('has no ceiling outdoors, and counts without a traced height', () => {
     const outdoor = RoomCoverage.of(
       trace(

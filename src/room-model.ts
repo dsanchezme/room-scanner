@@ -15,7 +15,7 @@ import {
 import { PhoneProcessError, type PhoneCapture, type PhoneModel, type RgbaImage } from './phone-object';
 import { encodeRgbPng } from './png';
 import { directionToModel, findLayout, RoomLayoutError, toModel, type RoomLayout } from './room-layout';
-import { flatGeometry, panelGeometry, wallGeometry, type PartGeometry, type WallHole } from './room-mesh';
+import { flatGeometry, heightOver, panelGeometry, wallGeometry, type PartGeometry, type WallHole } from './room-mesh';
 import { findOpenings, wallEvidence, type FoundOpening } from './room-openings';
 import { tracedRoom, type SessionTrace } from './room-trace';
 import { mergeCloud, triangulateWalk, type RoomCloud } from './room-points';
@@ -23,6 +23,7 @@ import {
   flatImage,
   insidePolygon,
   wallImage,
+  wallTopAt,
   type SurfaceImage,
   type TextureView,
   type WallRect,
@@ -93,13 +94,39 @@ const WALL_SUPPORT = 0.6;
 
 const cm = (m: number) => Math.round(m * 100);
 
-/** The walls round an outline (counter-clockwise), each from one corner to the next. */
-export function wallsOf(outline: readonly [number, number][], height: number): WallRect[] {
-  return outline.map((a, k) => ({
-    a: [a[0], a[1]],
-    b: [...outline[(k + 1) % outline.length]] as [number, number],
-    height,
-  }));
+/**
+ * The walls round an outline (counter-clockwise), each from one corner to the next. Under a
+ * sloping ceiling (`cornerHeights`, one per outline point) each wall is as high as the ceiling
+ * over its two ends, its `height` the higher of them.
+ */
+export function wallsOf(
+  outline: readonly [number, number][],
+  height: number,
+  cornerHeights?: readonly number[],
+): WallRect[] {
+  return outline.map((a, k) => {
+    const next = (k + 1) % outline.length;
+    const top: [number, number] | null = cornerHeights ? [cornerHeights[k], cornerHeights[next]] : null;
+    return {
+      a: [a[0], a[1]],
+      b: [...outline[next]] as [number, number],
+      height: top ? Math.max(...top) : height,
+      ...(top ? { top } : {}),
+    };
+  });
+}
+
+/**
+ * Openings cut down to the wall they are in: under a sloping ceiling a door or window ends at
+ * the wall's top over it. One with nothing left under the top is dropped.
+ */
+function underWallTops(found: readonly FoundOpening[][], walls: readonly WallRect[]): FoundOpening[][] {
+  return found.map((list, k) =>
+    list.flatMap((o) => {
+      const top = Math.min(o.bottom + o.height, wallTopAt(walls[k], o.offset), wallTopAt(walls[k], o.offset + o.width));
+      return top - o.bottom >= 0.05 ? [{ ...o, height: top - o.bottom }] : [];
+    }),
+  );
 }
 
 /** A camera in the model frame. */
@@ -263,7 +290,8 @@ export function buildRoomModel(
     throw error;
   }
   const height = layout.ceilingY - layout.floorY;
-  const walls = wallsOf(layout.outline, height);
+  const sloped = layout.cornerHeights;
+  const walls = wallsOf(layout.outline, height, sloped);
   report('walls', 1);
 
   // 3. Straight-on pictures of every surface.
@@ -278,7 +306,7 @@ export function buildRoomModel(
     return image;
   });
   const floorImage = flatImage(layout.outline, walls, 0, views);
-  const ceilingImage = flatImage(layout.outline, walls, height, views);
+  const ceilingImage = flatImage(layout.outline, walls, sloped ? heightOver(layout.outline, sloped) : height, views);
   // A finer look at the middle of the floor (up to 2 × 2 m), for its tiles or planks.
   const floorDetail = flatImage(layout.outline, walls, 0, views, FLOOR_DETAIL_TEXEL, middleArea(layout.outline));
   report('texture', 1);
@@ -286,13 +314,15 @@ export function buildRoomModel(
   // 4. Doors and windows.
   report('openings', 0);
   const model = cloudToModel(layout, cloud);
-  const found: FoundOpening[][] =
+  const found: FoundOpening[][] = underWallTops(
     traced?.openings ??
-    walls.map((wall, k) => {
-      const list = findOpenings(wall, wallImages[k], wallEvidence(wall, model.points, model.origins));
-      report('openings', (k + 1) / walls.length);
-      return list;
-    });
+      walls.map((wall, k) => {
+        const list = findOpenings(wall, wallImages[k], wallEvidence(wall, model.points, model.origins));
+        report('openings', (k + 1) / walls.length);
+        return list;
+      }),
+    walls,
+  );
   report('openings', 1);
 
   // 5. Colors: each surface's own, white-balanced against the ceiling; doors' leaves; glass.
@@ -340,7 +370,8 @@ export function buildRoomModel(
     id: `wall-${k + 1}`,
     a: [round3(w.a[0]), round3(w.a[1])],
     b: [round3(w.b[0]), round3(w.b[1])],
-    height: round3(height),
+    height: round3(w.height),
+    ...(w.top ? { heights: [round3(w.top[0]), round3(w.top[1])] as [number, number] } : {}),
     length: { valueCm: cm(Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1])), status: 'ESTIMATED' },
   }));
   const counters = { door: 0, window: 0 };
@@ -426,7 +457,7 @@ export function buildRoomModel(
   const part = (name: string, g: PartGeometry, image: RgbaImage): TexturedPart => ({ name, ...g, png: png(image) });
   const parts: TexturedPart[] = [
     part('floor', flatGeometry(layout.outline, 0, 'up', box), patternImage(pattern, box)),
-    part('ceiling', flatGeometry(layout.outline, height, 'down', box), solidImage(ceilingColor)),
+    part('ceiling', flatGeometry(layout.outline, sloped ?? height, 'down', box), solidImage(ceilingColor)),
     ...walls.map((w, k) => part(modelWalls[k].id, wallGeometry(w, holes[k]), solidImage(wallColors[k]))),
     ...openings.map((o, i) => {
       const { k, j } = placed[i];

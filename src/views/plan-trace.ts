@@ -2,6 +2,7 @@ import { cameraCenter, turnRate, worldRay, type ArRay } from '../ar';
 import type { ArSession } from '../ar-session';
 import type { Vec3 } from '../hull';
 import {
+  aimAtCornerTop,
   aimOnFloor,
   aimOnWalls,
   cornerAction,
@@ -17,6 +18,7 @@ import {
   realignment,
   segmentOnScreen,
   trackingJumped,
+  type CornerTop,
   type FloorAim,
   type Opening,
   type OpeningKind,
@@ -42,7 +44,8 @@ import type { SessionTrace } from '../room-trace';
  * fast is warned about before the tracking loses itself; when it does lose itself (or jumps), the
  * outline can be realigned by aiming again at the last two corners. Leaving before the outline is
  * closed keeps its corners in memory (`draftKey`), and the next trace of that room goes on from
- * them once they are realigned the same way.
+ * them once they are realigned the same way. Under a sloping ceiling the height is taken at each
+ * corner, by aiming at the top of its vertical edge.
  */
 
 /** An outline left before it was closed: its floor and corners, in the space of the session it was traced in. */
@@ -107,6 +110,10 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
           <button role="radio" aria-checked="true" data-corner="visible">${t('plan.cornerVisible')}</button>
           <button role="radio" aria-checked="false" data-corner="hidden">${t('plan.cornerHidden')}</button>
         </div>
+        <div class="segmented ceiling-toggle" role="radiogroup" aria-label="${t('plan.ceilingKind')}" hidden>
+          <button role="radio" aria-checked="true" data-ceiling="flat">${t('plan.ceilingFlat')}</button>
+          <button role="radio" aria-checked="false" data-ceiling="sloped">${t('plan.ceilingSloped')}</button>
+        </div>
         <div class="segmented kind-toggle" role="radiogroup" aria-label="${t('plan.openingKind')}" hidden>
           <button role="radio" aria-checked="true" data-kind="door">${t('plan.door')}</button>
           <button role="radio" aria-checked="false" data-kind="window">${t('plan.window')}</button>
@@ -128,6 +135,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const undoButton = $<HTMLButtonElement>(layer, '[data-act=undo]');
   const kindToggle = $(layer, '.kind-toggle');
   const cornerToggle = $(layer, '.corner-toggle');
+  const ceilingToggle = $(layer, '.ceiling-toggle');
   const realignButton = $<HTMLButtonElement>(layer, '[data-act=realign]');
   const flash = $(layer, '.flash');
 
@@ -136,6 +144,9 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   let floorY = 0;
   const corners: Vec3[] = [];
   let heightM: number | null = null;
+  // A sloping ceiling: its height over each corner, taken in the corners' order.
+  let slopedCeiling = false;
+  const cornerHeights: number[] = [];
   const openings: Opening[] = [];
   let openingKind: OpeningKind = 'door';
   let openingStart: WallAim | null = null;
@@ -149,6 +160,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   let floorAim: FloorAim | null = null;
   let wallAim: WallAim | null = null;
   let sightCorner: SightCorner | null = null;
+  let cornerTop: CornerTop | null = null;
   // Watching the tracking: how fast the phone turns, and whether it lost itself or jumped.
   let turnFrom: TrackedPose | null = null;
   let turnDps = 0;
@@ -163,13 +175,21 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   let shownMessage: string | null = null;
 
   const closed = () => phase === 'height' || phase === 'openings';
+  /** Whether every corner of a sloping ceiling has its height. */
+  const slopeTaken = () => slopedCeiling && corners.length > 0 && cornerHeights.length === corners.length;
   const traced = (openingsMarked: boolean): SessionTrace => ({
     floorY,
     corners: corners.map((c): Vec3 => [c[0], c[1], c[2]]),
     heightM,
+    ...(slopeTaken() ? { cornerHeightsM: [...cornerHeights] } : {}),
     openings: [...openings],
     openingsMarked,
   });
+  /** Drops the ceiling's height, flat or sloping. */
+  const clearHeight = () => {
+    heightM = null;
+    cornerHeights.length = 0;
+  };
 
   let settle: (outcome: TraceOutcome) => void = () => undefined;
   const outcome = new Promise<TraceOutcome>((resolve) => (settle = resolve));
@@ -256,6 +276,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const updateButtons = () => {
     kindToggle.hidden = phase !== 'openings' || !!realigning;
     cornerToggle.hidden = phase !== 'corners' || !!realigning;
+    ceilingToggle.hidden = phase !== 'height' || !!realigning;
     realignButton.hidden = phase === 'floor' || !!realigning || corners.length < 2;
     realignButton.classList.toggle('attention', suspect);
     if (realigning) {
@@ -286,14 +307,16 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       mainButton.textContent = t(
         closes ? 'plan.close' : hiddenCorner && !firstSight ? 'plan.markSight' : 'plan.addCorner',
       );
-    } else if (phase === 'height') mainButton.textContent = t('plan.setHeight');
+    } else if (phase === 'height') mainButton.textContent = t(slopedCeiling ? 'plan.markTop' : 'plan.setHeight');
     else if (phase === 'openings') mainButton.textContent = t(openingStart ? 'plan.markEnd' : 'plan.markStart');
     phaseLabel.textContent =
       phase === 'corners'
         ? t('plan.corners', { count: corners.length })
         : phase === 'openings'
           ? t('plan.openings', { count: openings.length })
-          : t(`plan.phase.${phase}`);
+          : phase === 'height' && slopedCeiling
+            ? t('plan.slopeCorner', { n: Math.min(cornerHeights.length + 1, corners.length), total: corners.length })
+            : t(`plan.phase.${phase}`);
   };
 
   const closeOutline = () => {
@@ -323,6 +346,14 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       // Most corners are in view: after a hidden one, the next is taken on the floor again.
       setHiddenCorner(false);
       pulse();
+    } else if (phase === 'height' && slopedCeiling) {
+      if (!cornerTop?.usable) return;
+      cornerHeights.push(Math.round(cornerTop.heightM * 1000) / 1000);
+      pulse();
+      if (slopeTaken()) {
+        heightM = Math.max(...cornerHeights);
+        setPhase('openings');
+      }
     } else if (phase === 'height' && wallAim) {
       heightM = wallAim.heightM;
       pulse();
@@ -364,7 +395,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
         // Start over: the earlier outline is dropped.
         corners.length = 0;
         openings.length = 0;
-        heightM = null;
+        clearHeight();
         setPhase('corners');
       }
       realigning = null;
@@ -373,20 +404,24 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     }
     if (offersSkip()) finish({ action: 'skip' });
     else if (phase === 'corners' && corners.length >= 3) closeOutline();
-    else if (phase === 'height') setPhase('openings');
-    else if (phase === 'openings' && !openingStart) finish({ action: 'done', trace: traced(true) });
+    else if (phase === 'height') {
+      // Skipped: no height, flat or sloping.
+      clearHeight();
+      setPhase('openings');
+    } else if (phase === 'openings' && !openingStart) finish({ action: 'done', trace: traced(true) });
   });
 
   undoButton.addEventListener('click', () => {
     if (realigning) realigning.picks.pop();
     else if (phase === 'corners' && firstSight) firstSight = null;
     else if (phase === 'corners') corners.pop();
+    else if (phase === 'height' && cornerHeights.length) cornerHeights.pop();
     else if (phase === 'height') setPhase('corners');
     else if (phase === 'openings') {
       if (openingStart) openingStart = null;
       else if (openings.length) openings.pop();
       else {
-        heightM = null;
+        clearHeight();
         setPhase(outdoor ? 'corners' : 'height');
       }
     }
@@ -409,6 +444,17 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       b.setAttribute('aria-checked', String((b.dataset.corner === 'hidden') === hidden));
     }
   }
+
+  ceilingToggle.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ceiling]');
+    if (!button) return;
+    slopedCeiling = button.dataset.ceiling === 'sloped';
+    cornerHeights.length = 0;
+    for (const b of ceilingToggle.querySelectorAll('[data-ceiling]')) {
+      b.setAttribute('aria-checked', String(b === button));
+    }
+    updateButtons();
+  });
 
   kindToggle.addEventListener('click', (e) => {
     const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-kind]');
@@ -460,6 +506,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     const floorKnown = phase !== 'floor' && (!realigning || realigning.floorKnown);
     floorAim = ray && floorKnown ? aimOnFloor(ray, floorY) : null;
     wallAim = ray && closed() && !realigning ? aimOnWalls(ray, corners, floorY) : null;
+    const slopeAiming = phase === 'height' && slopedCeiling && !realigning && !slopeTaken();
+    cornerTop = slopeAiming && ray ? aimAtCornerTop(ray, corners[cornerHeights.length], floorY) : null;
     const sighting = phase === 'corners' && hiddenCorner && !realigning;
     sightCorner = sighting && firstSight && ray ? cornerFromSights(firstSight, ray, floorY) : null;
     const cornerPoint = sighting
@@ -477,6 +525,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       aim: floorAim,
       action,
       heightM: wallAim?.heightM ?? null,
+      cornerTop: slopeAiming ? { aim: cornerTop } : null,
       opening: wallAim ? openingAction(openingStart, wallAim, corners, openingKind, openings.length) : null,
       turnDps,
       sight: !sighting ? null : firstSight && sightCorner ? { step: 'second', corner: sightCorner } : { step: 'first' },
@@ -517,6 +566,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     if (phase === 'corners' && point && corners.length) {
       return t('plan.readout', { cm: cm(flatDistance(corners.at(-1)!, point)) });
     }
+    if (phase === 'height' && slopedCeiling) return cornerTop ? t('plan.readout', { cm: cm(cornerTop.heightM) }) : '';
     if (phase === 'height' && wallAim) return t('plan.readout', { cm: cm(wallAim.heightM) });
     const o =
       phase === 'openings' && wallAim && openingStart
@@ -548,14 +598,22 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     };
     const up = (p: Vec3, by: number): Vec3 => [p[0], p[1] + by, p[2]];
     const accent = '#ffb020';
+    // The ceiling over each corner: one height, or a sloping ceiling's heights as they are taken.
+    const topOf = (i: number) => (slopedCeiling ? (cornerHeights[i] ?? null) : heightM);
+    const ceilingLine = 'rgba(255,255,255,0.7)';
     corners.forEach((c, i) => {
+      const j = (i + 1) % corners.length;
       const next = corners[i + 1] ?? (closed() ? corners[0] : null);
       if (next) line(c, next, accent, 4);
-      if (heightM != null) {
-        line(c, up(c, heightM), 'rgba(255,255,255,0.7)', 2);
-        if (next) line(up(c, heightM), up(next, heightM), 'rgba(255,255,255,0.7)', 2);
-      }
+      const [top, nextTop] = [topOf(i), topOf(j)];
+      if (top != null) line(c, up(c, top), ceilingLine, 2);
+      if (next && top != null && nextTop != null) line(up(c, top), up(next, nextTop), ceilingLine, 2);
     });
+    if (phase === 'height' && slopedCeiling && !slopeTaken()) {
+      // The corner whose top is aimed at now: its vertical edge, up to a high ceiling.
+      const c = corners[cornerHeights.length];
+      line(c, up(c, PLAN.maxHeightM / 2), accent, 3, [8, 6]);
+    }
     const next = hiddenCorner
       ? sightCorner?.usable
         ? sightCorner.point
