@@ -5,13 +5,15 @@ import { ArSession, type ArNow } from '../ar-session';
 import { analyzePixels, THUMB_H, THUMB_W } from '../quality';
 import { kindOf, WALK_PROFILE } from '../kinds';
 import { toPlan } from '../floor-plan';
-import { decideWalk, lookOf, plainStreak, WalkCoverage } from '../walk';
+import { decideWalk, lookOf, plainStreak, WalkCoverage, type WalkBand } from '../walk';
+import { RoomCoverage, type CoverTarget } from '../wall-coverage';
 import { t } from '../i18n';
 import { $ } from '../html';
 import { icons, spinner } from '../ui';
 import { showCoach } from './coach';
 import { confirmStartOver, showFailure, toJpeg } from './ar-capture';
 import { traceRoom } from './plan-trace';
+import { drawCoverageMap } from './walk-map';
 
 /**
  * Capture screen for a room walked round with AR tracking (`walk` pattern). The user walks slowly
@@ -24,7 +26,9 @@ import { traceRoom } from './plan-trace';
  *
  * The walk starts by tracing the room (`plan-trace.ts`), which can be skipped: its corners,
  * height, doors and windows share the photos' space, so the processing takes the walls from them
- * (`room-trace.ts`) and the space gets its floor plan too.
+ * (`room-trace.ts`) and the space gets its floor plan too. With a trace, the walls are known
+ * before the first photo: what the photos have seen is counted per wall, floor and ceiling
+ * (`wall-coverage.ts`) and shown on a small plan, so the user sees which wall still needs photos.
  */
 
 const DECISION_MS = 150;
@@ -45,6 +49,7 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
         <span class="cap-chip"><span class="spot-label"></span></span>
         <span class="round-spacer"></span>
       </div>
+      <canvas class="walk-map" role="img" aria-label="${t('walk.map')}" hidden></canvas>
       <div class="guide" role="status">${spinner()}<span class="msg">${t('arCapture.starting')}</span></div>
       <div class="cap-bottom">
         <div class="progress-row"><div class="progress"><div class="bar"></div></div></div>
@@ -109,13 +114,19 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
   let previous: ArNow | null = null;
   const textures: number[] = [];
   const coverage = new WalkCoverage();
+  // With a trace, what is seen is counted per wall, floor and ceiling instead.
+  const roomCoverage = trace ? RoomCoverage.of(trace, kindOf(room) === 'outdoor') : null;
+  const map = $<HTMLCanvasElement>(root, '.walk-map');
+  map.hidden = !roomCoverage;
+  const missing = (): WalkBand | 'wall' | null => (roomCoverage ? bandOf(roomCoverage.missing()) : coverage.missing());
   // Surfaces found between photos, kept with the next one.
   const between = new HitCollector();
 
   const update = () => {
     label.textContent = t('walk.count', { count });
-    bar.style.width = `${Math.round(coverage.progress() * 100)}%`;
-    finishButton.classList.toggle('highlight', coverage.missing() === null && count >= WALK_MIN_SHOTS);
+    bar.style.width = `${Math.round((roomCoverage ?? coverage).progress() * 100)}%`;
+    finishButton.classList.toggle('highlight', missing() === null && count >= WALK_MIN_SHOTS);
+    if (roomCoverage && trace) drawCoverageMap(map, trace, roomCoverage, ar.now?.place ?? last);
   };
 
   const exit = async () => {
@@ -159,6 +170,7 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
       lastShotAt = performance.now();
       textures.push(stats.texture);
       coverage.add(frame.place);
+      roomCoverage?.add(frame.place);
       count++;
       update();
       flash.classList.remove('on');
@@ -186,8 +198,9 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
       rotationRateDps: rate,
       msSinceLastShot: performance.now() - lastShotAt,
       plainInARow: plainStreak(textures),
-      missing: coverage.missing(),
+      missing: missing(),
     });
+    if (roomCoverage && trace && running) drawCoverageMap(map, trace, roomCoverage, place);
     if (!running) return;
     msg.textContent = t(decision.message);
     if (decision.shoot) await shoot(true, null);
@@ -204,4 +217,9 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
     }
     await sleep(DECISION_MS);
   }
+}
+
+/** What the small plan's coverage asks for, as the walk's guidance words it. */
+function bandOf(target: CoverTarget | null): WalkBand | 'wall' | null {
+  return target === null ? null : target.kind;
 }

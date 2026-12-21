@@ -8,7 +8,7 @@ Everything is free: the app is a static site with no server, photos stay on the 
 
 ## How it works
 
-1. **Guided capture (phone).** On Android phones with ARCore, first trace the room (tap its corners, then its doors and windows; it can be skipped), then walk round it with augmented reality: photos are taken automatically as you move, each with its exact position in meters. Other phones capture like a photosphere: aim the reticle at each dot and the photo is taken automatically, from a few places in the room. See [docs/architecture.md](docs/architecture.md).
+1. **Guided capture (phone).** On Android phones with ARCore, first trace the room (tap its corners, then its doors and windows; it can be skipped), then walk round it with augmented reality: photos are taken automatically as you move, each with its exact position in meters, and a small plan of the traced room shows in red the walls still missing. Other phones capture like a photosphere: aim the reticle at each dot and the photo is taken automatically, from a few places in the room. See [docs/architecture.md](docs/architecture.md).
 2. **Guided measurements.** Per space: length, width and ceiling height, door width and floor diagonal. With augmented reality the scale comes from the tracking and tape values are optional (they check it); a photosphere needs length, width and height. Anything not measured is exported as `PENDING`; measurements are never invented.
 3. **Export.** A `.zip` with `photos/` and `manifest.json` (measurements, per-photo sensor data and, with augmented reality, each photo's camera pose and lens), shared to the PC.
 4. **Processing on the phone or a PC.** On the phone, with no PC: objects, and rooms walked with augmented reality, which come out with walls, floor, ceiling, doors and windows; when the walk began with a trace, the walls and openings are the traced ones (see [first real test](docs/room-phone-field-test.md)). On a PC, a free engine installed once with a double-click (COLMAP + OpenMVS; NVIDIA GPU when present, CPU otherwise). It reconstructs the space, scales it with the tape measurements and finds large furniture as boxes. With the app open on the PC it processes new captures from Google Drive on its own and puts the model back in Drive for the phone. See [docs/pc-engine.md](docs/pc-engine.md).
@@ -34,64 +34,65 @@ npm run check        # everything CI runs: lint, format check, tests, build
 
 Project layout:
 
-| Path                             | Purpose                                                      |
-| -------------------------------- | ------------------------------------------------------------ |
-| `src/main.ts`                    | App shell: fonts, service worker, route switch               |
-| `src/router.ts`                  | Pure hash routes (`#/`, `#/project/:id`, `#/space/:id`, …)   |
-| `src/status.ts`                  | Pure space status: capture progress, steps, next step        |
-| `src/ui.ts`                      | Shared UI parts: tab bar, top bar, chips, sheets, menus      |
-| `src/views/`                     | One module per screen (projects, project, space, …)          |
-| `src/diagrams.ts`                | Pure SVG drawings that show what each measure is             |
-| `src/format.ts`                  | Pure number formatting (bytes)                               |
-| `src/kinds.ts`                   | Space kinds and how each one is captured                     |
-| `src/capture.ts`                 | Capture screen: camera, sensors, auto shutter                |
-| `src/guidance.ts`                | Pure capture rules: when to shoot and what to tell the user  |
-| `src/spots.ts`                   | Capture places and their sphere of target dots               |
-| `src/overlay.ts`                 | AR-style overlay: dots and reticle over the camera preview   |
-| `src/quality.ts`                 | Sharpness, texture, glare and novelty metrics                |
-| `src/sensors.ts`                 | Compass, tilt, rotation speed and step detection             |
-| `src/db.ts`                      | IndexedDB persistence (projects, spaces, measures, photos)   |
-| `src/export.ts`                  | Archive format (`manifest.json` + photos)                    |
-| `src/drive.ts`                   | Google Drive client: resumable, chunked upload with retry    |
-| `src/sync.ts`                    | Merge rules that keep projects in step across devices        |
-| `src/archive-import.ts`          | Reads photos back out of a capture .zip                      |
-| `src/google-auth.ts`             | Optional Google sign-in (Identity Services, `drive.file`)    |
-| `src/i18n.ts`                    | All UI strings in Spanish and English                        |
-| `src/model-format.ts`            | Pure processed-model format shared by engine and viewer      |
-| `src/glb.ts`                     | Pure GLB container reading and writing                       |
-| `src/furniture.ts`               | Pure furniture-box rules (move, turn, keep inside the room)  |
-| `src/objects.ts`                 | Pure: the object library (objects outside projects)          |
-| `src/orbit.ts`                   | Pure guidance for scanning an object (walking around it)     |
-| `src/selection.ts`               | Pure: choosing the object by tapping it, following it        |
-| `src/outline.ts`                 | Pure: the outline and detector models' answers               |
-| `src/outline-worker.ts`          | Outline and detector models (MediaPipe) in a worker          |
-| `src/png.ts`                     | Pure: object outlines as PNG files (app and engine)          |
-| `src/hand.ts`                    | Pure guidance for scanning a small object in the hand        |
-| `src/features.ts`                | Pure: corners in a photo, matched between photos             |
-| `src/turntable.ts`               | Pure: how far an object turned in the hand between photos    |
-| `src/hand-object.ts`             | Pure: a model of an object turned in the hand, on the phone  |
-| `src/ar.ts`, `src/ar-session.ts` | AR tracking (WebXR): camera poses, hit tests                 |
-| `src/walk.ts`                    | Pure guidance for walking a room with AR                     |
-| `src/mat.ts`                     | Pure: camera poses from the scan mat's markers               |
-| `src/scale.ts`                   | Pure: model scale from tape values or tracking (app, engine) |
-| `src/phone-worker.ts`            | Worker that processes a capture on the phone                 |
-| `src/phone-object.ts`            | Pure: an object's model on the phone (visual hull)           |
-| `src/hull.ts`                    | Pure: visual hull, photos lined up with each other           |
-| `src/surface.ts`                 | Pure: AR surface hits kept with each photo                   |
-| `src/room-points.ts`             | Pure: points triangulated from a walk's known cameras        |
-| `src/room-model.ts`              | Pure: a walked room's model on the phone (walls, openings)   |
-| `src/room-layout.ts`             | Pure: floor, ceiling and wall outline of a walked room       |
-| `src/room-openings.ts`           | Pure: doors and windows found in a room's walls              |
-| `src/room-trace.ts`              | Pure: a room traced at the start of its walk, for processing |
-| `src/room-texture.ts`            | Pure: wall, floor and ceiling pictures from the photos       |
-| `src/layout-list.ts`             | Pure: walls and openings as the viewer lists and draws them  |
-| `src/floor-plan.ts`              | Pure: a room's plan traced with AR (corners, height, doors)  |
-| `src/plan-export.ts`             | Pure: a floor plan as SVG and DXF                            |
-| `src/viewer3d.ts`                | three.js 3D view (lazy-loaded)                               |
-| `src/engine-client.ts`           | Client for the PC engine's local API                         |
-| `src/pc-queue.ts`                | Pure: captures to process, state of processing runs          |
-| `engine/`                        | PC engine (Node.js) and its Windows setup (Inno Setup)       |
-| `tests/`, `engine/tests/`        | Unit tests                                                   |
+| Path                             | Purpose                                                        |
+| -------------------------------- | -------------------------------------------------------------- |
+| `src/main.ts`                    | App shell: fonts, service worker, route switch                 |
+| `src/router.ts`                  | Pure hash routes (`#/`, `#/project/:id`, `#/space/:id`, …)     |
+| `src/status.ts`                  | Pure space status: capture progress, steps, next step          |
+| `src/ui.ts`                      | Shared UI parts: tab bar, top bar, chips, sheets, menus        |
+| `src/views/`                     | One module per screen (projects, project, space, …)            |
+| `src/diagrams.ts`                | Pure SVG drawings that show what each measure is               |
+| `src/format.ts`                  | Pure number formatting (bytes)                                 |
+| `src/kinds.ts`                   | Space kinds and how each one is captured                       |
+| `src/capture.ts`                 | Capture screen: camera, sensors, auto shutter                  |
+| `src/guidance.ts`                | Pure capture rules: when to shoot and what to tell the user    |
+| `src/spots.ts`                   | Capture places and their sphere of target dots                 |
+| `src/overlay.ts`                 | AR-style overlay: dots and reticle over the camera preview     |
+| `src/quality.ts`                 | Sharpness, texture, glare and novelty metrics                  |
+| `src/sensors.ts`                 | Compass, tilt, rotation speed and step detection               |
+| `src/db.ts`                      | IndexedDB persistence (projects, spaces, measures, photos)     |
+| `src/export.ts`                  | Archive format (`manifest.json` + photos)                      |
+| `src/drive.ts`                   | Google Drive client: resumable, chunked upload with retry      |
+| `src/sync.ts`                    | Merge rules that keep projects in step across devices          |
+| `src/archive-import.ts`          | Reads photos back out of a capture .zip                        |
+| `src/google-auth.ts`             | Optional Google sign-in (Identity Services, `drive.file`)      |
+| `src/i18n.ts`                    | All UI strings in Spanish and English                          |
+| `src/model-format.ts`            | Pure processed-model format shared by engine and viewer        |
+| `src/glb.ts`                     | Pure GLB container reading and writing                         |
+| `src/furniture.ts`               | Pure furniture-box rules (move, turn, keep inside the room)    |
+| `src/objects.ts`                 | Pure: the object library (objects outside projects)            |
+| `src/orbit.ts`                   | Pure guidance for scanning an object (walking around it)       |
+| `src/selection.ts`               | Pure: choosing the object by tapping it, following it          |
+| `src/outline.ts`                 | Pure: the outline and detector models' answers                 |
+| `src/outline-worker.ts`          | Outline and detector models (MediaPipe) in a worker            |
+| `src/png.ts`                     | Pure: object outlines as PNG files (app and engine)            |
+| `src/hand.ts`                    | Pure guidance for scanning a small object in the hand          |
+| `src/features.ts`                | Pure: corners in a photo, matched between photos               |
+| `src/turntable.ts`               | Pure: how far an object turned in the hand between photos      |
+| `src/hand-object.ts`             | Pure: a model of an object turned in the hand, on the phone    |
+| `src/ar.ts`, `src/ar-session.ts` | AR tracking (WebXR): camera poses, hit tests                   |
+| `src/walk.ts`                    | Pure guidance for walking a room with AR                       |
+| `src/mat.ts`                     | Pure: camera poses from the scan mat's markers                 |
+| `src/scale.ts`                   | Pure: model scale from tape values or tracking (app, engine)   |
+| `src/phone-worker.ts`            | Worker that processes a capture on the phone                   |
+| `src/phone-object.ts`            | Pure: an object's model on the phone (visual hull)             |
+| `src/hull.ts`                    | Pure: visual hull, photos lined up with each other             |
+| `src/surface.ts`                 | Pure: AR surface hits kept with each photo                     |
+| `src/room-points.ts`             | Pure: points triangulated from a walk's known cameras          |
+| `src/room-model.ts`              | Pure: a walked room's model on the phone (walls, openings)     |
+| `src/room-layout.ts`             | Pure: floor, ceiling and wall outline of a walked room         |
+| `src/room-openings.ts`           | Pure: doors and windows found in a room's walls                |
+| `src/room-trace.ts`              | Pure: a room traced at the start of its walk, for processing   |
+| `src/room-texture.ts`            | Pure: wall, floor and ceiling pictures from the photos         |
+| `src/layout-list.ts`             | Pure: walls and openings as the viewer lists and draws them    |
+| `src/wall-coverage.ts`           | Pure: which walls, floor and ceiling a walk's photos have seen |
+| `src/floor-plan.ts`              | Pure: a room's plan traced with AR (corners, height, doors)    |
+| `src/plan-export.ts`             | Pure: a floor plan as SVG and DXF                              |
+| `src/viewer3d.ts`                | three.js 3D view (lazy-loaded)                                 |
+| `src/engine-client.ts`           | Client for the PC engine's local API                           |
+| `src/pc-queue.ts`                | Pure: captures to process, state of processing runs            |
+| `engine/`                        | PC engine (Node.js) and its Windows setup (Inno Setup)         |
+| `tests/`, `engine/tests/`        | Unit tests                                                     |
 
 ## Roadmap
 
@@ -106,7 +107,8 @@ Project layout:
 - [x] Trace a room's corners and mark its doors and windows by tapping, as a floor plan of its own (SVG, DXF)
 - [x] Walked rooms on the phone use the room traced at the start of the walk: its corners for the walls, its doors and windows
 - [x] Tracing: corners behind furniture, doors and windows at a corner, a warning before turning too fast, realigning after the tracking is lost
-- [ ] Sloping ceilings, solid colors instead of photo textures, and coverage per wall while walking (see [roadmap](docs/roadmap.md#space-scanning-feedback-from-the-first-trace))
+- [x] Coverage per wall while walking a traced room, on a small plan
+- [ ] Sloping ceilings, and solid colors instead of photo textures (see [roadmap](docs/roadmap.md#space-scanning-feedback-from-the-first-trace))
 - [ ] More accurate walked rooms on the phone: the trace in the PC engine (see [first real test](docs/room-phone-field-test.md))
 - [x] AR object scans survive tracking drift: photos lined up with each other before carving
 - [ ] More robust AR object scans: a real capture replayed, outlines that agree, hollows, textures (see [docs/roadmap.md](docs/roadmap.md#making-ar-object-scans-robust-in-progress))

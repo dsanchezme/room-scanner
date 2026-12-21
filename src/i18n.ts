@@ -629,6 +629,8 @@ const es = {
     'Estas paredes son demasiado lisas: así el escaneo no va a salir. Apunta a esquinas, puertas, muebles o cuadros.',
   'walk.slower': 'Más despacio: camina y gira con calma.',
   'walk.keepWalking': 'Sigue caminando despacio junto a las paredes.',
+  'walk.coverWall': 'Falta la pared marcada en el plano: acércate y fílmala de arriba abajo.',
+  'walk.map': 'Plano del cuarto: en rojo lo que falta, en verde lo cubierto',
   'walk.lookUp': 'Apunta un poco hacia el techo mientras caminas.',
   'walk.lookDown': 'Apunta un poco hacia el piso mientras caminas.',
   'walk.done': 'Listo: ya cubriste todo el cuarto. Puedes terminar o seguir para más detalle.',
@@ -641,7 +643,8 @@ const es = {
   'coach.walk.2': 'Camina despacio por todo el cuarto',
   'coach.walk.2.hint': 'A un paso de las paredes, con el teléfono apuntando a ellas. Las fotos se toman solas.',
   'coach.walk.3': 'Apunta también al techo y al piso',
-  'coach.walk.3.hint': 'Sigue los mensajes hasta que diga que el cuarto está cubierto.',
+  'coach.walk.3.hint':
+    'Sigue los mensajes hasta que diga que el cuarto está cubierto. Si trazaste el cuarto, un plano pequeño muestra en rojo las paredes que faltan.',
   'coach.tips.walk': 'Hazlo de una vez: si cierras la cámara, empieza de nuevo. No necesitas cinta métrica.',
   'space.capture.walk': '{shots} fotos caminando',
   'process.room.ar.hint':
@@ -1427,6 +1430,8 @@ const en: Record<MessageKey, string> = {
     'These walls are too plain: the scan will not work like this. Point at corners, doors, furniture or pictures.',
   'walk.slower': 'Slower: walk and turn calmly.',
   'walk.keepWalking': 'Keep walking slowly along the walls.',
+  'walk.coverWall': 'The wall marked on the plan is missing: go to it and film it from top to bottom.',
+  'walk.map': 'Plan of the room: missing parts in red, covered ones in green',
   'walk.lookUp': 'Point a little towards the ceiling as you walk.',
   'walk.lookDown': 'Point a little towards the floor as you walk.',
   'walk.done': 'Done: the whole room is covered. You can finish or keep going for more detail.',
@@ -1440,7 +1445,8 @@ const en: Record<MessageKey, string> = {
   'coach.walk.2': 'Walk slowly round the whole room',
   'coach.walk.2.hint': 'A step away from the walls, with the phone pointing at them. The photos take themselves.',
   'coach.walk.3': 'Point at the ceiling and the floor too',
-  'coach.walk.3.hint': 'Follow the messages until it says the room is covered.',
+  'coach.walk.3.hint':
+    'Follow the messages until it says the room is covered. If you traced the room, a small plan shows the walls still missing in red.',
   'coach.tips.walk': 'Do it in one go: if you close the camera, it starts over. No tape measure needed.',
   'space.capture.walk': '{shots} photos walking',
   'process.room.ar.hint':
