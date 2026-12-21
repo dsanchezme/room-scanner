@@ -128,7 +128,8 @@ export class RoomCoverage {
       cfg.floorNeed,
       flatCos,
     );
-    if (!outdoor) {
+    // A translucent roof is the sky's light: photos of it show nothing of the room.
+    if (!outdoor && trace.ceiling !== 'translucent') {
       const ceilingAt = sloped
         ? heightOver(
             corners.map((c): [number, number] => [c[0], c[2]]),

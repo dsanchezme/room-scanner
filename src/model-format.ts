@@ -95,6 +95,8 @@ export interface ModelFinish {
   color: string;
   /** Tiles (sizes along x and z) or planks (their width), ESTIMATED from the photos. */
   pattern?: { kind: 'tiles' | 'planks'; sizes: Dimension[] };
+  /** The ceiling is a translucent roof: drawn see-through, its color not taken from the photos. */
+  translucent?: true;
 }
 
 /** A door, a window or an arch in a wall, as a rectangle on it, or for a round-topped arch a rectangle under an arc. */
@@ -245,7 +247,12 @@ function readFinish(v: unknown): ModelFinish | null {
     p && (p.kind === 'tiles' || p.kind === 'planks') && Array.isArray(p.sizes)
       ? { kind: p.kind as 'tiles' | 'planks', sizes: p.sizes.map(readDimension) }
       : undefined;
-  return { part: v.part, color: v.color.toLowerCase(), ...(pattern ? { pattern } : {}) };
+  return {
+    part: v.part,
+    color: v.color.toLowerCase(),
+    ...(pattern ? { pattern } : {}),
+    ...(v.translucent === true ? { translucent: true as const } : {}),
+  };
 }
 
 /**

@@ -7,7 +7,8 @@ import { openingEnds, signedArea, wallLengths, type FloorPlan, type Opening, typ
  * gap (it is over the cut, as plans draw what is above it), and each wall's length. A floor's
  * plan draws several rooms at once (`plansSvg`, `plansDxf`), each with its name, and each
  * wall's length inside its own room so two rooms sharing a wall do not write over each other.
- * Pure: the caller gives any text in the user's language.
+ * A room under a translucent roof (a covered patio) is hatched across, as plans mark a roof that
+ * lets the light in. Pure: the caller gives any text in the user's language.
  */
 
 /** A room in a drawing of several: its plan (already placed on the floor) and its name. */
@@ -93,6 +94,38 @@ function deepestPoint(corners: readonly Vec2[]): Vec2 | undefined {
 
 /** A piece of wall between two points of the plan (meters). */
 export type Segment = [Vec2, Vec2];
+
+/** How far apart the hatch lines of a translucent roof are (meters). */
+export const ROOF_HATCH_M = 0.3;
+
+/**
+ * Lines at 45° across the inside of an outline, `spacingM` apart: a translucent roof's hatch.
+ * Each line is cut where it leaves and enters the outline, so an L-shaped room is hatched only
+ * inside.
+ */
+export function hatchLines(corners: readonly Vec2[], spacingM = ROOF_HATCH_M): Segment[] {
+  const r = Math.SQRT1_2;
+  // Lines run along (r, r); each is the points at one level across them, along (−r, r).
+  const across = (p: Vec2) => -p[0] * r + p[1] * r;
+  const along = (p: Vec2) => p[0] * r + p[1] * r;
+  const levels = corners.map(across);
+  const [low, high] = [Math.min(...levels), Math.max(...levels)];
+  const out: Segment[] = [];
+  for (let c = Math.ceil(low / spacingM) * spacingM; c <= high; c += spacingM) {
+    const hits: Vec2[] = [];
+    corners.forEach((a, i) => {
+      const b = corners[(i + 1) % corners.length];
+      const [sa, sb] = [across(a) - c, across(b) - c];
+      // Half-open, so a line through a corner counts it once.
+      if (sa < 0 === sb < 0) return;
+      const k = sa / (sa - sb);
+      hits.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+    });
+    hits.sort((p, q) => along(p) - along(q));
+    for (let i = 0; i + 1 < hits.length; i += 2) out.push([hits[i], hits[i + 1]]);
+  }
+  return out;
+}
 
 /** The walls with the doors and windows cut out: what is drawn as solid wall. */
 export function wallPieces(plan: FloorPlan): Segment[] {
@@ -202,6 +235,13 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
       })
       .join(''),
   );
+  const roofs = each((plan) =>
+    plan.ceiling === 'translucent'
+      ? hatchLines(plan.corners)
+          .map(([a, b]) => `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`)
+          .join('')
+      : '',
+  );
   const arches = each((plan) =>
     plan.openings
       .filter((o) => o.kind === 'arch')
@@ -254,6 +294,7 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${top} ${width} ${height}" width="${Math.round(width)}" height="${Math.round(height)}" font-family="Inter, system-ui, sans-serif">`,
     `<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#fff"/>`,
     ...parts.map((part) => `<polygon points="${part.plan.corners.map(pt).join(' ')}" fill="#f2f4f7" stroke="none"/>`),
+    ...(roofs ? [`<g stroke="#93c5fd" stroke-width="${Math.max(1, wall / 5)}">${roofs}</g>`] : []),
     ...(options.solid?.length
       ? [
           `<g fill="#1d2430" stroke="#1d2430" stroke-width="0.6" stroke-linejoin="round">${options.solid.map((piece) => `<polygon points="${piece.map(pt).join(' ')}"/>`).join('')}</g>`,
@@ -277,8 +318,8 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
 /**
  * The plan as a DXF drawing (AutoCAD R12 text format, which every CAD program reads), in meters,
  * seen from above with y up: layers WALLS, DOORS (leaf and swing), WINDOWS, ARCHES (a line across
- * the gap, dashed by its layer's DASHED line type) and DIMENSIONS (each wall's length in
- * centimeters).
+ * the gap, dashed by its layer's DASHED line type), DIMENSIONS (each wall's length in
+ * centimeters) and, under a translucent roof, ROOF (its hatch).
  */
 export function planDxf(plan: FloorPlan): string {
   return plansDxf([{ plan }]);
@@ -308,6 +349,9 @@ export function plansDxf(parts: readonly PlanPart[], solid: readonly (readonly V
     ['WINDOWS', 5, 'CONTINUOUS'],
     ['ARCHES', 8, 'DASHED'],
     ['DIMENSIONS', 3, 'CONTINUOUS'],
+    ...(parts.some((part) => part.plan.ceiling === 'translucent')
+      ? [['ROOF', 4, 'CONTINUOUS'] as [string, number, string]]
+      : []),
     ...(named.length ? [['ROOMS', 2, 'CONTINUOUS'] as [string, number, string]] : []),
   ];
 
@@ -371,6 +415,7 @@ export function plansDxf(parts: readonly PlanPart[], solid: readonly (readonly V
 
   function drawPlan(plan: FloorPlan) {
     for (const [a, b] of wallPieces(plan)) line('WALLS', a, b);
+    if (plan.ceiling === 'translucent') for (const [a, b] of hatchLines(plan.corners)) line('ROOF', a, b);
     for (const opening of plan.openings) {
       if (opening.kind === 'window' || opening.kind === 'arch') {
         const [a, b] = openingEnds(plan.corners, opening);

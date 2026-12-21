@@ -168,7 +168,7 @@ function layoutSection(result: ModelResult): string {
 function finishName(row: FinishRow): string {
   if (row.kind === 'wall') return t('viewer.wall', { n: row.n });
   if (row.kind === 'floor') return t('viewer.floor');
-  if (row.kind === 'ceiling') return t('viewer.ceiling');
+  if (row.kind === 'ceiling') return t(row.translucent ? 'viewer.roofTranslucent' : 'viewer.ceiling');
   return `${t(OPENING_NAME[row.kind])} ${row.n}`;
 }
 

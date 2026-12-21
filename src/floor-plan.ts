@@ -84,6 +84,12 @@ export interface Opening {
   riseM?: number;
 }
 
+/** A ceiling other than an ordinary one: a translucent roof over a covered patio. */
+export type CeilingKind = 'translucent';
+
+/** Reads a ceiling kind from untrusted data: anything else is an ordinary ceiling. */
+export const parseCeilingKind = (v: unknown): CeilingKind | null => (v === 'translucent' ? v : null);
+
 export interface FloorPlan {
   /** Corners in the order they were taken, round the room; the outline closes back to the first. */
   corners: Vec2[];
@@ -97,6 +103,11 @@ export interface FloorPlan {
    * for a flat ceiling, and on plans drawn before sloping ceilings existed.
    */
   cornerHeightsM?: number[];
+  /**
+   * What covers the room: `translucent` for a roof that lets the light through (a covered patio
+   * under polycarbonate or glass panels). Missing for an ordinary ceiling.
+   */
+  ceiling?: CeilingKind;
   /** Doors and windows, in the order they were taken. */
   openings: Opening[];
   /** When it was drawn (epoch ms). */
@@ -665,6 +676,7 @@ export function toPlan(
   openings: readonly Opening[] = [],
   now = Date.now(),
   cornerHeightsM: readonly number[] | null = null,
+  ceiling: CeilingKind | null = null,
 ): FloorPlan {
   if (corners.length < PLAN.minCorners) throw new Error('A plan needs at least three corners');
   const [x0, , z0] = corners[0];
@@ -679,6 +691,7 @@ export function toPlan(
     ...(cornerHeightsM && cornerHeightsM.length === corners.length
       ? { cornerHeightsM: cornerHeightsM.map(round3) }
       : {}),
+    ...(ceiling ? { ceiling } : {}),
     // Openings are kept along their walls, which turning the plan does not change.
     openings: openings.map((o) => ({ ...o })),
     createdAt: now,
@@ -758,6 +771,8 @@ export interface PlanFacts {
   heightCm: number | null;
   /** A sloping ceiling: its lowest and highest corner (centimeters); null for a flat one. */
   heightRangeCm: [number, number] | null;
+  /** Whether a translucent roof covers it. */
+  translucentRoof: boolean;
   /** Walls that cross each other: the outline was not taken in order round the room. */
   crossed: boolean;
   doors: number;
@@ -778,6 +793,7 @@ export function planFacts(plan: FloorPlan): PlanFacts {
     heightRangeCm: plan.cornerHeightsM
       ? [Math.round(Math.min(...plan.cornerHeightsM) * 100), Math.round(Math.max(...plan.cornerHeightsM) * 100)]
       : null,
+    translucentRoof: plan.ceiling === 'translucent',
     crossed: selfCrossing(plan.corners),
     doors: plan.openings.filter((o) => o.kind === 'door').length,
     windows: plan.openings.filter((o) => o.kind === 'window').length,
@@ -820,6 +836,7 @@ export function parsePlan(value: unknown): FloorPlan | null {
   }
   const heightM = isNumber(v.heightM) && v.heightM > 0 ? v.heightM : null;
   const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
+  const ceiling = parseCeilingKind(v.ceiling);
   const placement = parsePlacement(v.placement);
   if (!isNumber(v.createdAt) || v.source !== 'arTracking') return null;
   // Plans drawn before openings existed have none; a damaged opening is dropped, not the plan.
@@ -831,6 +848,7 @@ export function parsePlan(value: unknown): FloorPlan | null {
     corners,
     heightM,
     ...(cornerHeightsM ? { cornerHeightsM } : {}),
+    ...(ceiling ? { ceiling } : {}),
     openings: openings.slice(0, PLAN.maxOpenings),
     createdAt: v.createdAt,
     source: 'arTracking',

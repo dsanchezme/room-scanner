@@ -19,6 +19,11 @@ export interface TexturedPart {
   indices: Uint32Array;
   /** The part's picture, a PNG file. */
   png: Uint8Array;
+  /**
+   * How opaque it is (0–1), for a part the light comes through (a translucent roof): blended,
+   * and drawn from both sides. Missing for an opaque part.
+   */
+  opacity?: number;
 }
 
 const FLOAT = 5126;
@@ -87,9 +92,16 @@ export function texturedGlb(
     );
     images.push({ bufferView: addView(part.png), mimeType: 'image/png', name: part.name });
     textures.push({ source: k, sampler: 0 });
+    const see = part.opacity != null && part.opacity < 1;
     materials.push({
       name: part.name,
-      pbrMetallicRoughness: { baseColorTexture: { index: k }, metallicFactor: 0, roughnessFactor: 1 },
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: k },
+        ...(see ? { baseColorFactor: [1, 1, 1, Math.max(0, part.opacity!)] } : {}),
+        metallicFactor: 0,
+        roughnessFactor: 1,
+      },
+      ...(see ? { alphaMode: 'BLEND', doubleSided: true } : {}),
       extensions: { KHR_materials_unlit: {} },
     });
     primitives.push({

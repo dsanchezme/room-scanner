@@ -881,6 +881,14 @@ describe('a sloping ceiling', () => {
     }
   });
 
+  it('keeps a translucent roof with the plan', () => {
+    const patio = toPlan(takeCorners(RECT), 2.6, [], 5, heights, 'translucent');
+    expect(parsePlan(JSON.parse(JSON.stringify(patio)))).toEqual(patio);
+    expect(planFacts(patio).translucentRoof).toBe(true);
+    expect(planFacts(plan).translucentRoof).toBe(false);
+    expect(parsePlan({ ...patio, ceiling: 7 })).not.toHaveProperty('ceiling');
+  });
+
   it('gives its lowest and highest corner, and its height along a wall', () => {
     expect(planFacts(plan).heightRangeCm).toEqual([120, 260]);
     expect(planFacts(toPlan(takeCorners(RECT), 2.5)).heightRangeCm).toBeNull();

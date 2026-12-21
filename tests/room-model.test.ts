@@ -228,6 +228,33 @@ describe('buildRoomModel', () => {
     expect(result.warnings).toEqual([]);
   }, 120_000);
 
+  it('draws a translucent roof see-through, in no color from the photos', () => {
+    const corners: [number, number][] = [
+      [0, 0],
+      [ROOM.length, 0],
+      [ROOM.length, ROOM.width],
+      [0, ROOM.width],
+    ];
+    const trace = {
+      floorY: toSession([0, 0, 0])[1],
+      corners: corners.map(([x, z]) => toSession([x, 0, z])),
+      heightM: ROOM.height,
+      ceiling: 'translucent' as const,
+      openings: [],
+      openingsMarked: true,
+    };
+    const { glb, result } = buildRoomModel(capture(shots.length), shots, { ...options, trace });
+    expect(result.finishes!.find((f) => f.part === 'ceiling')).toEqual({
+      part: 'ceiling',
+      color: hex(FALLBACK.roof),
+      translucent: true,
+    });
+    const materials = readGlb(glb).json.materials as { name: string; alphaMode?: string }[];
+    expect(materials.find((m) => m.name === 'ceiling')!.alphaMode).toBe('BLEND');
+    expect(materials.find((m) => m.name === 'floor')!.alphaMode).toBeUndefined();
+    expect(parseModelResult(result)!.finishes!.find((f) => f.part === 'ceiling')!.translucent).toBe(true);
+  }, 120_000);
+
   it('leaves a marked arch open: a round hole, with no panel and no color', () => {
     const corners: [number, number][] = [
       [0, 0],

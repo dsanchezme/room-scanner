@@ -358,6 +358,8 @@ export const FALLBACK = {
   ceiling: [244, 244, 242] as Rgb,
   door: [150, 112, 78] as Rgb,
   glass: [182, 204, 220] as Rgb,
+  /** A translucent roof: the sky's light through it, not a color of its own. */
+  roof: [226, 236, 244] as Rgb,
 };
 
 /** Planks are drawn this long (meters): their ends cannot be told apart in the photos, so a usual length is drawn. */
