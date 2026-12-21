@@ -15,10 +15,16 @@ import { compactHit, hitFromMatrix, surfaceGridRays, type SurfaceHit } from './s
  * so a request for it waits for the next frame, draws the texture into a framebuffer of the size
  * asked for and reads it back. The picture covers the same view as the frame's projection matrix,
  * so every pixel can be placed with `ar.ts` from the pose read in the same frame.
+ *
+ * Points that must stay on the room while ARCore corrects its map (a traced outline's corners)
+ * can be anchored (`anchor`), on phones that offer anchors: each anchor's position is read again
+ * every frame (`anchor-follow.ts` keeps the outline on them).
  */
 
 /** The features the capture cannot work without. */
 const REQUIRED_FEATURES = ['local', 'camera-access', 'dom-overlay', 'hit-test'];
+/** Features used when the phone offers them. */
+const OPTIONAL_FEATURES = ['anchors'];
 /** A hit test that finds nothing in this many frames (about a second and a half) gives up. */
 const HIT_TEST_FRAMES = 45;
 
@@ -38,6 +44,43 @@ export interface ArNow {
   place: ArPlace;
   /** Frame time, milliseconds. */
   time: number;
+}
+
+/** A point ARCore keeps on the room through its corrections (`ArSession.anchor`). */
+export interface ArAnchor {
+  /** Where the point is now (session space), or null while ARCore is not tracking it. */
+  readonly position: Vec3 | null;
+  /** Stops tracking it. */
+  remove(): void;
+}
+
+interface AnchorRequest {
+  point: Vec3;
+  resolve: (anchor: ArAnchor | null) => void;
+}
+
+/** An anchor made, and its position as read in the latest frame. */
+class TrackedAnchor implements ArAnchor {
+  position: Vec3 | null;
+  removed = false;
+  constructor(
+    readonly xr: XRAnchor,
+    point: Vec3,
+    private readonly forget: (anchor: TrackedAnchor) => void,
+  ) {
+    this.position = point;
+  }
+  remove() {
+    if (this.removed) return;
+    this.removed = true;
+    this.position = null;
+    this.forget(this);
+    try {
+      this.xr.delete();
+    } catch {
+      // The session ended: its anchors went with it.
+    }
+  }
 }
 
 interface Grab {
@@ -101,6 +144,10 @@ export class ArSession {
   private surfaceSources: XRHitTestSource[] | null = null;
   /** Hits of the grid in the latest frame. */
   private surface: SurfaceHit[] = [];
+  private readonly anchorRequests: AnchorRequest[] = [];
+  private readonly anchors = new Set<TrackedAnchor>();
+  /** False once the phone refused an anchor: it offers none, and no more are asked for. */
+  private anchorsWork = true;
 
   private constructor(
     private readonly session: XRSession,
@@ -116,6 +163,8 @@ export class ArSession {
           this.isOver = true;
           for (const grab of this.grabs.splice(0)) grab.reject(new Error('The AR session ended'));
           for (const test of this.hitTests.splice(0)) test.resolve(null);
+          for (const request of this.anchorRequests.splice(0)) request.resolve(null);
+          this.anchors.clear();
           for (const source of this.surfaceSources ?? []) source.cancel();
           resolve();
         },
@@ -139,6 +188,7 @@ export class ArSession {
     if (!navigator.xr) throw new Error('WebXR is not available');
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: REQUIRED_FEATURES,
+      optionalFeatures: OPTIONAL_FEATURES,
       domOverlay: { root: overlay },
     });
     try {
@@ -180,6 +230,15 @@ export class ArSession {
   }
 
   /**
+   * Anchors a point (session space) so it moves with ARCore's corrections; null when this phone
+   * offers no anchors (or the session ended). Made at the next frame.
+   */
+  anchor(point: Vec3): Promise<ArAnchor | null> {
+    if (this.isOver || !this.anchorsWork) return Promise.resolve(null);
+    return new Promise((resolve) => this.anchorRequests.push({ point, resolve }));
+  }
+
+  /**
    * From now on, hit-tests a grid of rays from the camera every frame (`surface.ts`), so each
    * camera picture comes with the surfaces under it. Phones without hit tests simply give none.
    */
@@ -210,6 +269,8 @@ export class ArSession {
     this.surface = place && this.surfaceSources ? this.readSurface(xrFrame) : [];
     if (place && camera && this.grabs.length) this.readGrabs(camera, place);
     this.checkHitTests(xrFrame);
+    this.makeAnchors(xrFrame);
+    this.readAnchors(xrFrame);
 
     // Nothing of ours is drawn in 3D: the camera shows through a cleared layer.
     const gl = this.gl;
@@ -253,6 +314,52 @@ export class ArSession {
       this.hitTests.splice(this.hitTests.indexOf(test), 1);
       test.source.cancel();
       test.resolve(position ? [position.x, position.y, position.z] : null);
+    }
+  }
+
+  /** Makes the anchors asked for since the last frame (they can only be made inside a frame). */
+  private makeAnchors(xrFrame: XRFrame) {
+    for (const request of this.anchorRequests.splice(0)) {
+      const [x, y, z] = request.point;
+      let made: Promise<XRAnchor> | undefined;
+      try {
+        made = xrFrame.createAnchor?.(new XRRigidTransform({ x, y, z, w: 1 }), this.space);
+      } catch {
+        made = undefined;
+      }
+      if (!made) {
+        this.anchorsWork = false;
+        request.resolve(null);
+        continue;
+      }
+      made.then(
+        (xr) => {
+          if (this.isOver) {
+            xr.delete();
+            return request.resolve(null);
+          }
+          const anchor = new TrackedAnchor(xr, request.point, (a) => this.anchors.delete(a));
+          this.anchors.add(anchor);
+          request.resolve(anchor);
+        },
+        (error: unknown) => {
+          console.warn('AR anchors are not available; the outline is kept as traced', error);
+          this.anchorsWork = false;
+          request.resolve(null);
+        },
+      );
+    }
+  }
+
+  /** Reads where each anchor is this frame; one ARCore is not tracking has no position. */
+  private readAnchors(xrFrame: XRFrame) {
+    const tracked = xrFrame.trackedAnchors;
+    for (const anchor of this.anchors) {
+      const position =
+        !tracked || tracked.has(anchor.xr)
+          ? xrFrame.getPose(anchor.xr.anchorSpace, this.space)?.transform.position
+          : null;
+      anchor.position = position ? [position.x, position.y, position.z] : null;
     }
   }
 
