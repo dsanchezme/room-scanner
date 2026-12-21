@@ -600,6 +600,24 @@ describe('what the screen says', () => {
     );
   });
 
+  it('guides through a column, corner by corner', () => {
+    const columns = { ...base, phase: 'columns' as const, corners: 4 };
+    expect(planGuide(columns)).toMatchObject({ message: 'plan.guide.columnStart', canTap: true });
+    const ok = { ok: true as const, kind: 'corner' as const, column: { corners: [] } };
+    expect(planGuide({ ...columns, column: { taps: 1, shape: ok, full: false } })).toMatchObject({
+      message: 'plan.guide.columnMore',
+      canTap: true,
+    });
+    expect(
+      planGuide({ ...columns, column: { taps: 1, shape: { ok: false, reason: 'far' }, full: false } }),
+    ).toMatchObject({ message: 'plan.guide.columnFar', canTap: true });
+    expect(planGuide({ ...columns, column: { taps: 3, shape: ok, full: false } })).toMatchObject({
+      message: 'plan.guide.columnDone',
+      canTap: false,
+    });
+    expect(planGuide({ ...columns, column: { taps: 0, shape: null, full: true } }).canTap).toBe(false);
+  });
+
   it('takes a ceiling height only when it is plausible', () => {
     const height = { ...base, phase: 'height' as const };
     expect(planGuide({ ...height, heightM: 2.45 })).toMatchObject({ message: 'plan.guide.height', canTap: true });
@@ -887,6 +905,34 @@ describe('a sloping ceiling', () => {
     expect(planFacts(patio).translucentRoof).toBe(true);
     expect(planFacts(plan).translucentRoof).toBe(false);
     expect(parsePlan({ ...patio, ceiling: 7 })).not.toHaveProperty('ceiling');
+  });
+
+  it('keeps its columns, seen from above, and gives their sides', () => {
+    // In the room's first corner (-2, -1.5), where the plan starts.
+    const column: Vec3[] = [
+      [-2, -1.4, -1.5],
+      [-1.6, -1.4, -1.5],
+      [-1.6, -1.4, -1.2],
+      [-2, -1.4, -1.2],
+    ];
+    const withColumn = toPlan(takeCorners(RECT), 2.6, [], 5, undefined, undefined, [column]);
+    expect(withColumn.columns).toEqual([
+      {
+        corners: [
+          [0, 0],
+          [0.4, 0],
+          [0.4, 0.3],
+          [0, 0.3],
+        ],
+      },
+    ]);
+    expect(parsePlan(JSON.parse(JSON.stringify(withColumn)))).toEqual(withColumn);
+    expect(planFacts(withColumn).columnsCm).toEqual([[40, 30]]);
+    // The floor under the column is not the room's.
+    expect(planFacts(withColumn).areaM2).toBe(12 - 0.12);
+    expect(planFacts(plan).columnsCm).toEqual([]);
+    expect(toPlan(takeCorners(RECT), 2.6, [], 5)).not.toHaveProperty('columns');
+    expect(parsePlan({ ...withColumn, columns: [{ corners: [[0, 0]] }] })).not.toHaveProperty('columns');
   });
 
   it('gives its lowest and highest corner, and its height along a wall', () => {

@@ -7,6 +7,7 @@ import {
   EXTRAS_KEY,
   MODEL_FORMAT_VERSION,
   type ModelFinish,
+  type ModelColumn,
   type ModelOpening,
   type ModelResult,
   type ModelWall,
@@ -16,7 +17,15 @@ import { PhoneProcessError, type PhoneCapture, type PhoneModel, type RgbaImage }
 import { encodeRgbPng } from './png';
 import { directionToModel, findLayout, fromModel, RoomLayoutError, toModel, type RoomLayout } from './room-layout';
 import { kindsFromPhotos, type PhotoDetection } from './photo-kinds';
-import { flatGeometry, heightOver, panelGeometry, wallGeometry, type PartGeometry, type WallHole } from './room-mesh';
+import {
+  flatGeometry,
+  heightOver,
+  mergeGeometry,
+  panelGeometry,
+  wallGeometry,
+  type PartGeometry,
+  type WallHole,
+} from './room-mesh';
 import { findOpenings, wallEvidence, type FoundOpening } from './room-openings';
 import { tracedRoom, type SessionTrace } from './room-trace';
 import { findObjects } from './room-objects';
@@ -104,6 +113,42 @@ export function wallsOf(
       ...(top ? { top } : {}),
     };
   });
+}
+
+/** Twice the signed area of an outline: positive counter-clockwise. */
+function turnOf(points: readonly (readonly [number, number])[]): number {
+  return points.reduce((sum, p, k) => {
+    const q = points[(k + 1) % points.length];
+    return sum + p[0] * q[1] - q[0] * p[1];
+  }, 0);
+}
+
+/**
+ * A column's footprint turned the other way to the room's outline (clockwise), so that walking
+ * round it the room is on the left as it is along the walls, and its faces look out into the room.
+ */
+export function columnFootprint(
+  corners: readonly (readonly [number, number])[],
+  outline: readonly (readonly [number, number])[],
+): [number, number][] {
+  const footprint = corners.map(([x, z]): [number, number] => [x, z]);
+  return Math.sign(turnOf(footprint)) === Math.sign(turnOf(outline) || 1) ? footprint.reverse() : footprint;
+}
+
+/** How far a point is from a wall's line on the floor, within its two ends. */
+function distanceToWall(p: readonly [number, number], wall: WallRect): number {
+  const [dx, dz] = [wall.b[0] - wall.a[0], wall.b[1] - wall.a[1]];
+  const t = Math.max(0, Math.min(1, ((p[0] - wall.a[0]) * dx + (p[1] - wall.a[1]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p[0] - wall.a[0] - dx * t, p[1] - wall.a[1] - dz * t);
+}
+
+/** The wall nearest a point (its index): a column takes that wall's color, as it is part of it. */
+export function nearestWall(p: readonly [number, number], walls: readonly WallRect[]): number {
+  let best = 0;
+  walls.forEach((w, k) => {
+    if (distanceToWall(p, w) < distanceToWall(p, walls[best])) best = k;
+  });
+  return best;
 }
 
 /**
@@ -312,6 +357,28 @@ export function buildRoomModel(
     ...(w.top ? { heights: [round3(w.top[0]), round3(w.top[1])] as [number, number] } : {}),
     length: { valueCm: cm(Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1])), status: 'ESTIMATED' },
   }));
+  // Columns: their faces as walls round each footprint, from the floor to the ceiling over them.
+  const ceilingAt = sloped ? heightOver(layout.outline, sloped) : null;
+  const columnFaces = (traced?.columns ?? []).map((corners) => {
+    const footprint = columnFootprint(corners, layout.outline);
+    return wallsOf(footprint, height, ceilingAt ? footprint.map(([x, z]) => ceilingAt(x, z)) : undefined);
+  });
+  const modelColumns: ModelColumn[] = columnFaces.map((faces, k) => ({
+    id: `column-${k + 1}`,
+    corners: faces.map((f) => [round3(f.a[0]), round3(f.a[1])]),
+    height: round3(Math.max(...faces.map((f) => f.height))),
+    sides: [
+      { valueCm: cm(Math.hypot(faces[0].b[0] - faces[0].a[0], faces[0].b[1] - faces[0].a[1])), status: 'ESTIMATED' },
+      { valueCm: cm(Math.hypot(faces[1].b[0] - faces[1].a[0], faces[1].b[1] - faces[1].a[1])), status: 'ESTIMATED' },
+    ],
+  }));
+  const columnColors = columnFaces.map((faces) => {
+    const middle: [number, number] = [
+      faces.reduce((s, f) => s + f.a[0], 0) / faces.length,
+      faces.reduce((s, f) => s + f.a[1], 0) / faces.length,
+    ];
+    return wallColors[nearestWall(middle, walls)];
+  });
   const counters = { door: 0, window: 0, arch: 0 };
   const openings: ModelOpening[] = found.flatMap((list, k) =>
     list.map((o) => ({
@@ -344,6 +411,7 @@ export function buildRoomModel(
           : {}),
     },
     { part: 'ceiling', color: hex(ceilingColor), ...(translucent ? { translucent: true as const } : {}) },
+    ...modelColumns.map((c, k) => ({ part: c.id, color: hex(columnColors[k]) })),
     ...openings.flatMap((o, i) => {
       const color = openingColors[placed[i].k][placed[i].j];
       return color ? [{ part: o.id, color: hex(color) }] : [];
@@ -388,6 +456,7 @@ export function buildRoomModel(
     objects,
     walls: modelWalls,
     openings,
+    ...(modelColumns.length ? { columns: modelColumns } : {}),
     finishes,
     stats: { photos: capture.photos, registered: shots.length, points: cloud.points.length / 3 },
     warnings,
@@ -407,6 +476,9 @@ export function buildRoomModel(
       ...(translucent ? { opacity: ROOF_OPACITY } : {}),
     },
     ...walls.map((w, k) => part(modelWalls[k].id, wallGeometry(w, holes[k]), solidImage(wallColors[k]))),
+    ...columnFaces.map((faces, k) =>
+      part(modelColumns[k].id, mergeGeometry(faces.map((f) => wallGeometry(f, []))), solidImage(columnColors[k])),
+    ),
     // A door's leaf and a window's glass; an arch is left open, with no panel.
     ...openings.flatMap((o, i) => {
       const { k, j } = placed[i];

@@ -196,6 +196,42 @@ describe('a translucent roof', () => {
   });
 });
 
+describe('columns', () => {
+  const column: Vec2[] = [
+    [0, 0],
+    [0.4, 0],
+    [0.4, 0.3],
+    [0, 0.3],
+  ];
+  const withColumns: FloorPlan = {
+    ...plan,
+    columns: [
+      { corners: column },
+      {
+        corners: [
+          [2, 1.5],
+          [2.3, 1.5],
+          [2.3, 1.8],
+          [2, 1.8],
+        ],
+      },
+    ],
+  };
+
+  it('are filled in the SVG, like the walls', () => {
+    const svg = planSvg(withColumns, { unit: 'cm' });
+    expect(svg).toContain('<polygon points="0 0 40 0 40 30 0 30"/>');
+    expect(svg).toContain('<polygon points="200 150 230 150 230 180 200 180"/>');
+    expect(planSvg(plan, { unit: 'cm' })).not.toContain('<polygon points="0 0 40 0');
+  });
+
+  it('are filled on a COLUMNS layer in the DXF', () => {
+    const pairs = planDxf(withColumns).trimEnd().split('\r\n');
+    expect(pairs.filter((v, i) => v === 'SOLID' && pairs[i + 2] === 'COLUMNS')).toHaveLength(2);
+    expect(planDxf(plan)).not.toContain('COLUMNS');
+  });
+});
+
 describe('file names', () => {
   it('keeps letters and digits and drops the rest', () => {
     expect(planFileName('Salón 1º / norte', 'svg')).toBe('Salon_1o_norte-plan.svg');

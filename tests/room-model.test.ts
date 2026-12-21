@@ -255,6 +255,46 @@ describe('buildRoomModel', () => {
     expect(parseModelResult(result)!.finishes!.find((f) => f.part === 'ceiling')!.translucent).toBe(true);
   }, 120_000);
 
+  it("stands a marked column from the floor to the ceiling, its faces out, in its wall's color", () => {
+    const corners: [number, number][] = [
+      [0, 0],
+      [ROOM.length, 0],
+      [ROOM.length, ROOM.width],
+      [0, ROOM.width],
+    ];
+    const column: [number, number][] = [
+      [0, 0],
+      [0.4, 0],
+      [0.4, 0.3],
+      [0, 0.3],
+    ];
+    const trace = {
+      floorY: toSession([0, 0, 0])[1],
+      corners: corners.map(([x, z]) => toSession([x, 0, z])),
+      heightM: ROOM.height,
+      columns: [column.map(([x, z]) => toSession([x, 0, z]))],
+      openings: [],
+      openingsMarked: true,
+    };
+    const { glb, result } = buildRoomModel(capture(shots.length), shots, { ...options, trace });
+    expect(result.columns).toHaveLength(1);
+    const [c] = result.columns!;
+    expect(c.id).toBe('column-1');
+    expect(c.height).toBeCloseTo(ROOM.height, 2);
+    expect(c.sides.map((s) => s.status)).toEqual(['ESTIMATED', 'ESTIMATED']);
+    expect(c.sides.map((s) => s.valueCm).sort()).toEqual([30, 40]);
+    // Clockwise, the other way to the outline: walking round it the room is on the left.
+    const turn = (ps: [number, number][]) =>
+      ps.reduce((s, p, k) => s + p[0] * ps[(k + 1) % ps.length][1] - ps[(k + 1) % ps.length][0] * p[1], 0);
+    expect(Math.sign(turn(c.corners))).toBe(-Math.sign(turn(result.outline)));
+    // Its color is one of its walls'.
+    const color = result.finishes!.find((f) => f.part === 'column-1')!.color;
+    expect(result.walls.map((w) => result.finishes!.find((f) => f.part === w.id)!.color)).toContain(color);
+    const materials = readGlb(glb).json.materials as { name: string }[];
+    expect(materials.map((m) => m.name)).toContain('column-1');
+    expect(parseModelResult(JSON.parse(JSON.stringify(result)))!.columns).toEqual(result.columns);
+  }, 120_000);
+
   it('leaves a marked arch open: a round hole, with no panel and no color', () => {
     const corners: [number, number][] = [
       [0, 0],

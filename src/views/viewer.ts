@@ -167,6 +167,7 @@ function layoutSection(result: ModelResult): string {
 /** What a part of the model is called in the colors list. */
 function finishName(row: FinishRow): string {
   if (row.kind === 'wall') return t('viewer.wall', { n: row.n });
+  if (row.kind === 'column') return t('viewer.column', { n: row.n });
   if (row.kind === 'floor') return t('viewer.floor');
   if (row.kind === 'ceiling') return t(row.translucent ? 'viewer.roofTranslucent' : 'viewer.ceiling');
   return `${t(OPENING_NAME[row.kind])} ${row.n}`;
