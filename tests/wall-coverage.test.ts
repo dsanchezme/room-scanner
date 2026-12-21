@@ -81,9 +81,15 @@ describe('coverage of a traced room', () => {
     for (const target of coverage.targets()) expect(coverage.state(target)).toBe('done');
   });
 
-  it('sees half the floor and a third of the ceiling from the middle of the room, looking level', () => {
+  it('does not count the floor and the ceiling from photos taken level: it asks to look down, then up', () => {
     const coverage = RoomCoverage.of(RECT, false)!;
     walk(coverage, [0]);
+    expect(coverage.share({ kind: 'floor' })).toBe(0);
+    expect(coverage.share({ kind: 'ceiling' })).toBe(0);
+    walk(coverage, [-50]);
+    expect(coverage.state({ kind: 'floor' })).toBe('done');
+    expect(coverage.share({ kind: 'ceiling' })).toBe(0);
+    walk(coverage, [50]);
     expect(coverage.missing()).toBeNull();
   });
 
