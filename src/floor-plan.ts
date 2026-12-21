@@ -177,6 +177,13 @@ export const PLAN = {
    * small error in the aim moves the crossing a lot.
    */
   minSightDeg: 12,
+  /**
+   * A corner from its two walls: two points on the foot of one wall closer than this (meters)
+   * give its direction too loosely…
+   */
+  minWallSpanM: 0.3,
+  /** …and two walls closer than this to parallel (degrees) cross too far off to be one corner. */
+  minWallAngleDeg: 30,
   /** Turning faster than this (degrees per second) blurs the aim and makes the tracking lose itself. */
   maxTurnDps: 60,
   /** How long the turn speed is measured over (ms): shorter, the shake of a hand reads as a turn. */
@@ -267,6 +274,56 @@ export function cornerFromSights(first: ArRay, second: ArRay, floorY: number, cf
   const point: Vec3 = [first.origin[0] + t1 * d1[0], floorY, first.origin[2] + t1 * d1[1]];
   if (t2 > cfg.maxReachM) return { point, usable: false, reason: 'far' };
   return { point, usable: true };
+}
+
+/**
+ * A corner whose whole edge is hidden (a wardrobe up to the ceiling) from its two walls: points
+ * aimed at the foot of each wall where it shows, clear of the furniture, give each wall's line on
+ * the floor, and the corner is where the two lines meet. The wall leading to the corner may use
+ * the corner before it as one of its two points. `short` when a wall's two points are too close
+ * to give its direction, `narrow` when the two walls are nearly parallel (the same wall, or one
+ * across the room), `far` when they meet further than a corner may be.
+ */
+export type WallsCorner =
+  { point: Vec3; usable: true } | { point: Vec3 | null; usable: false; reason: 'short' | 'narrow' | 'far' };
+
+export function cornerFromWalls(
+  coming: readonly [Vec3, Vec3],
+  next: readonly [Vec3, Vec3],
+  floorY: number,
+  cfg = PLAN,
+): WallsCorner {
+  const line = ([p, q]: readonly [Vec3, Vec3]) => {
+    const [dx, dz] = [q[0] - p[0], q[2] - p[2]];
+    const n = Math.hypot(dx, dz);
+    return n < cfg.minWallSpanM ? null : { p, d: [dx / n, dz / n] as const };
+  };
+  const [a, b] = [line(coming), line(next)];
+  if (!a || !b) return { point: null, usable: false, reason: 'short' };
+  const cross = a.d[0] * b.d[1] - a.d[1] * b.d[0];
+  if (Math.abs(cross) < Math.sin(cfg.minWallAngleDeg * DEG)) return { point: null, usable: false, reason: 'narrow' };
+  // a.p + s·a.d = b.p + u·b.d, seen from above.
+  const [rx, rz] = [b.p[0] - a.p[0], b.p[2] - a.p[2]];
+  const s = (rx * b.d[1] - rz * b.d[0]) / cross;
+  const point: Vec3 = [a.p[0] + s * a.d[0], floorY, a.p[2] + s * a.d[1]];
+  // A corner is near the walls it was taken from: no further from the next wall's points than reach.
+  const reach = Math.min(...next.map((q) => Math.hypot(point[0] - q[0], point[2] - q[2])));
+  if (reach > cfg.maxReachM) return { point, usable: false, reason: 'far' };
+  return { point, usable: true };
+}
+
+/**
+ * Which point a corner from its walls asks for next: on the wall leading to it (`coming`), one
+ * point when the corner before it is known and two otherwise, then two on the next wall. `last`
+ * when this point gives the corner.
+ */
+export function wallPickStep(
+  hasPrevious: boolean,
+  picks: number,
+): { wall: 'coming' | 'next'; again: boolean; last: boolean } {
+  const coming = hasPrevious ? 1 : 2;
+  if (picks < coming) return { wall: 'coming', again: picks > 0, last: false };
+  return { wall: 'next', again: picks > coming, last: picks === coming + 1 };
 }
 
 /** A turn about the vertical and a shift (session space), moving an outline back onto the room. */
@@ -915,6 +972,12 @@ export interface PlanGuideInput {
    * what a tap would do with the crossing.
    */
   sight?: SightStep | null;
+  /**
+   * Corners: a corner taken from its two walls (`cornerFromWalls`): the point asked for next,
+   * whether the aim is too close to the point before it on the same wall, and, on the last point,
+   * the corner the aim gives (`action` is then what a tap would do with it).
+   */
+  walls?: { step: ReturnType<typeof wallPickStep>; tooClose: boolean; corner: WallsCorner | null } | null;
   /** Realigning the outline: which marked corner to aim at, 0 for the last one and 1 for the one before. */
   realign?: 0 | 1 | null;
 }
@@ -973,6 +1036,31 @@ export function planGuide(input: PlanGuideInput): PlanGuide {
       case 'full':
         return { ...none, message: 'plan.guide.full' };
     }
+  }
+  const walls = input.walls;
+  if (walls) {
+    const aim = input.aim;
+    if (!aim || !aim.usable) return { ...none, message: aim?.reason === 'far' ? 'plan.guide.far' : 'plan.guide.down' };
+    if (walls.tooClose) return { ...none, message: 'plan.guide.wallSpread' };
+    const ask: MessageKey = walls.step.again
+      ? 'plan.guide.wallAgain'
+      : walls.step.wall === 'coming'
+        ? 'plan.guide.wallComing'
+        : 'plan.guide.wallNext';
+    if (!walls.step.last) return { ...none, message: ask, canTap: true };
+    const corner = walls.corner;
+    if (!corner?.usable) {
+      const reason = corner?.reason;
+      return {
+        ...none,
+        message:
+          reason === 'far' ? 'plan.guide.far' : reason === 'narrow' ? 'plan.guide.wallTurn' : 'plan.guide.wallSpread',
+      };
+    }
+    if (input.action === 'close') return { ...none, message: 'plan.guide.close', canTap: true, closes: true };
+    if (input.action === 'tooClose') return { ...none, message: 'plan.guide.moveOn' };
+    if (input.action === 'full') return { ...none, message: 'plan.guide.full' };
+    return { ...none, message: ask, canTap: true };
   }
   const sight = input.sight;
   if (sight?.step === 'first') return { ...none, message: 'plan.guide.sightFirst', canTap: true };
