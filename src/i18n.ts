@@ -100,6 +100,11 @@ const es = {
   'floorDraw.skipRoom': 'Saltar este cuarto',
   'floorDraw.heading': '{n}/{total} {name}',
   'floor.inWalk': 'Trazado en el recorrido',
+  'floor.innerWalls': 'Paredes entre cuartos',
+  'floor.innerWallsHint':
+    'Cada cuarto se traza por su cara de la pared: el hueco entre las dos es su grosor, y se dibuja relleno.',
+  'floor.innerWall': '{a} – {b}',
+  'floor.thicknessValue': '{cm} cm',
   'floor.startRoom': 'El piso empieza aquí',
   'floor.byDoor': 'Colocado en una puerta',
   'floor.wallValue': 'pared de {cm} cm',
@@ -996,6 +1001,11 @@ const en: Record<MessageKey, string> = {
   'floorDraw.skipRoom': 'Skip this room',
   'floorDraw.heading': '{n}/{total} {name}',
   'floor.inWalk': 'Traced in the walk',
+  'floor.innerWalls': 'Walls between rooms',
+  'floor.innerWallsHint':
+    'Each room is traced along its own face of a wall: the gap between the two is its thickness, drawn filled.',
+  'floor.innerWall': '{a} – {b}',
+  'floor.thicknessValue': '{cm} cm',
   'floor.startRoom': 'The floor starts here',
   'floor.byDoor': 'Placed at a door',
   'floor.wallValue': 'wall {cm} cm',

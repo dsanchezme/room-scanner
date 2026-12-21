@@ -147,6 +147,8 @@ export interface SvgOptions {
   unit: string;
   /** Lines of text under the plan (the room's name, its area…), in the user's language. */
   caption?: string[];
+  /** Solid wall between rooms (a floor's walls between rooms, `wallsBetween`), as polygons in meters. */
+  solid?: readonly (readonly Vec2[])[];
 }
 
 /** The plan as an SVG document, drawn in centimeters (1 unit = 1 cm), seen from above. */
@@ -250,6 +252,11 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${top} ${width} ${height}" width="${Math.round(width)}" height="${Math.round(height)}" font-family="Inter, system-ui, sans-serif">`,
     `<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#fff"/>`,
     ...parts.map((part) => `<polygon points="${part.plan.corners.map(pt).join(' ')}" fill="#f2f4f7" stroke="none"/>`),
+    ...(options.solid?.length
+      ? [
+          `<g fill="#1d2430" stroke="none">${options.solid.map((piece) => `<polygon points="${piece.map(pt).join(' ')}"/>`).join('')}</g>`,
+        ]
+      : []),
     `<g stroke="#1d2430" stroke-width="${wall}" stroke-linecap="square">${walls}</g>`,
     `<g stroke="#3b82f6" stroke-width="${wall / 3}" fill="none">${windows}</g>`,
     `<g stroke="#6b7280" stroke-width="${Math.max(1.5, wall / 5)}" fill="none">${doors}</g>`,
@@ -277,9 +284,10 @@ export function planDxf(plan: FloorPlan): string {
 
 /**
  * Several rooms' plans (a floor) as one DXF drawing: the same layers, each wall's length inside
- * its room, and the rooms' names on a ROOMS layer.
+ * its room, and the rooms' names on a ROOMS layer. `solid`: walls between rooms, filled (SOLID on
+ * WALLS), as quadrilaterals in meters.
  */
-export function plansDxf(parts: readonly PlanPart[]): string {
+export function plansDxf(parts: readonly PlanPart[], solid: readonly (readonly Vec2[])[] = []): string {
   const many = parts.length > 1;
   const named = parts.filter((part) => part.label);
   const out: (string | number)[] = [];
@@ -314,6 +322,40 @@ export function plansDxf(parts: readonly PlanPart[]): string {
 
   put(0, 'SECTION', 2, 'ENTITIES');
   for (const { plan } of parts) drawPlan(plan);
+  // A wall between rooms is filled: SOLID takes its third and fourth corners crosswise.
+  for (const piece of solid.filter((q) => q.length === 4)) {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = piece.map(p);
+    put(
+      0,
+      'SOLID',
+      8,
+      'WALLS',
+      10,
+      x0,
+      20,
+      y0,
+      30,
+      0,
+      11,
+      x1,
+      21,
+      y1,
+      31,
+      0,
+      12,
+      x3,
+      22,
+      y3,
+      32,
+      0,
+      13,
+      x2,
+      23,
+      y2,
+      33,
+      0,
+    );
+  }
   for (const part of named) {
     const [x, y] = p(labelPoint(part.plan.corners));
     // Middle-centered (72 = 1, 73 = 2): the second point (11, 21) is then the one that counts.
