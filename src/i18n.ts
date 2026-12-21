@@ -164,6 +164,9 @@ const es = {
   'space.view.later': 'Cuando el PC termine de procesar',
   'space.cta.capture': 'Empezar captura',
   'space.cta.continue': 'Seguir capturando',
+  'space.cta.again': 'Escanear de nuevo',
+  'space.capture.againHint':
+    'Con AR el escaneo se hace de una vez: no se pueden agregar fotos después. Escanear de nuevo reemplaza estas fotos.',
   'space.cta.measure': 'Completar medidas',
   'space.cta.process': 'Procesar',
   'space.skipMeasures': 'Procesar sin todas las medidas',
@@ -1092,6 +1095,9 @@ const en: Record<MessageKey, string> = {
   'space.view.later': 'When the PC has processed it',
   'space.cta.capture': 'Start capture',
   'space.cta.continue': 'Continue capture',
+  'space.cta.again': 'Scan again',
+  'space.capture.againHint':
+    'With AR a scan is done in one go: photos cannot be added later. Scanning again replaces these photos.',
   'space.cta.measure': 'Complete measurements',
   'space.cta.process': 'Process',
   'space.skipMeasures': 'Process without all measurements',

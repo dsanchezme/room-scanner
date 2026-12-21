@@ -3,7 +3,7 @@ import { addShots, countShots, deleteRoom, getProject, getRoom, listShots, saveR
 import { shotsFromArchive } from '../archive-import';
 import { DriveClient } from '../drive';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
-import { hasRings, kindOf, profileOf, type CaptureKind } from '../kinds';
+import { hasRings, kindOf, profileOf, usesAr, type CaptureKind } from '../kinds';
 import { ArSession } from '../ar-session';
 import { parsePlan, planFacts } from '../floor-plan';
 import { captureProgress, firstPendingIndex, nextStep, stepStates, STEPS, type Step, type StepState } from '../status';
@@ -55,7 +55,7 @@ export async function showSpace(app: HTMLElement, id: string) {
   const pattern = profileOf(room).pattern;
 
   const body: Record<Step, string> = {
-    capture: captureBody(room, progress, thumbs),
+    capture: captureBody(room, progress, thumbs, usesAr(profileOf(room).pattern)),
     measure: measureBody(room),
     process: '',
     view: '',
@@ -92,7 +92,7 @@ export async function showSpace(app: HTMLElement, id: string) {
     process: href({ name: 'process', id }),
     view: href({ name: 'view', id }),
   };
-  const cta = ctaFor(next, progress.shots > 0);
+  const cta = ctaFor(next, progress.shots > 0, usesAr(profileOf(room).pattern));
   const ctaHref = targets[next] ?? targets.process!;
   const showSkip = next === 'measure' && states.capture === 'done';
   // The plan is a guide, not a lock: photos already taken can be processed before it is complete.
@@ -210,8 +210,12 @@ async function showPlanCard(slot: HTMLElement, room: Room) {
     </a>`;
 }
 
-function ctaFor(step: Step, hasPhotos: boolean): string {
-  if (step === 'capture') return t(hasPhotos ? 'space.cta.continue' : 'space.cta.capture');
+/**
+ * The main button's label. A capture placed with AR tracking cannot take more photos later (a new
+ * AR session has a space of its own), so with photos it offers to scan again, not to go on.
+ */
+function ctaFor(step: Step, hasPhotos: boolean, ar: boolean): string {
+  if (step === 'capture') return t(!hasPhotos ? 'space.cta.capture' : ar ? 'space.cta.again' : 'space.cta.continue');
   if (step === 'measure') return t('space.cta.measure');
   if (step === 'process') return t('space.cta.process');
   return t('space.cta.view');
@@ -239,7 +243,8 @@ function stepCard(
     </li>`;
 }
 
-function captureBody(room: Room, progress: { shots: number }, thumbs: string[]) {
+/** The capture step: the last photos, and a button to add more, or with AR to scan again (it replaces them). */
+function captureBody(room: Room, progress: { shots: number }, thumbs: string[], ar: boolean) {
   if (!progress.shots) {
     // A space synced from another device: its photos are in the .zip it saved to Drive.
     if (!room.driveSavedAt || !isGoogleConfigured()) return '';
@@ -250,7 +255,8 @@ function captureBody(room: Room, progress: { shots: number }, thumbs: string[]) 
   return `<div class="thumbs indent" aria-hidden="true">${thumbs.map((u) => `<img src="${u}" alt="">`).join('')}${
     more > 0 ? `<span class="more">+${more}</span>` : ''
   }</div>
-  <a class="chip-button indent" href="${href({ name: 'capture', id: room.id })}">${t('space.capture.add')}</a>`;
+  ${ar ? `<p class="muted small indent">${t('space.capture.againHint')}</p>` : ''}
+  <a class="chip-button indent" href="${href({ name: 'capture', id: room.id })}">${t(ar ? 'space.cta.again' : 'space.capture.add')}</a>`;
 }
 
 function measureBody(room: Room) {
