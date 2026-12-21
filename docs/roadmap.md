@@ -109,6 +109,17 @@ The PC engine matches features between photos (COLMAP) and builds a dense mesh (
 
 Limits, said in the viewer (warning `phoneShape`): hollows that no photo sees through (the space under a table top between its legs, seen only from the sides and above) can come out filled; colors are approximate; dimensions other than the taped one are `ESTIMATED`. On synthetic captures (a 120 × 60 × 75 cm table, compass errors up to 8°) width comes out within 15 % and height within 20 % [ESTIMATED from tests, not yet measured on a real capture]. The first run downloads about 8 MB (WebAssembly and model, compressed), cached afterwards. ONNX Runtime runs single-threaded: threads would need cross-origin isolation, which Google sign-in does not allow. WebGPU is not used: the model is small, and the WebGPU build of the runtime is twice the download.
 
+### Making AR object scans robust (in progress)
+
+Every object result so far comes from simulations; none has been checked against a real capture (rooms have [their first real test](room-phone-field-test.md)). In order:
+
+1. **Photos lined up with each other (done).** AR tracking wanders a centimeter or two and the strict hull cut the object down; each photo's camera is now moved to fit the others (`alignViews`, [architecture](architecture.md#with-ar-tracking-ar-pattern)).
+2. **A real capture replayed (next).** An exported capture (.zip: photos, outlines, every camera) processed on the PC with the same code, to see which step fails on real photos (outlines, poses or carving), written down like the rooms' test.
+3. **Outlines that agree.** The outline model stops between a plain object's lit top and its shaded side, takes squares of a patterned table, or joins the object with its shadow; each outline missing a part cuts that part everywhere. The carved shape drawn into each photo can guide its outline again, and a photo's edges can be refined by color inside the crop.
+4. **Hollows and flat objects.** The hull fills what no photo sees through (inside a cup, between a chair's legs) and makes flat objects too tall. Points triangulated from the photos with the known cameras (`room-points.ts`) can empty the space the camera rays cross before reaching them, as the room layout does; and the WebXR depth API, if the Galaxy A22 offers it, would give depth directly.
+5. **Textures.** One color per vertex is blurry; the rooms' texture code (`room-texture.ts`, `glb-textured.ts`) can give objects pictures too, with the photos' brightness matched first.
+6. **Finer shape and a live preview.** 96³ or 128³ in the worker if a phone's time allows; a coarse hull drawn during the capture so missing parts show before leaving.
+
 ### Scanning objects with the phone's AR tracking (testing)
 
 ARCore, through WebXR in Android Chrome, knows where the phone is from the room itself, so it could place each photo without the scan mat. Whether it is good enough depends on the phone: Settings → Tests → "Test augmented reality tracking" (`views/ar-test.ts`, numbers in `ar-stats.ts`) opens a session, asks the user to walk round a table for about 20 seconds, and reports the share of frames tracked, the frame rate, the largest jump, and the camera picture's size (WebXR Raw Camera Access). The verdict is "good" with at least 90 % tracked, no jump over 5 cm and a camera picture of at least 720 px on its short side [ESTIMATED]. A capture mode is built only if the Galaxy A22 passes. Nothing is recorded or sent.

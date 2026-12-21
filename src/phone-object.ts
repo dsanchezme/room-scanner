@@ -1,5 +1,6 @@
 import { meshGlb } from './glb-mesh';
 import {
+  alignViews,
   calibrate,
   carve,
   downsample,
@@ -479,7 +480,10 @@ export function buildArModel(
     ...cam,
     center: [cam.center[0] - shift[0], cam.center[1] - shift[1], cam.center[2] - shift[2]] as [number, number, number],
   }));
-  return modelFromViews(capture, used, moved, {
+  // AR tracking wanders a little over a capture: line the photos up with each other first.
+  report('mapper', 0.5);
+  const aligned = alignViews(used, moved, gridHalfSize(used, moved)).cams;
+  return modelFromViews(capture, used, aligned, {
     ...options,
     floorY: floor != null ? floor - shift[1] : undefined,
     metric: true,
