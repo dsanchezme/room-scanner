@@ -82,6 +82,7 @@ describe('decideWalk', () => {
     expect(decideWalk(input({ ...still, missing: 'walls' })).message).toBe('walk.keepWalking');
     expect(decideWalk(input({ ...still, missing: 'ceiling' })).message).toBe('walk.lookUp');
     expect(decideWalk(input({ ...still, missing: 'floor' })).message).toBe('walk.lookDown');
+    expect(decideWalk(input({ ...still, missing: 'wall' })).message).toBe('walk.coverWall');
     expect(decideWalk(input({ ...still, missing: null })).message).toBe('walk.done');
   });
 

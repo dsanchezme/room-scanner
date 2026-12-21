@@ -1652,6 +1652,19 @@ progress {
   position: absolute;
   inset: 0;
 }
+/* The small plan of a traced walk (`views/walk-map.ts`): which walls still need photos. */
+.walk-map {
+  position: absolute;
+  top: calc(68px + env(safe-area-inset-top));
+  right: 12px;
+  width: 120px;
+  height: 120px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.walk-map[hidden],
+.capture.tracing > .walk-map,
 .capture.tracing > .cap-top,
 .capture.tracing > .guide,
 .capture.tracing > .cap-bottom,

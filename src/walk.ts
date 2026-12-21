@@ -101,8 +101,11 @@ export interface WalkInput {
   msSinceLastShot: number;
   /** Plain photos in a row, most recent last (`plainStreak`). */
   plainInARow: number;
-  /** The band that most needs photos (`WalkCoverage.missing`). */
-  missing: WalkBand | null;
+  /**
+   * What most needs photos: a band (`WalkCoverage.missing`), or with a traced room
+   * (`RoomCoverage.missing` in `wall-coverage.ts`) `wall` for the wall shown on the small plan.
+   */
+  missing: WalkBand | 'wall' | null;
 }
 
 const wait = (message: MessageKey): GuidanceDecision => ({ shoot: false, message, arrow: null });
@@ -141,6 +144,7 @@ function decideShot(input: WalkInput, cfg: typeof WALK, warning: MessageKey | nu
   if (warning) return wait(warning);
   if (input.missing === 'floor') return wait('walk.lookDown');
   if (input.missing === 'ceiling') return wait('walk.lookUp');
+  if (input.missing === 'wall') return wait('walk.coverWall');
   if (input.missing === null) return wait('walk.done');
   return wait('walk.keepWalking');
 }
