@@ -42,7 +42,8 @@ export async function showProject(app: HTMLElement, id: string) {
       ${floors
         .map(
           ({ floor, spaces }) => `<section class="group">
-            <h2 class="section-label">${escapeHtml(t('project.floor', { floor }))}</h2>
+            <div class="section-head"><h2 class="section-label">${escapeHtml(t('project.floor', { floor }))}</h2>
+              <a class="link-button small" href="${href({ name: 'floor', id, floor })}">${t('project.floorPlan')}</a></div>
             ${spaces.map((room) => spaceRow(room, lines.get(room.id) ?? '')).join('')}
           </section>`,
         )

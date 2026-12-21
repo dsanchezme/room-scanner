@@ -73,6 +73,10 @@ export interface TraceOptions {
   doneLabel: MessageKey;
   /** Which room's unclosed outline to go on from, and to keep when left unclosed. */
   draftKey?: string;
+  /** Shown before the step in the top chip: which room this is, when a floor is traced room by room. */
+  heading?: string;
+  /** The skip button's text, when `skippable`. */
+  skipLabel?: MessageKey;
 }
 
 /** Aiming the last two corners again to move the outline back onto the room. */
@@ -321,7 +325,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     undoButton.disabled = phase === 'floor' || (phase === 'corners' && !corners.length && !firstSight);
     secondButton.hidden = phase === 'floor' && !offersSkip();
     if (offersSkip()) {
-      secondButton.textContent = t('plan.skipTrace');
+      secondButton.textContent = t(options.skipLabel ?? 'plan.skipTrace');
       secondButton.disabled = false;
     } else if (phase === 'corners') {
       secondButton.textContent = t('plan.close');
@@ -339,7 +343,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       );
     } else if (phase === 'height') mainButton.textContent = t(slopedCeiling ? 'plan.markTop' : 'plan.setHeight');
     else if (phase === 'openings') mainButton.textContent = t(openingStart ? 'plan.markEnd' : 'plan.markStart');
-    phaseLabel.textContent =
+    const step =
       phase === 'corners'
         ? t('plan.corners', { count: corners.length })
         : phase === 'openings'
@@ -347,6 +351,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
           : phase === 'height' && slopedCeiling
             ? t('plan.slopeCorner', { n: Math.min(cornerHeights.length + 1, corners.length), total: corners.length })
             : t(`plan.phase.${phase}`);
+    phaseLabel.textContent = options.heading ? `${options.heading} · ${step}` : step;
   };
 
   const closeOutline = () => {

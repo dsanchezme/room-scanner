@@ -103,6 +103,23 @@ export interface FloorPlan {
   createdAt: number;
   /** Where the sizes come from: always the phone's AR tracking, so they are ESTIMATED. */
   source: 'arTracking';
+  /**
+   * Where the room sits on its floor, when it was traced in one walk with other rooms of the
+   * floor (`floor-join.ts`). Missing for a room drawn on its own.
+   */
+  placement?: Placement;
+}
+
+/**
+ * A room's place in its floor's plan: its own plan (first corner at the origin, first wall
+ * along +x) turned by `angle` (radians, as `toPlan` turns: from x towards y) and moved by
+ * (x, y) meters. `walk` names the walk it was traced in: only rooms of one walk share a frame.
+ */
+export interface Placement {
+  walk: string;
+  x: number;
+  y: number;
+  angle: number;
 }
 
 export const PLAN = {
@@ -735,6 +752,7 @@ export function parsePlan(value: unknown): FloorPlan | null {
   }
   const heightM = isNumber(v.heightM) && v.heightM > 0 ? v.heightM : null;
   const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
+  const placement = parsePlacement(v.placement);
   if (!isNumber(v.createdAt) || v.source !== 'arTracking') return null;
   // Plans drawn before openings existed have none; a damaged opening is dropped, not the plan.
   const openings = (Array.isArray(v.openings) ? v.openings : []).flatMap((o) => {
@@ -748,7 +766,18 @@ export function parsePlan(value: unknown): FloorPlan | null {
     openings: openings.slice(0, PLAN.maxOpenings),
     createdAt: v.createdAt,
     source: 'arTracking',
+    ...(placement ? { placement } : {}),
   };
+}
+
+/** A room's place on its floor read back, or null (drawn on its own) when missing or damaged. */
+function parsePlacement(value: unknown): Placement | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const p = value as Record<string, unknown>;
+  if (typeof p.walk !== 'string' || !p.walk || p.walk.length > 64) return null;
+  if (![p.x, p.y].every((v) => isNumber(v) && Math.abs(v) <= 1000)) return null;
+  if (!isNumber(p.angle) || Math.abs(p.angle) > 2 * Math.PI) return null;
+  return { walk: p.walk, x: p.x as number, y: p.y as number, angle: p.angle };
 }
 
 /**
