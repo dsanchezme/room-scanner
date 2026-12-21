@@ -262,6 +262,24 @@ input {
 .inline-form .grow {
   flex: 1;
 }
+/* A room of a floor's plan: its link, and a button beside it (take it out). */
+.row-card > a.grow {
+  flex: 1;
+  min-width: 0;
+}
+.row-card > .ghost {
+  min-height: 40px;
+  padding: 0 10px;
+  flex: none;
+}
+/* A room left out of a floor's plan: its link, then what would bring it in. */
+.left-card > .row-card {
+  display: flex;
+  min-height: 48px;
+}
+.left-card > .secondary {
+  align-self: flex-start;
+}
 .empty {
   color: var(--muted);
   line-height: 1.5;

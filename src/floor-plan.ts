@@ -113,16 +113,27 @@ export interface FloorPlan {
 /**
  * A room's place in its floor's plan: its own plan (first corner at the origin, first wall
  * along +x) turned by `angle` (radians, as `toPlan` turns: from x towards y) and moved by
- * (x, y) meters. `walk` names the walk it was traced in: only rooms of one walk share a frame.
+ * (x, y) meters. `walk` names the floor's frame: the walk it was traced in, or the frame a
+ * room traced on its own started; only rooms with the same one share a frame.
  */
 export interface Placement {
   walk: string;
   x: number;
   y: number;
   angle: number;
+  /**
+   * Placed by hand at a door or arch it shares with `room`, already on the floor, rather than
+   * traced in the walk. `thicknessM`: the wall between them, taped at the door frame (MEASURED);
+   * missing when the user gave none, and the two rooms' walls are then drawn touching.
+   */
+  byDoor?: { room: string; thicknessM?: number };
+  /** The room traced on its own that a floor with no walk started from: its frame is the floor's. */
+  start?: true;
 }
 
 export const PLAN = {
+  /** The thickest wall a user may give at a door frame (meters): an old stone wall. */
+  maxWallThicknessM: 0.8,
   /** A surface counts as the floor only this far below the camera (meters): not a table or a bed. */
   minFloorDropM: 0.9,
   /** …and no further (a phone is not held this high). */
@@ -777,7 +788,20 @@ function parsePlacement(value: unknown): Placement | null {
   if (typeof p.walk !== 'string' || !p.walk || p.walk.length > 64) return null;
   if (![p.x, p.y].every((v) => isNumber(v) && Math.abs(v) <= 1000)) return null;
   if (!isNumber(p.angle) || Math.abs(p.angle) > 2 * Math.PI) return null;
-  return { walk: p.walk, x: p.x as number, y: p.y as number, angle: p.angle };
+  const placement: Placement = { walk: p.walk, x: p.x as number, y: p.y as number, angle: p.angle };
+  const byDoor = parseByDoor(p.byDoor);
+  if (byDoor) placement.byDoor = byDoor;
+  if (p.start === true) placement.start = true;
+  return placement;
+}
+
+/** How a room was placed by a door, read back; a damaged one is dropped, keeping the placement. */
+function parseByDoor(value: unknown): Placement['byDoor'] | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const d = value as Record<string, unknown>;
+  if (typeof d.room !== 'string' || !d.room || d.room.length > 64) return null;
+  const thick = isNumber(d.thicknessM) && d.thicknessM > 0 && d.thicknessM <= PLAN.maxWallThicknessM;
+  return thick ? { room: d.room, thicknessM: d.thicknessM as number } : { room: d.room };
 }
 
 /**
