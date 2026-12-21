@@ -1,5 +1,6 @@
 import { cameraCenter, turnRate, worldRay, type ArRay } from '../ar';
-import type { ArSession } from '../ar-session';
+import { anchorHold, enoughAnchors, followAnchors } from '../anchor-follow';
+import type { ArAnchor, ArSession } from '../ar-session';
 import type { Vec3 } from '../hull';
 import {
   aimAtCornerTop,
@@ -47,8 +48,11 @@ import type { SessionTrace } from '../room-trace';
  * (`ar-walk.ts`). It lays its own layer over the capture screen and takes the session's frames
  * until it ends; the caller keeps the session. Device code, kept thin.
  *
- * A corner hidden behind furniture is taken from two sights of its vertical edge. Turning too
- * fast is warned about before the tracking loses itself; when it does lose itself (or jumps), the
+ * A corner hidden behind furniture is taken from two sights of its vertical edge. Each corner is
+ * anchored where it was marked, on phones that offer AR anchors, and follows its anchor as ARCore
+ * corrects its map (`anchor-follow.ts`): the outline stays on the room through a short loss of
+ * the tracking or a jump. Turning too fast is warned about before the tracking loses itself; when
+ * the anchors do not hold it (or the phone has none and the tracking lost itself or jumped), the
  * outline can be realigned by aiming again at the last two corners. Leaving before the outline is
  * closed keeps its corners in memory (`draftKey`), and the next trace of that room goes on from
  * them once they are realigned the same way. Under a sloping ceiling the height is taken at each
@@ -63,6 +67,12 @@ interface Draft {
 
 /** Outlines left unclosed, by `draftKey`: kept while the app is open, never stored. */
 const drafts = new Map<string, Draft>();
+
+/** A corner's anchor: asked for, then made (null when the phone offers none), or dropped with its corner. */
+interface AnchorSlot {
+  anchor: ArAnchor | null;
+  dropped: boolean;
+}
 
 /** How often the floor is looked for while it is not known (ms). */
 const FLOOR_SEARCH_MS = 250;
@@ -195,6 +205,13 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   let lostSince: number | null = null;
   let seenResets = ar.resets;
   let suspect = false;
+  // Each corner's anchor, in the corners' order; since when too few of them are tracked (the
+  // camera tracked); whether the tracking was lost or jumped since the anchors were last checked;
+  // whether slipped anchors were warned about.
+  const anchorSlots: AnchorSlot[] = [];
+  let shortSince: number | null = null;
+  let disturbed = false;
+  let slipWarned = false;
   // A message shown instead of the guide's for a while (ms, page clock).
   let notice: { text: string; until: number } | null = null;
   let canTap = false;
@@ -238,6 +255,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const finish = (result: TraceOutcome) => {
     if (!running) return;
     running = false;
+    dropAnchors();
     if (options.draftKey) {
       // An unclosed outline is kept to go on from; a closed one is in the trace.
       const unclosed = result.action === 'exit' && !closed() && corners.length >= 2;
@@ -281,6 +299,38 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
 
   const showNotice = (text: string, ms: number) => (notice = { text, until: performance.now() + ms });
 
+  /** Anchors a corner just added, so it stays on the room as the tracking corrects itself. */
+  const anchorCorner = (point: Vec3) => {
+    const slot: AnchorSlot = { anchor: null, dropped: false };
+    anchorSlots.push(slot);
+    void ar.anchor(point).then((anchor) => {
+      if (slot.dropped || !running) anchor?.remove();
+      else slot.anchor = anchor;
+    });
+  };
+  /** Drops the anchors of the corners from `from` on. */
+  const dropAnchors = (from = 0) => {
+    for (const slot of anchorSlots.splice(from)) {
+      slot.dropped = true;
+      slot.anchor?.remove();
+    }
+  };
+  /** Anchors every corner again where it is now: after the outline was moved by hand. */
+  const reanchor = () => {
+    dropAnchors();
+    for (const c of corners) anchorCorner(c);
+  };
+  /** Moves the corners, and the floor under them, to where their anchors are this frame. */
+  const followCorners = () => {
+    if (realigning || !anchorSlots.some((s) => s.anchor)) return;
+    const followed = followAnchors(
+      corners,
+      corners.map((_, i) => anchorSlots[i]?.anchor?.position ?? null),
+    );
+    corners.splice(0, corners.length, ...followed.points);
+    floorY += followed.dy;
+  };
+
   /** Looks for the floor (a surface well below the phone under the aim) while `wanted` holds. */
   const searchFloor = (wanted: () => boolean, found: (y: number) => void) => {
     void (async () => {
@@ -319,9 +369,12 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     updateButtons();
   };
 
+  /** Whether an outline is being traced over the room (it can be off the room). */
+  const outlineShown = () => corners.length >= 2 && phase !== 'floor' && !realigning;
+
   /** The tracking lost itself or jumped: the outline may no longer sit on the room. */
   const flagLost = () => {
-    if (corners.length < 2 || phase === 'floor' || realigning) return;
+    if (!outlineShown()) return;
     suspect = true;
     showNotice(t('plan.guide.lost'), 6000);
     updateButtons();
@@ -408,6 +461,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       if (!point) return;
       if (closes) return closeOutline();
       corners.push(point);
+      anchorCorner(point);
       // Most corners are in view: after a hidden one, the next is taken on the floor again.
       setCornerMode('visible');
       pulse();
@@ -449,6 +503,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       } else {
         corners.splice(0, corners.length, ...realign(corners, move, floorY));
         realigning = null;
+        reanchor();
       }
     }
     updateButtons();
@@ -459,6 +514,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       if (realigning.resumed) {
         // Start over: the earlier outline is dropped.
         corners.length = 0;
+        dropAnchors();
         openings.length = 0;
         clearHeight();
         setPhase('corners');
@@ -480,8 +536,10 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     if (realigning) realigning.picks.pop();
     else if (phase === 'corners' && firstSight) firstSight = null;
     else if (phase === 'corners' && wallPicks.length) wallPicks.pop();
-    else if (phase === 'corners') corners.pop();
-    else if (phase === 'height' && cornerHeights.length) cornerHeights.pop();
+    else if (phase === 'corners') {
+      corners.pop();
+      dropAnchors(corners.length);
+    } else if (phase === 'height' && cornerHeights.length) cornerHeights.pop();
     else if (phase === 'height') setPhase('corners');
     else if (phase === 'openings') {
       if (openingStart) openingStart = null;
@@ -550,23 +608,49 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   });
   void ar.ended.then(leave);
 
-  /** Watches the tracking each frame: the turn speed, and losses, jumps and resets. */
+  /**
+   * Watches the tracking each frame: the turn speed, and losses, jumps and resets. With anchors,
+   * the outline followed the room through them as long as the anchors are tracked again soon
+   * after; without, realigning is suggested at once.
+   */
   function watchTracking(now: TrackedPose | null) {
     const clock = performance.now();
     if (!now) {
       lostSince ??= clock;
+      shortSince = null;
       lastTracked = null;
       turnFrom = null;
       turnDps = 0;
       return;
     }
-    if (lostSince != null && clock - lostSince > PLAN.lostMs) flagLost();
+    if (lostSince != null && clock - lostSince > PLAN.lostMs) disturbed = true;
     lostSince = null;
-    if (lastTracked && trackingJumped(lastTracked, now)) flagLost();
+    if (lastTracked && trackingJumped(lastTracked, now)) disturbed = true;
     lastTracked = now;
     if (ar.resets !== seenResets) {
       seenResets = ar.resets;
-      flagLost();
+      disturbed = true;
+    }
+    const anchors = anchorSlots.filter((s) => s.anchor);
+    const tracked = anchors.filter((s) => s.anchor!.position).length;
+    shortSince = enoughAnchors(anchors.length, tracked) ? null : (shortSince ?? clock);
+    const hold = anchorHold(anchors.length, tracked, clock - (shortSince ?? clock));
+    if (hold === 'held') {
+      if ((disturbed || slipWarned) && outlineShown()) showNotice(t('plan.guide.followed'), 3000);
+      if (slipWarned) {
+        // The anchors were found again: the outline is back on the room.
+        suspect = false;
+        updateButtons();
+      }
+      disturbed = false;
+      slipWarned = false;
+    } else if (hold === 'none') {
+      if (disturbed) flagLost();
+      disturbed = false;
+    } else if (hold === 'slipped') {
+      if (!slipWarned) flagLost();
+      disturbed = false;
+      slipWarned = true;
     }
     if (!turnFrom) turnFrom = now;
     else if (now.time - turnFrom.time >= PLAN.turnWindowMs) {
@@ -578,6 +662,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   ar.onFrame = () => {
     if (!running) return;
     const now = ar.now;
+    followCorners();
     watchTracking(now);
     ray = now ? worldRay(now.place, 0.5, 0.5) : null;
     const floorKnown = phase !== 'floor' && (!realigning || realigning.floorKnown);
