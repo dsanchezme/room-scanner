@@ -58,8 +58,10 @@ export interface ModelBox {
   source: 'detected' | 'user';
   /** For a scanned object placed in the space: its id in the object library, to draw its model. */
   objectId?: string;
-  /** What the user said the box is. Unset, the app guesses from its size each time it shows it. */
+  /** What the user said the box is. Unset, the app takes the photos' kind, else guesses from its size. */
   kind?: ObjectKind;
+  /** What the walk's photos agree the box is (`photo-kinds.ts`), and in how many photos. */
+  seen?: { kind: ObjectKind; photos: number };
 }
 
 /**
@@ -173,6 +175,11 @@ function readDimension(v: unknown): Dimension {
   return { valueCm: isNum(v.valueCm) ? v.valueCm : null, status: isNum(v.valueCm) ? v.status : 'PENDING' };
 }
 
+function readSeen(v: unknown): { seen: NonNullable<ModelBox['seen']> } | null {
+  if (!isObject(v) || !OBJECT_KINDS.includes(v.kind as ObjectKind) || !isNum(v.photos) || v.photos < 1) return null;
+  return { seen: { kind: v.kind as ObjectKind, photos: Math.round(v.photos) } };
+}
+
 function readBox(v: unknown, index: number): ModelBox | null {
   if (!isObject(v)) return null;
   const nums = ['x', 'z', 'sx', 'sy', 'sz'] as const;
@@ -190,6 +197,7 @@ function readBox(v: unknown, index: number): ModelBox | null {
     source: v.source === 'user' ? 'user' : 'detected',
     ...(typeof v.objectId === 'string' && v.objectId ? { objectId: v.objectId } : {}),
     ...(OBJECT_KINDS.includes(v.kind as ObjectKind) ? { kind: v.kind as ObjectKind } : {}),
+    ...(readSeen(v.seen) ?? {}),
   };
 }
 

@@ -10,6 +10,7 @@ import { parseModelResult } from '../src/model-format';
 import { decodeMaskPng, encodeRgbPng, PngError } from '../src/png';
 import {
   findLayout,
+  fromModel,
   histogramPeaks,
   outlineSupport,
   polygonArea,
@@ -272,6 +273,9 @@ describe('room layout', () => {
     const corner = toModel(layout, move(5, 0, 0));
     expect(corner[1]).toBeCloseTo(0, 1);
     expect(layout.outline.some(([x, z]) => Math.hypot(x - corner[0], z - corner[2]) < 0.05)).toBe(true);
+    // And back: the model frame's point is the session's point again.
+    const back = fromModel(layout, corner);
+    move(5, 0, 0).forEach((v, i) => expect(back[i]).toBeCloseTo(v, 9));
   });
 
   it('says when there is no floor or no walls', () => {

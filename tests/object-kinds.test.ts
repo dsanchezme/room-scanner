@@ -49,7 +49,7 @@ describe('guessing what a box is from its size', () => {
 
   it('stores the user’s kind on a box, or forgets it', () => {
     const sofa = withKind(box(2.0, 0.55, 1.5), 'sofa');
-    expect(kindOf(sofa)).toEqual({ kind: 'sofa', guessed: false });
+    expect(kindOf(sofa)).toEqual({ kind: 'sofa', from: 'user' });
     expect(withKind(sofa, null)).not.toHaveProperty('kind');
   });
 
@@ -60,9 +60,9 @@ describe('guessing what a box is from its size', () => {
       box(2.0, 0.55, 1.5, { id: 'c', kind: 'bed' }),
     ]);
     expect([...names.values()]).toEqual([
-      { kind: 'bed', guessed: true, n: 1 },
-      { kind: 'chair', guessed: true, n: null },
-      { kind: 'bed', guessed: false, n: 2 },
+      { kind: 'bed', from: 'size', n: 1 },
+      { kind: 'chair', from: 'size', n: null },
+      { kind: 'bed', from: 'user', n: 2 },
     ]);
   });
 
@@ -72,8 +72,12 @@ describe('guessing what a box is from its size', () => {
   });
 
   it('keeps the kind the user picked, and says when it is only a guess', () => {
-    expect(kindOf(box(2.0, 0.55, 1.5))).toEqual({ kind: 'bed', guessed: true });
-    expect(kindOf(box(2.0, 0.55, 1.5, { kind: 'sofa' }))).toEqual({ kind: 'sofa', guessed: false });
+    expect(kindOf(box(2.0, 0.55, 1.5))).toEqual({ kind: 'bed', from: 'size' });
+    expect(kindOf(box(2.0, 0.55, 1.5, { kind: 'sofa' }))).toEqual({ kind: 'sofa', from: 'user' });
+    // The photos beat the size, and the user beats the photos.
+    const seen = box(2.0, 0.55, 1.5, { seen: { kind: 'sofa', photos: 7 } });
+    expect(kindOf(seen)).toEqual({ kind: 'sofa', from: 'photos', photos: 7 });
+    expect(kindOf({ ...seen, kind: 'table' })).toEqual({ kind: 'table', from: 'user' });
   });
 });
 
@@ -103,6 +107,11 @@ describe('the layers of a space’s boxes', () => {
       parseModelResult({ app: 'room-scanner', roomId: 'r', objects: [{ ...box(1, 1, 1), kind }] })!.objects[0];
     expect(read('fridge').kind).toBe('fridge');
     expect(read('spaceship')).not.toHaveProperty('kind');
+    const seen = (v: unknown) =>
+      parseModelResult({ app: 'room-scanner', roomId: 'r', objects: [{ ...box(1, 1, 1), seen: v }] })!.objects[0];
+    expect(seen({ kind: 'bed', photos: 5 }).seen).toEqual({ kind: 'bed', photos: 5 });
+    expect(seen({ kind: 'bed', photos: 0 })).not.toHaveProperty('seen');
+    expect(seen({ kind: 'boat', photos: 5 })).not.toHaveProperty('seen');
   });
 
   it('follows the user when they say what a box is', () => {

@@ -648,6 +648,13 @@ export function toModel(layout: Pick<RoomLayout, 'angle' | 'center' | 'floorY'>,
   return [c * p[0] + s * p[2] - layout.center[0], p[1] - layout.floorY, -s * p[0] + c * p[2] - layout.center[1]];
 }
 
+/** A point of the model frame back in session space: the inverse of `toModel`. */
+export function fromModel(layout: Pick<RoomLayout, 'angle' | 'center' | 'floorY'>, p: Vec3): Vec3 {
+  const [c, s] = [Math.cos(layout.angle), Math.sin(layout.angle)];
+  const [x, z] = [p[0] + layout.center[0], p[2] + layout.center[1]];
+  return [c * x - s * z, p[1] + layout.floorY, s * x + c * z];
+}
+
 /** A direction of session space in the model frame. */
 export function directionToModel(layout: Pick<RoomLayout, 'angle'>, d: Vec3): Vec3 {
   const [c, s] = [Math.cos(layout.angle), Math.sin(layout.angle)];
