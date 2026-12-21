@@ -111,7 +111,7 @@ Project layout:
 - [x] Trace a room's corners and mark its doors and windows by tapping, as a floor plan of its own (SVG, DXF)
 - [x] Walked rooms on the phone use the room traced at the start of the walk: its corners for the walls, its doors and windows
 - [x] Tracing: corners behind furniture, doors and windows at a corner, a warning before turning too fast, realigning after the tracking is lost
-- [x] Coverage per wall while walking a traced room, on a small plan
+- [x] Coverage per wall while walking a traced room, on a small plan; the floor and the ceiling asked for with the phone tilted at them
 - [x] Solid colors instead of photo textures, tiled and planked floors, a color picker in the viewer
 - [x] Sloping ceilings: a height at each corner when tracing, trapezoid walls and a sloping ceiling in the model
 - [x] Arches: doorless openings with a straight or a round top, marked when tracing, left open in the model, dashed in the plan

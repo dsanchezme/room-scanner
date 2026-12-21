@@ -29,8 +29,13 @@ export const COVER = {
   minRangeM: 0.3,
   /** A wall faced further off than this from straight on (degrees) is seen too edge on. */
   wallMaxDeg: 65,
-  /** Floor and ceiling are mostly seen at a slant; only their color is needed from them. */
-  flatMaxDeg: 80,
+  /**
+   * Floor and ceiling count only when faced within this (degrees from straight on). A phone held
+   * level sees them only at a glancing angle near the picture's edge, too stretched for the
+   * floor's tile or plank pattern and the ceiling's white; within 55° the user has to tilt the
+   * phone down and up, as the walk then asks.
+   */
+  flatMaxDeg: 55,
   /** Cells at the very edge of a picture are left out (share of its width and height). */
   edgeMargin: 0.03,
   /** Photos a wall cell needs: two, so its color and the points on it come from more than one view. */
