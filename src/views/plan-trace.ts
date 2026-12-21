@@ -9,6 +9,7 @@ import {
   cornerFromSights,
   flatDistance,
   floorHeight,
+  heightAlongWall,
   openingAction,
   openingBetween,
   openingOutline,
@@ -22,9 +23,12 @@ import {
   type FloorAim,
   type Opening,
   type OpeningKind,
+  type OpeningStyle,
   type PlanPhase,
   type SightCorner,
+  type TopShape,
   type TrackedPose,
+  type Vec2,
   type WallAim,
 } from '../floor-plan';
 import { t, type MessageKey } from '../i18n';
@@ -45,7 +49,8 @@ import type { SessionTrace } from '../room-trace';
  * outline can be realigned by aiming again at the last two corners. Leaving before the outline is
  * closed keeps its corners in memory (`draftKey`), and the next trace of that room goes on from
  * them once they are realigned the same way. Under a sloping ceiling the height is taken at each
- * corner, by aiming at the top of its vertical edge.
+ * corner, by aiming at the top of its vertical edge. An arch is a third kind of opening, round or
+ * flat on top; a round one is drawn over the camera with its curve.
  */
 
 /** An outline left before it was closed: its floor and corners, in the space of the session it was traced in. */
@@ -114,9 +119,14 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
           <button role="radio" aria-checked="true" data-ceiling="flat">${t('plan.ceilingFlat')}</button>
           <button role="radio" aria-checked="false" data-ceiling="sloped">${t('plan.ceilingSloped')}</button>
         </div>
+        <div class="segmented top-toggle" role="radiogroup" aria-label="${t('plan.archTop')}" hidden>
+          <button role="radio" aria-checked="true" data-top="round">${t('plan.archRound')}</button>
+          <button role="radio" aria-checked="false" data-top="flat">${t('plan.archFlat')}</button>
+        </div>
         <div class="segmented kind-toggle" role="radiogroup" aria-label="${t('plan.openingKind')}" hidden>
           <button role="radio" aria-checked="true" data-kind="door">${t('plan.door')}</button>
           <button role="radio" aria-checked="false" data-kind="window">${t('plan.window')}</button>
+          <button role="radio" aria-checked="false" data-kind="arch">${t('plan.arch')}</button>
         </div>
         <div class="controls">
           <button class="cap-button" data-act="second" hidden></button>
@@ -134,6 +144,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const secondButton = $<HTMLButtonElement>(layer, '[data-act=second]');
   const undoButton = $<HTMLButtonElement>(layer, '[data-act=undo]');
   const kindToggle = $(layer, '.kind-toggle');
+  const topToggle = $(layer, '.top-toggle');
   const cornerToggle = $(layer, '.corner-toggle');
   const ceilingToggle = $(layer, '.ceiling-toggle');
   const realignButton = $<HTMLButtonElement>(layer, '[data-act=realign]');
@@ -149,6 +160,10 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const cornerHeights: number[] = [];
   const openings: Opening[] = [];
   let openingKind: OpeningKind = 'door';
+  // An arch's top: round by default, the shape a rectangle could not give before arches.
+  let archTop: TopShape = 'round';
+  const openingStyle = (): OpeningStyle =>
+    openingKind === 'arch' ? { kind: 'arch', top: archTop } : { kind: openingKind };
   let openingStart: WallAim | null = null;
   // A hidden corner: whether the next corner is one, and its first sight once taken.
   let hiddenCorner = false;
@@ -185,6 +200,20 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     openings: [...openings],
     openingsMarked,
   });
+  /** The ceiling over a point of a traced wall, once taken: a round arch's top stays under it. */
+  const ceilingAt = (wall: number, alongM: number) =>
+    heightAlongWall(
+      {
+        corners: corners.map((c): Vec2 => [c[0], c[2]]),
+        heightM,
+        ...(slopeTaken() ? { cornerHeightsM: cornerHeights } : {}),
+      },
+      wall,
+      alongM,
+    );
+  /** The opening between its first corner and the aim, as the style being marked gives it. */
+  const pendingOpening = (start: WallAim, aim: WallAim) =>
+    openingBetween(start, aim, corners, openingStyle(), PLAN, ceilingAt);
   /** Drops the ceiling's height, flat or sloping. */
   const clearHeight = () => {
     heightM = null;
@@ -275,6 +304,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
 
   const updateButtons = () => {
     kindToggle.hidden = phase !== 'openings' || !!realigning;
+    topToggle.hidden = kindToggle.hidden || openingKind !== 'arch';
     cornerToggle.hidden = phase !== 'corners' || !!realigning;
     ceilingToggle.hidden = phase !== 'height' || !!realigning;
     realignButton.hidden = phase === 'floor' || !!realigning || corners.length < 2;
@@ -361,7 +391,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     } else if (phase === 'openings' && wallAim) {
       if (!openingStart) openingStart = wallAim;
       else {
-        const opening = openingBetween(openingStart, wallAim, corners, openingKind);
+        const opening = pendingOpening(openingStart, wallAim);
         if (!opening) return;
         openings.push(opening);
         openingStart = null;
@@ -463,6 +493,16 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     for (const b of kindToggle.querySelectorAll('[data-kind]')) {
       b.setAttribute('aria-checked', String(b === button));
     }
+    updateButtons();
+  });
+
+  topToggle.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-top]');
+    if (!button) return;
+    archTop = button.dataset.top as TopShape;
+    for (const b of topToggle.querySelectorAll('[data-top]')) {
+      b.setAttribute('aria-checked', String(b === button));
+    }
   });
 
   const leave = () => finish({ action: 'exit', trace: closed() ? traced(false) : null });
@@ -526,7 +566,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       action,
       heightM: wallAim?.heightM ?? null,
       cornerTop: slopeAiming ? { aim: cornerTop } : null,
-      opening: wallAim ? openingAction(openingStart, wallAim, corners, openingKind, openings.length) : null,
+      opening: wallAim ? openingAction(openingStart, wallAim, corners, openingStyle(), openings.length) : null,
+      style: openingStyle(),
       turnDps,
       sight: !sighting ? null : firstSight && sightCorner ? { step: 'second', corner: sightCorner } : { step: 'first' },
       realign: realigning ? (realigning.picks.length === 0 ? 0 : 1) : null,
@@ -568,10 +609,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     }
     if (phase === 'height' && slopedCeiling) return cornerTop ? t('plan.readout', { cm: cm(cornerTop.heightM) }) : '';
     if (phase === 'height' && wallAim) return t('plan.readout', { cm: cm(wallAim.heightM) });
-    const o =
-      phase === 'openings' && wallAim && openingStart
-        ? openingBetween(openingStart, wallAim, corners, openingKind)
-        : null;
+    const o = phase === 'openings' && wallAim && openingStart ? pendingOpening(openingStart, wallAim) : null;
     if (o) return t('plan.readoutSize', { width: cm(o.toM - o.fromM), height: cm(o.topM - o.bottomM) });
     return '';
   }
@@ -629,15 +667,14 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       const reach = PLAN.maxReachM;
       line([o[0], floorY, o[2]], [o[0] + (d[0] / n) * reach, floorY, o[2] + (d[2] / n) * reach], '#fff', 2, [4, 6]);
     }
+    // Each opening's outline, a closed loop: a round top's curve is a run of short lines.
     const outline = (o: Opening, color: string) => {
       const q = openingOutline(corners, floorY, o);
-      q.forEach((p, i) => line(p, q[(i + 1) % 4], color, 3));
+      q.forEach((p, i) => line(p, q[(i + 1) % q.length], color, 3));
     };
-    for (const o of openings) outline(o, o.kind === 'door' ? '#9ae6b4' : '#63b3ed');
-    const pending =
-      phase === 'openings' && openingStart && wallAim
-        ? openingBetween(openingStart, wallAim, corners, openingKind)
-        : null;
+    const colors = { door: '#9ae6b4', window: '#63b3ed', arch: '#f6ad55' };
+    for (const o of openings) outline(o, colors[o.kind]);
+    const pending = phase === 'openings' && openingStart && wallAim ? pendingOpening(openingStart, wallAim) : null;
     if (pending) outline(pending, '#fff');
     g.setLineDash([]);
   }

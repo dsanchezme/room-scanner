@@ -186,6 +186,64 @@ describe('tracedRoom under a sloping ceiling', () => {
     const d = room.openings!.flat().find((o) => o.kind === 'door')!;
     expect(d.height).toBeCloseTo(2.05);
   });
+
+  it('lowers a round arch under the ceiling to a segmental one, keeping its springing line', () => {
+    // On wall 1 from 0.5 to 1.5 m: the ceiling there is 1.9 m at its lower end; the arch
+    // springs at 1.7 m and would rise 0.5 m, so 0.2 m are left.
+    const arch: Opening = {
+      kind: 'arch',
+      wall: 1,
+      fromM: 0.5,
+      toM: 1.5,
+      bottomM: 0,
+      topM: 2.2,
+      top: 'round',
+      riseM: 0.5,
+    };
+    const room = tracedRoom(trace({ cornerHeightsM: HEIGHTS, openings: [arch] }), empty, [0], null)!;
+    const a = room.openings!.flat()[0];
+    const ceiling = 2.6 - (1.4 * 1.5) / 3;
+    expect(a.height).toBeCloseTo(ceiling, 6);
+    expect(a.rise).toBeCloseTo(ceiling - 1.7, 6);
+  });
+});
+
+describe('tracedRoom with arches', () => {
+  it('puts a round arch on its wall with its rise, and a flat one with none', () => {
+    const round: Opening = {
+      kind: 'arch',
+      wall: 0,
+      fromM: 2.5,
+      toM: 3.7,
+      bottomM: 0,
+      topM: 2.4,
+      top: 'round',
+      riseM: 0.6,
+    };
+    const flat: Opening = { kind: 'arch', wall: 2, fromM: 1, toM: 2, bottomM: 0, topM: 2.1 };
+    const { openings } = tracedRoom(trace({ openings: [round, flat] }), empty, [0], null)!;
+    const all = openings!.flat();
+    expect(all[0]).toMatchObject({ kind: 'arch', bottom: 0, height: 2.4, rise: 0.6 });
+    expect(all[0].width).toBeCloseTo(1.2);
+    expect(all[1]).toMatchObject({ kind: 'arch', height: 2.1 });
+    expect(all[1]).not.toHaveProperty('rise');
+  });
+
+  it('reads stored arches back, and a trace from before arches as it was', () => {
+    const arch: Opening = {
+      kind: 'arch',
+      wall: 0,
+      fromM: 2.5,
+      toM: 3.7,
+      bottomM: 0,
+      topM: 2.4,
+      top: 'round',
+      riseM: 0.6,
+    };
+    const stored = trace({ openings: [door, arch] });
+    expect(parseTrace(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+    expect(parseTrace(JSON.parse(JSON.stringify(trace())))!.openings).toEqual([door, window_]);
+  });
 });
 
 describe('parseTrace', () => {

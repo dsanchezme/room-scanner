@@ -1735,9 +1735,14 @@ progress {
   display: none;
 }
 .plan-draw .kind-toggle,
+.plan-draw .top-toggle,
 .plan-draw .corner-toggle,
 .plan-draw .ceiling-toggle {
   background: rgba(0, 0, 0, 0.35);
+}
+/* Door, window or arch. */
+.plan-draw .kind-toggle {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 /* Realigning the outline: offered once two corners are marked, and pressed on when the tracking was lost. */
 .plan-draw .realign {
@@ -1753,6 +1758,7 @@ progress {
 .plan-draw .corner-toggle[hidden],
 .plan-draw .ceiling-toggle[hidden],
 .plan-draw .kind-toggle[hidden],
+.plan-draw .top-toggle[hidden],
 .plan-draw .cap-button[hidden] {
   display: none;
 }

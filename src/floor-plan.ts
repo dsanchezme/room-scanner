@@ -21,7 +21,8 @@ import type { MessageKey } from './i18n';
  * end right at a corner of the room (`onOneWall`). When the tracking loses itself, the outline is
  * moved back onto the room from the last two corners aimed at again (`realignment`). A room under
  * a sloping roof gets a height at each corner: the user aims at the top of each corner's vertical
- * edge (`aimAtCornerTop`).
+ * edge (`aimAtCornerTop`). An arch (a doorless opening) is marked like a door; a round-topped one
+ * gets a semicircular top over the springing line aimed at (`openingFrom`, `openingShape`).
  *
  * Every size from a plan is ESTIMATED: tape values (MEASURED) always win.
  *
@@ -32,13 +33,36 @@ import type { MessageKey } from './i18n';
 /** A point of the plan: [x, y] in meters, seen from above. */
 export type Vec2 = [number, number];
 
-/** What an opening in a wall is. */
-export type OpeningKind = 'door' | 'window';
-export const OPENING_KINDS: readonly OpeningKind[] = ['door', 'window'];
+/**
+ * What an opening in a wall is. An arch is a doorless opening between two rooms: it stands on the
+ * floor like a door, but nothing fills it, and its top may be round.
+ */
+export type OpeningKind = 'door' | 'window' | 'arch';
+export const OPENING_KINDS: readonly OpeningKind[] = ['door', 'window', 'arch'];
+
+/** Whether an opening of this kind stands on the floor (its bottom is the floor, 0). */
+export const standsOnFloor = (kind: OpeningKind) => kind !== 'window';
 
 /**
- * A door or window in a wall: taken by aiming at two opposite corners of it on the wall's plane.
- * Positions run along wall `wall` (from its first corner towards the next), heights from the floor.
+ * The shape of an opening's top: flat (a lintel), or round (a semicircular or segmental arch:
+ * a circle's arc through both springing points and the crown). Only arches may be round.
+ */
+export type TopShape = 'flat' | 'round';
+export const TOP_SHAPES: readonly TopShape[] = ['flat', 'round'];
+
+/** What is being marked: a kind, and for an arch the shape of its top. A kind alone is flat-topped. */
+export interface OpeningStyle {
+  kind: OpeningKind;
+  top?: TopShape;
+}
+
+const styleOf = (style: OpeningKind | OpeningStyle): OpeningStyle =>
+  typeof style === 'string' ? { kind: style } : style;
+
+/**
+ * A door, window or arch in a wall: taken by aiming at two opposite corners of it on the wall's
+ * plane. Positions run along wall `wall` (from its first corner towards the next), heights from
+ * the floor.
  */
 export interface Opening {
   kind: OpeningKind;
@@ -47,9 +71,17 @@ export interface Opening {
   /** Where it starts and ends along the wall (meters from the wall's first corner). */
   fromM: number;
   toM: number;
-  /** Its bottom and top above the floor (meters). A door's bottom is the floor (0). */
+  /** Its bottom and top above the floor (meters). A door's and an arch's bottom is the floor (0). */
   bottomM: number;
+  /** Its highest point: for a round top, the crown. */
   topM: number;
+  /** Arches only: `round` for a round top. Missing for a flat one, and on plans drawn before arches. */
+  top?: TopShape;
+  /**
+   * A round top: how far the crown rises above the springing line (where the curve starts on each
+   * side, at `topM − riseM`), meters. At most half the width: a semicircle.
+   */
+  riseM?: number;
 }
 
 export interface FloorPlan {
@@ -132,6 +164,10 @@ export const PLAN = {
    */
   realignToleranceM: 0.25,
   realignToleranceShare: 0.1,
+  /** A round top lower than this (meters) over its springing line is drawn flat. */
+  minRiseM: 0.05,
+  /** A round top is drawn as straight pieces, each turning at most this much (degrees). */
+  archStepDeg: 10,
 } as const;
 
 const DEG = Math.PI / 180;
@@ -309,12 +345,12 @@ export function openingAction(
   first: WallAim | null,
   aim: WallAim,
   corners: readonly Vec3[],
-  kind: OpeningKind,
+  style: OpeningKind | OpeningStyle,
   taken: number,
   cfg = PLAN,
 ): OpeningAction {
   if (!first) return taken >= cfg.maxOpenings ? 'full' : 'start';
-  const opening = openingBetween(first, aim, corners, kind, cfg);
+  const opening = openingBetween(first, aim, corners, style, cfg);
   if (!opening) return 'otherWall';
   const tall = opening.topM - opening.bottomM;
   return opening.toM - opening.fromM < cfg.minOpeningM || tall < cfg.minOpeningM ? 'tooSmall' : 'finish';
@@ -358,31 +394,129 @@ export function onOneWall(
   return null;
 }
 
-/** The door or window between its first corner and the aim at the second (`onOneWall`), or null. */
+/**
+ * The opening between its first corner and the aim at the second (`onOneWall`), or null.
+ * `ceilingAt`, when known, gives the ceiling's height over a point of a wall: a round top that
+ * would rise past it is kept under it (`topUnder`).
+ */
 export function openingBetween(
   first: WallAim,
   aim: WallAim,
   corners: readonly Vec3[],
-  kind: OpeningKind,
+  style: OpeningKind | OpeningStyle,
   cfg = PLAN,
+  ceilingAt?: (wall: number, alongM: number) => number | null,
 ): Opening | null {
   const pair = onOneWall(first, aim, corners, cfg);
-  return pair ? openingFrom(pair[0], pair[1], kind) : null;
+  if (!pair) return null;
+  const [a, b] = pair;
+  const ceilings = ceilingAt ? [ceilingAt(a.wall, a.alongM), ceilingAt(a.wall, b.alongM)] : [];
+  const ceilingM = ceilings.length && ceilings.every((c) => c != null) ? Math.min(...(ceilings as number[])) : null;
+  return openingFrom(a, b, style, ceilingM, cfg);
 }
 
-/** The opening between two opposite corners aimed at on the same wall, rounded to the millimeter. */
-export function openingFrom(a: WallAim, b: WallAim, kind: OpeningKind): Opening {
-  const top = Math.max(a.heightM, b.heightM, 0);
-  // A door stands on the floor: its bottom is the floor, whatever the aim at its foot gave.
-  const bottom = kind === 'door' ? 0 : Math.max(0, Math.min(a.heightM, b.heightM));
-  return {
-    kind,
-    wall: a.wall,
-    fromM: round3(Math.min(a.alongM, b.alongM)),
-    toM: round3(Math.max(a.alongM, b.alongM)),
-    bottomM: round3(bottom),
-    topM: round3(top),
-  };
+/**
+ * The opening between two opposite corners aimed at on the same wall, rounded to the millimeter.
+ *
+ * A round-topped arch is taken the same way, by two aims: one at the foot of one side, one at the
+ * springing point of the other (where its curve starts). The curve's rise is not aimed at: it is
+ * taken as a semicircle (half the width), the commonest arch, and like every size of a plan it is
+ * ESTIMATED. A third aim at the crown would also give segmental arches their own rise, at the cost
+ * of one more step for every arch; the semicircle keeps arches as quick to mark as doors. Under a
+ * ceiling too low for a semicircle (`ceilingM`), the curve keeps its springing line and is lowered
+ * to a segmental arch whose crown meets the ceiling.
+ */
+export function openingFrom(
+  a: WallAim,
+  b: WallAim,
+  style: OpeningKind | OpeningStyle,
+  ceilingM: number | null = null,
+  cfg = PLAN,
+): Opening {
+  const { kind, top: shape } = styleOf(style);
+  const high = Math.max(a.heightM, b.heightM, 0);
+  // A door or an arch stands on the floor: its bottom is the floor, whatever the aim at its foot gave.
+  const bottom = standsOnFloor(kind) ? 0 : Math.max(0, Math.min(a.heightM, b.heightM));
+  const fromM = round3(Math.min(a.alongM, b.alongM));
+  const toM = round3(Math.max(a.alongM, b.alongM));
+  const opening: Opening = { kind, wall: a.wall, fromM, toM, bottomM: round3(bottom), topM: round3(high) };
+  if (kind !== 'arch' || shape !== 'round') return opening;
+  // The aim at the far side is its springing point: the semicircle rises half the width above it.
+  const rise = (toM - fromM) / 2;
+  const fitted = ceilingM == null ? { top: high + rise, rise } : topUnder(high + rise, rise, ceilingM, cfg);
+  if (fitted.rise == null || fitted.rise < cfg.minRiseM) {
+    return { ...opening, topM: round3(Math.min(fitted.top, high)) };
+  }
+  return { ...opening, topM: round3(fitted.top), top: 'round', riseM: round3(fitted.rise) };
+}
+
+/**
+ * An opening's top kept under the ceiling over it (meters above the floor): a flat top is cut at
+ * the ceiling; a round one keeps its springing line (`top − rise`) and loses rise, its crown at the
+ * ceiling (a segmental arch). When too little rise is left (`minRiseM`), the top is flat at the
+ * ceiling, or at the springing line if that is lower. `rise` is missing for a flat top.
+ */
+export function topUnder(
+  top: number,
+  rise: number | undefined,
+  ceilingM: number,
+  cfg = PLAN,
+): { top: number; rise?: number } {
+  if (top <= ceilingM) return rise == null ? { top } : { top, rise };
+  if (rise == null) return { top: ceilingM };
+  const spring = top - rise;
+  const left = ceilingM - spring;
+  return left >= cfg.minRiseM ? { top: ceilingM, rise: left } : { top: Math.min(ceilingM, spring) };
+}
+
+/**
+ * The outline of an opening on its wall: points `[along, height]` (meters along the wall from its
+ * first corner, and above the floor), counter-clockwise with along to the right and height up,
+ * starting at the bottom of its near side. Four corners for a flat top; for a round one, the
+ * curve from the far springing point over the crown to the near one, in steps of `archStepDeg`.
+ */
+export function openingShape(
+  opening: Pick<Opening, 'fromM' | 'toM' | 'bottomM' | 'topM' | 'riseM'>,
+  cfg = PLAN,
+): [number, number][] {
+  const { fromM: f, toM: t, bottomM: lo, topM: hi } = opening;
+  const rise = opening.riseM ?? 0;
+  if (rise < cfg.minRiseM || t - f <= 0) {
+    return [
+      [f, lo],
+      [t, lo],
+      [t, hi],
+      [f, hi],
+    ];
+  }
+  return [[f, lo], [t, lo], ...archCurve(f, t, hi - rise, rise, cfg)];
+}
+
+/**
+ * A round top from its far springing point `[to, spring]` over the crown to its near one
+ * `[from, spring]`: the arc of the circle through both and the crown, `rise` above them at the
+ * middle. A rise of half the width is a semicircle; a lower one, a segmental arch.
+ */
+export function archCurve(from: number, to: number, spring: number, rise: number, cfg = PLAN): [number, number][] {
+  const half = (to - from) / 2;
+  const r = Math.min(rise, half);
+  // The circle through both springing points and the crown: radius and center height.
+  const radius = (half * half + r * r) / (2 * r);
+  const centerY = spring + r - radius;
+  const middle = (from + to) / 2;
+  const sweep = Math.asin(Math.min(1, half / radius));
+  // A semicircle is exactly 18 steps of 10°: the small allowance keeps rounding from adding one.
+  const steps = Math.max(2, Math.ceil((2 * sweep) / (cfg.archStepDeg * DEG) - 1e-9));
+  const points: [number, number][] = [];
+  for (let k = 0; k <= steps; k++) {
+    // From the far side (+sweep, measured from straight up) to the near one (−sweep).
+    const angle = sweep - (2 * sweep * k) / steps;
+    points.push([middle + radius * Math.sin(angle), centerY + radius * Math.cos(angle)]);
+  }
+  // Exactly on the springing points, whatever the rounding.
+  points[0] = [to, spring];
+  points[steps] = [from, spring];
+  return points;
 }
 
 /** Where the aim passes a corner's vertical edge: the height there, and how far off it passes. */
@@ -468,19 +602,18 @@ export function toPlan(
 }
 
 /**
- * The four corners of an opening on its wall in session space (bottom from, bottom to, top to,
- * top from), for drawing it over the camera while the plan is being drawn.
+ * The outline of an opening on its wall in session space (`openingShape`: bottom from, bottom to,
+ * up the far side, over the top and back), for drawing it over the camera while the plan is being
+ * drawn. A closed loop: the last point joins the first.
  */
 export function openingOutline(corners: readonly Vec3[], floorY: number, opening: Opening): Vec3[] {
   const a = corners[opening.wall];
   const b = corners[(opening.wall + 1) % corners.length];
   const length = flatDistance(a, b) || 1;
-  const at = (m: number, h: number): Vec3 => {
+  return openingShape(opening).map(([m, h]): Vec3 => {
     const k = m / length;
     return [a[0] + k * (b[0] - a[0]), floorY + h, a[2] + k * (b[2] - a[2])];
-  };
-  const { fromM: f, toM: t, bottomM: lo, topM: hi } = opening;
-  return [at(f, lo), at(t, lo), at(t, hi), at(f, hi)];
+  });
 }
 
 /** Where an opening lies on the plan: its two ends on its wall's line (meters, plan coordinates). */
@@ -544,6 +677,7 @@ export interface PlanFacts {
   crossed: boolean;
   doors: number;
   windows: number;
+  arches: number;
 }
 
 export function planFacts(plan: FloorPlan): PlanFacts {
@@ -562,6 +696,7 @@ export function planFacts(plan: FloorPlan): PlanFacts {
     crossed: selfCrossing(plan.corners),
     doors: plan.openings.filter((o) => o.kind === 'door').length,
     windows: plan.openings.filter((o) => o.kind === 'window').length,
+    arches: plan.openings.filter((o) => o.kind === 'arch').length,
   };
 }
 
@@ -625,16 +760,32 @@ export function parseCornerHeights(value: unknown, corners: number): number[] | 
   return value.every((h) => isNumber(h) && h > 0 && h <= PLAN.maxHeightM) ? (value as number[]) : null;
 }
 
-function parseOpening(value: unknown, walls: number): Opening | null {
+/**
+ * An opening read back from storage (a plan, or a walk's trace in `room-trace.ts`): null unless
+ * well formed, on one of `walls` walls, every size under `maxM` meters. A round top is kept only
+ * on an arch, with a rise of at most half its width and its height; else the top is flat, so a
+ * damaged round top never drops the opening.
+ */
+export function parseOpening(value: unknown, walls: number, maxM = 1000): Opening | null {
   if (typeof value !== 'object' || value === null) return null;
   const o = value as Record<string, unknown>;
   if (!OPENING_KINDS.includes(o.kind as OpeningKind)) return null;
   if (!Number.isInteger(o.wall) || (o.wall as number) < 0 || (o.wall as number) >= walls) return null;
   const sizes = [o.fromM, o.toM, o.bottomM, o.topM];
-  if (!sizes.every((s) => isNumber(s) && s >= 0 && s < 1000)) return null;
+  if (!sizes.every((s) => isNumber(s) && s >= 0 && s < maxM)) return null;
   const [fromM, toM, bottomM, topM] = sizes as number[];
   if (toM < fromM || topM < bottomM) return null;
-  return { kind: o.kind as OpeningKind, wall: o.wall as number, fromM, toM, bottomM, topM };
+  const opening: Opening = { kind: o.kind as OpeningKind, wall: o.wall as number, fromM, toM, bottomM, topM };
+  const rise = o.riseM;
+  // Sizes are kept to the millimeter, so a semicircle's rise may be up to a millimeter over half the width.
+  const round =
+    opening.kind === 'arch' &&
+    o.top === 'round' &&
+    isNumber(rise) &&
+    rise >= PLAN.minRiseM &&
+    rise <= (toM - fromM) / 2 + 0.001 &&
+    rise <= topM - bottomM;
+  return round ? { ...opening, top: 'round', riseM: rise } : opening;
 }
 
 /**
@@ -702,6 +853,8 @@ export interface PlanGuideInput {
   cornerTop?: { aim: CornerTop | null } | null;
   /** Openings: what a tap would do with the aim on a wall, or null when it meets none. */
   opening: OpeningAction | null;
+  /** Openings: what is being marked (a door when missing); an arch is aimed at from its foot. */
+  style?: OpeningStyle;
   /** How fast the phone is turning (degrees per second); unknown is 0. */
   turnDps?: number;
   /**
@@ -750,17 +903,20 @@ export function planGuide(input: PlanGuideInput): PlanGuide {
     return { ...none, message: 'plan.guide.height', canTap: true };
   }
   if (input.phase === 'openings') {
+    // An arch: its foot first, then for a round top the other side where its curve starts.
+    const arch = input.style?.kind === 'arch';
+    const end: MessageKey = arch && input.style?.top === 'round' ? 'plan.guide.archSpring' : 'plan.guide.openingEnd';
     switch (input.opening) {
       case null:
         return { ...none, message: 'plan.guide.noWall' };
       case 'start':
-        return { ...none, message: 'plan.guide.openingStart', canTap: true };
+        return { ...none, message: arch ? 'plan.guide.archStart' : 'plan.guide.openingStart', canTap: true };
       case 'finish':
-        return { ...none, message: 'plan.guide.openingEnd', canTap: true };
+        return { ...none, message: end, canTap: true };
       case 'otherWall':
         return { ...none, message: 'plan.guide.sameWall' };
       case 'tooSmall':
-        return { ...none, message: 'plan.guide.openingEnd' };
+        return { ...none, message: end };
       case 'full':
         return { ...none, message: 'plan.guide.full' };
     }

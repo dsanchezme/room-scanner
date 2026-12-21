@@ -50,8 +50,13 @@ export type ViewMode = '3d' | 'plan';
 const PLAN_CUT_M = 1.2;
 const ACCENT = 0x4da3ff;
 const SELECTED = 0xffb020;
-/** Plan line colors: walls white, doors green, windows sky blue. */
-const PLAN_COLORS: Record<PlanSegment['kind'], number> = { wall: 0xf2f4f8, door: 0x3ddc84, window: 0x7fd4ff };
+/** Plan line colors: walls white, doors green, windows sky blue, arches amber (dashed by `planSegments`). */
+const PLAN_COLORS: Record<PlanSegment['kind'], number> = {
+  wall: 0xf2f4f8,
+  door: 0x3ddc84,
+  window: 0x7fd4ff,
+  arch: 0xffb020,
+};
 /** Plan lines float this far above the floor so the floor texture does not hide them. */
 const PLAN_LINE_LIFT = 0.02;
 /** Width of the plan lines, meters (about a thin wall drawn on a floor plan). */
@@ -197,7 +202,7 @@ export class RoomViewer {
   }
 
   /**
-   * Draws the floor plan's walls, doors and windows (from `planSegments`) as bands just above the
+   * Draws the floor plan's walls, doors, windows and arches (from `planSegments`) as bands just above the
    * floor, seen in plan view, where vertical walls would otherwise be invisible edge-on.
    */
   setLayout(segments: readonly PlanSegment[]) {

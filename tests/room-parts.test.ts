@@ -418,6 +418,43 @@ describe('room mesh', () => {
     expect(areaOf(g, 2, 1)).toBeCloseTo((1.375 + 1) / 2, 6);
   });
 
+  /** A semicircle of radius r drawn as `steps` straight pieces: the area it encloses. */
+  const drawnHalfDisc = (r: number, steps: number) => 0.5 * r * r * steps * Math.sin(Math.PI / steps);
+
+  it('cuts a round-topped arch along its curve', () => {
+    // 1 m wide, springing at 2 m, a semicircle up to 2.5 m: 18 steps of 10°.
+    const arch = { offset: 1, width: 1, bottom: 0, top: 2.5, rise: 0.5 };
+    const g = wallGeometry(wall, [arch]);
+    expect(areaOf(g, 2, 1)).toBeCloseTo(4 * 2.5 - (1 * 2 + drawnHalfDisc(0.5, 18)), 6);
+    // Nothing of the wall is left inside the curve: each triangle's middle is outside it.
+    for (let k = 0; k < g.indices.length; k += 3) {
+      const [s, y] = [0, 1].map(
+        (e) => [0, 1, 2].reduce((sum, j) => sum + g.positions[g.indices[k + j] * 3 + e], 0) / 3,
+      );
+      const inside = s > 1 && s < 2 && (y < 2 || Math.hypot(s - 1.5, y - 2) < 0.49);
+      expect(inside).toBe(false);
+    }
+  });
+
+  it('cuts a segmental arch beside a door, and an arch over the wall top only under it', () => {
+    // A segmental arch: 1.2 m wide, rising 0.3 m from 1.9 m; and a plain door elsewhere.
+    const segmental = { offset: 0.2, width: 1.2, bottom: 0, top: 2.2, rise: 0.3 };
+    const door = { offset: 2.5, width: 0.9, bottom: 0, top: 2 };
+    // The circle: radius (0.6² + 0.3²) / 0.6 = 0.75; the segment above its chord, as drawn.
+    const radius = 0.75;
+    const sweep = 2 * Math.asin(0.6 / radius);
+    const steps = Math.ceil(sweep / ((10 * Math.PI) / 180));
+    const segment = 0.5 * radius * radius * steps * Math.sin(sweep / steps) - 0.5 * 1.2 * (radius - 0.3);
+    const g = wallGeometry(wall, [segmental, door]);
+    expect(areaOf(g, 2, 1)).toBeCloseTo(10 - (1.2 * 1.9 + segment) - 0.9 * 2, 6);
+    // A round top above a low wall: only the part under the wall's top is cut.
+    const low = { ...wall, height: 2.2 };
+    const g2 = wallGeometry(low, [{ offset: 1, width: 1, bottom: 0, top: 2.5, rise: 0.5 }]);
+    // The hole under 2.2 m: 2 m² up to the springing line, and a strip of the curve just under 0.2 m².
+    expect(areaOf(g2, 2, 1)).toBeGreaterThan(4 * 2.2 - 2.2);
+    expect(areaOf(g2, 2, 1)).toBeLessThan(4 * 2.2 - 2.15);
+  });
+
   it('slopes a ceiling between its corners, facing down', () => {
     const square: [number, number][] = [
       [0, 0],
@@ -649,9 +686,79 @@ describe('layout list and stored layouts', () => {
     expect(layoutRows(result)).toEqual([
       { kind: 'wall', n: 1, lengthCm: 400, status: 'ESTIMATED' },
       { kind: 'wall', n: 2, lengthCm: 300, status: 'ESTIMATED' },
-      { kind: 'door', n: 1, wall: 1, widthCm: 90, heightCm: 205, bottomCm: null, status: 'ESTIMATED', unsure: false },
-      { kind: 'window', n: 1, wall: 2, widthCm: 120, heightCm: 110, bottomCm: 90, status: 'ESTIMATED', unsure: true },
+      {
+        kind: 'door',
+        n: 1,
+        wall: 1,
+        widthCm: 90,
+        heightCm: 205,
+        bottomCm: null,
+        round: false,
+        status: 'ESTIMATED',
+        unsure: false,
+      },
+      {
+        kind: 'window',
+        n: 1,
+        wall: 2,
+        widthCm: 120,
+        heightCm: 110,
+        bottomCm: 90,
+        round: false,
+        status: 'ESTIMATED',
+        unsure: true,
+      },
     ]);
+  });
+
+  it('reads arches with a round top, and lists them after doors with a dashed plan line', () => {
+    const size = (valueCm: number) => ({ valueCm, status: 'ESTIMATED' });
+    const withArches = parseModelResult({
+      app: 'room-scanner',
+      roomId: 'r',
+      walls: [{ id: 'w1', a: [0, 0], b: [4, 0], height: 2.5, length: size(400) }],
+      openings: [
+        { kind: 'window', wallId: 'w1', offset: 3, bottom: 1, width: size(60), height: size(80), confidence: 1 },
+        // Round, flat, and round without a rise (read as flat); a round window is not a thing.
+        {
+          kind: 'arch',
+          wallId: 'w1',
+          offset: 0.5,
+          bottom: 0,
+          width: size(100),
+          height: size(250),
+          top: 'round',
+          rise: size(50),
+          confidence: 1,
+        },
+        { kind: 'arch', wallId: 'w1', offset: 2, bottom: 0, width: size(30), height: size(200), confidence: 1 },
+        { kind: 'arch', wallId: 'w1', offset: 2.5, bottom: 0, width: size(30), height: size(200), top: 'round' },
+        { kind: 'door', wallId: 'w1', offset: 1.6, bottom: 0, width: size(30), height: size(200), top: 'round' },
+      ],
+    })!;
+    expect(withArches.openings.map((o) => [o.kind, o.top ?? 'flat'])).toEqual([
+      ['window', 'flat'],
+      ['arch', 'round'],
+      ['arch', 'flat'],
+      ['arch', 'flat'],
+      ['door', 'flat'],
+    ]);
+    expect(withArches.openings[1].rise).toEqual(size(50));
+    const rows = layoutRows(withArches);
+    expect(rows.flatMap((r) => (r.kind === 'wall' ? [] : [`${r.kind} ${r.n} ${r.round}`]))).toEqual([
+      'door 1 false',
+      'arch 1 true',
+      'arch 2 false',
+      'arch 3 false',
+      'window 1 false',
+    ]);
+    // The round arch (0.5–1.5 m) is dashes of 15 cm every 25 cm, the last one cut at its end.
+    const dashes = planSegments(withArches).filter((s) => s.kind === 'arch' && s.a[0] < 1.5);
+    expect(dashes).toHaveLength(4);
+    expect(dashes[0].a[0]).toBeCloseTo(0.5, 9);
+    expect(dashes[0].b[0]).toBeCloseTo(0.65, 9);
+    expect(dashes[3].a[0]).toBeCloseTo(1.25, 9);
+    expect(dashes[3].b[0]).toBeCloseTo(1.4, 9);
   });
 
   it('splits walls into plan pieces around their doors and windows', () => {

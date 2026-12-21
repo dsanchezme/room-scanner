@@ -5,6 +5,7 @@ import {
   aimAtCornerTop,
   aimOnFloor,
   aimOnWalls,
+  archCurve,
   cornerAction,
   cornerFromSights,
   floorHeight,
@@ -15,6 +16,8 @@ import {
   openingEnds,
   openingFrom,
   openingOutline,
+  openingShape,
+  parseOpening,
   parsePlan,
   PLAN,
   planExtent,
@@ -27,6 +30,7 @@ import {
   selfCrossing,
   signedArea,
   toPlan,
+  topUnder,
   trackingJumped,
   wallLengths,
   type PlanGuideInput,
@@ -311,7 +315,143 @@ describe('doors and windows', () => {
     expect(a[0]).toBeCloseTo(4, 3);
     expect(a[1]).toBeCloseTo(1, 3);
     expect(b[1]).toBeCloseTo(1.9, 3);
-    expect(planFacts(plan)).toMatchObject({ doors: 1, windows: 0 });
+    expect(planFacts(plan)).toMatchObject({ doors: 1, windows: 0, arches: 0 });
+  });
+});
+
+describe('arches', () => {
+  const at = (wall: number, alongM: number, heightM: number): WallAim => ({ wall, alongM, heightM, point: [0, 0, 0] });
+  const room: Vec3[] = RECT.map(([x, z]) => [x, 0, z]);
+  const round = { kind: 'arch', top: 'round' } as const;
+
+  it('stands a flat arch on the floor, like a door', () => {
+    expect(openingFrom(at(0, 1, 0.05), at(0, 2.2, 2.1), 'arch')).toEqual({
+      kind: 'arch',
+      wall: 0,
+      fromM: 1,
+      toM: 2.2,
+      bottomM: 0,
+      topM: 2.1,
+    });
+    expect(openingFrom(at(0, 1, 0.05), at(0, 2.2, 2.1), { kind: 'arch', top: 'flat' })).not.toHaveProperty('top');
+  });
+
+  it('takes a round top as a semicircle over the springing point aimed at', () => {
+    // Foot at 1 m, the far side's springing point at 2.2 m along and 2 m up: a 1.2 m semicircle.
+    expect(openingFrom(at(0, 1, 0.05), at(0, 2.2, 2), round)).toEqual({
+      kind: 'arch',
+      wall: 0,
+      fromM: 1,
+      toM: 2.2,
+      bottomM: 0,
+      topM: 2.6,
+      top: 'round',
+      riseM: 0.6,
+    });
+  });
+
+  it('lowers a round top to a segmental arch under a low ceiling, or flat when nothing is left', () => {
+    expect(openingFrom(at(0, 1, 0), at(0, 2.2, 2), round, 2.4)).toMatchObject({ topM: 2.4, riseM: 0.4 });
+    const flat = openingFrom(at(0, 1, 0), at(0, 2.2, 2.38), round, 2.4);
+    expect(flat).toMatchObject({ topM: 2.38 });
+    expect(flat).not.toHaveProperty('riseM');
+  });
+
+  it('keeps a top under a ceiling', () => {
+    expect(topUnder(2, undefined, 2.5)).toEqual({ top: 2 });
+    expect(topUnder(2.6, undefined, 2.5)).toEqual({ top: 2.5 });
+    expect(topUnder(2.6, 0.6, 3)).toEqual({ top: 2.6, rise: 0.6 });
+    expect(topUnder(2.6, 0.6, 2.3)).toEqual({ top: 2.3, rise: expect.closeTo(0.3, 9) });
+    expect(topUnder(2.6, 0.6, 2.02)).toEqual({ top: 2 });
+    expect(topUnder(2.6, 0.6, 1.8)).toEqual({ top: 1.8 });
+  });
+
+  it('asks the ceiling over the opening when it is known', () => {
+    // A sloping ceiling over wall 0: 2.4 m at its start, 2.8 m at its end; the lower end counts.
+    const ceilingAt = (_wall: number, alongM: number) => 2.4 + 0.1 * alongM;
+    const arch = openingBetween(at(0, 1, 0), at(0, 2.2, 2), room, round, PLAN, ceilingAt)!;
+    expect(arch).toMatchObject({ topM: 2.5, riseM: 0.5 });
+    expect(openingBetween(at(0, 1, 0), at(0, 2.2, 2), room, round, PLAN, () => null)).toMatchObject({ riseM: 0.6 });
+  });
+
+  it('draws a round top as a curve from the far springing point to the near one', () => {
+    const shape = openingShape({ fromM: 1, toM: 2, bottomM: 0, topM: 2.5, riseM: 0.5 });
+    expect(shape.slice(0, 3)).toEqual([
+      [1, 0],
+      [2, 0],
+      [2, 2],
+    ]);
+    expect(shape.at(-1)).toEqual([1, 2]);
+    // 18 steps of 10° over a semicircle: 19 points, every one on the circle, the crown in the middle.
+    expect(shape).toHaveLength(2 + 19);
+    for (const [s, y] of shape.slice(2)) expect(Math.hypot(s - 1.5, y - 2)).toBeCloseTo(0.5, 9);
+    expect(shape[2 + 9][0]).toBeCloseTo(1.5, 9);
+    expect(shape[2 + 9][1]).toBeCloseTo(2.5, 9);
+    // Counter-clockwise (along to the right, height up): a positive area.
+    let area = 0;
+    shape.forEach((p, k) => {
+      const q = shape[(k + 1) % shape.length];
+      area += p[0] * q[1] - q[0] * p[1];
+    });
+    expect(area / 2).toBeGreaterThan(2);
+    // A flat top is the four corners.
+    expect(openingShape({ fromM: 1, toM: 2, bottomM: 0, topM: 2 })).toHaveLength(4);
+  });
+
+  it('draws a segmental top through both springing points and the crown', () => {
+    const curve = archCurve(0, 1.2, 1.9, 0.3);
+    expect(curve[0]).toEqual([1.2, 1.9]);
+    expect(curve.at(-1)).toEqual([0, 1.9]);
+    const crown = Math.max(...curve.map((p) => p[1]));
+    expect(crown).toBeLessThanOrEqual(2.2 + 1e-9);
+    expect(crown).toBeGreaterThan(2.19);
+    // Steps of at most 10°: the arc sweeps 2·asin(0.6 / 0.75) ≈ 106°, so 11 steps.
+    expect(curve).toHaveLength(12);
+  });
+
+  it('outlines a round arch over the camera with its curve', () => {
+    const outline = openingOutline(room, 0, openingFrom(at(0, 1, 0), at(0, 2, 2), round));
+    expect(outline).toHaveLength(2 + 19);
+    // Wall 0 runs along +x at z = −1.5 from x = −2: the crown is over its middle.
+    const crown = outline[2 + 9];
+    expect(crown[0]).toBeCloseTo(-0.5, 9);
+    expect(crown[1]).toBeCloseTo(2.5, 9);
+    expect(crown[2]).toBeCloseTo(-1.5, 9);
+  });
+
+  it('guides an arch from its foot, then to where its curve starts', () => {
+    const input: PlanGuideInput = {
+      phase: 'openings',
+      tracking: true,
+      corners: 4,
+      aim: null,
+      action: null,
+      heightM: null,
+      opening: 'start',
+    };
+    expect(planGuide(input).message).toBe('plan.guide.openingStart');
+    expect(planGuide({ ...input, style: { kind: 'arch' } }).message).toBe('plan.guide.archStart');
+    expect(planGuide({ ...input, style: round, opening: 'finish' })).toMatchObject({
+      message: 'plan.guide.archSpring',
+      canTap: true,
+    });
+    expect(planGuide({ ...input, style: { kind: 'arch', top: 'flat' }, opening: 'finish' }).message).toBe(
+      'plan.guide.openingEnd',
+    );
+  });
+
+  it('reads back a semicircle over an odd number of millimeters as round', () => {
+    // 0.901 m wide: the rise, 0.4505 m, is kept to the millimeter, maybe just over half the width.
+    for (const width of [0.901, 0.903, 1.257]) {
+      const arch = openingFrom(at(0, 1, 0), at(0, 1 + width, 2), round);
+      expect(arch.top).toBe('round');
+      expect(parseOpening(JSON.parse(JSON.stringify(arch)), 4)).toEqual(arch);
+    }
+  });
+
+  it('counts arches in the plan', () => {
+    const plan = toPlan(takeCorners(RECT), 2.5, [openingFrom(at(1, 1, 0), at(1, 2, 2), round)]);
+    expect(planFacts(plan)).toMatchObject({ doors: 0, windows: 0, arches: 1 });
   });
 });
 
@@ -352,6 +492,29 @@ describe('reading a stored plan', () => {
     { ...plan, createdAt: 'yesterday' },
   ])('refuses a damaged plan (%#)', (value) => {
     expect(parsePlan(value)).toBeNull();
+  });
+
+  it('reads arches back, round or flat, and a plan from before arches as it was', () => {
+    const arch = { kind: 'arch', wall: 1, fromM: 1, toM: 2, bottomM: 0, topM: 2.5, top: 'round', riseM: 0.5 };
+    const stored = { ...plan, openings: [...plan.openings, arch] };
+    expect(parsePlan(JSON.parse(JSON.stringify(stored)))?.openings).toEqual([...plan.openings, arch]);
+    // A window from before arches: no top, no rise.
+    expect(parsePlan(JSON.parse(JSON.stringify(plan)))?.openings[0]).not.toHaveProperty('top');
+  });
+
+  it('keeps a damaged round top as a flat one, never dropping the opening', () => {
+    const base = { kind: 'arch', wall: 0, fromM: 1, toM: 2, bottomM: 0, topM: 2.5 };
+    const flat = { ...base };
+    expect(parseOpening({ ...base, top: 'round', riseM: 0.5 }, 4)).toEqual({ ...base, top: 'round', riseM: 0.5 });
+    // Rising more than a semicircle, nothing, not a number, or on a window.
+    expect(parseOpening({ ...base, top: 'round', riseM: 0.8 }, 4)).toEqual(flat);
+    expect(parseOpening({ ...base, top: 'round' }, 4)).toEqual(flat);
+    expect(parseOpening({ ...base, top: 'round', riseM: 'high' }, 4)).toEqual(flat);
+    expect(parseOpening({ ...base, top: 'pointed', riseM: 0.5 }, 4)).toEqual(flat);
+    expect(parseOpening({ ...base, kind: 'window', top: 'round', riseM: 0.5 }, 4)).toEqual({ ...base, kind: 'window' });
+    // Too large for a walk's trace, or a kind not known.
+    expect(parseOpening({ ...base, toM: 120 }, 4, 100)).toBeNull();
+    expect(parseOpening({ ...base, kind: 'skylight' }, 4)).toBeNull();
   });
 });
 

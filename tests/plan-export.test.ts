@@ -108,6 +108,50 @@ describe('DXF', () => {
   });
 });
 
+describe('arches', () => {
+  // A round arch on wall 1 (from 0.5 to 1.7 m) and a flat one on wall 3: gaps with a dashed line over each.
+  const withArches: FloorPlan = {
+    ...plan,
+    openings: [
+      ...plan.openings,
+      { kind: 'arch', wall: 1, fromM: 0.5, toM: 1.7, bottomM: 0, topM: 2.4, top: 'round', riseM: 0.6 },
+      { kind: 'arch', wall: 3, fromM: 1, toM: 2, bottomM: 0, topM: 2.1 },
+    ],
+  };
+
+  it('leaves a gap in the wall for each arch', () => {
+    expect(wallPieces(withArches)).toHaveLength(6 + 2);
+    // Wall 1 runs (4, 0) → (4, 3): solid up to 0.5 m, then from 1.7 m.
+    const onWall1 = wallPieces(withArches).filter(([a, b]) => a[0] === 4 && b[0] === 4);
+    expect(onWall1.map(([a, b]) => [a[1], b[1]].map((v) => Math.round(v * 10) / 10))).toEqual([
+      [0, 0.5],
+      [1.7, 3],
+    ]);
+  });
+
+  it('draws each arch in the SVG as a dashed line across its gap', () => {
+    const svg = planSvg(withArches, { unit: 'cm' });
+    const group = svg.split('\n').find((line) => line.includes('stroke-dasharray'))!;
+    expect(group.match(/<line /g)).toHaveLength(2);
+    expect(group).toContain('<line x1="400" y1="50" x2="400" y2="170"/>');
+    // The door's swing stays the only path: an arch has no leaf.
+    expect(svg.match(/<path /g)).toHaveLength(1);
+  });
+
+  it('puts arches on their own dashed layer in the DXF', () => {
+    const pairs = planDxf(withArches).trimEnd().split('\r\n');
+    const entities = (name: string, layer: string) =>
+      pairs.filter((v, i) => v === name && pairs[i - 1] === '  0' && pairs[i + 2] === layer).length;
+    expect(entities('LINE', 'ARCHES')).toBe(2);
+    expect(entities('ARC', 'DOORS')).toBe(1);
+    // The DASHED line type is defined, and the ARCHES layer uses it.
+    const ltype = pairs.findIndex((v, i) => v === 'DASHED' && pairs[i - 2] === 'LTYPE');
+    expect(ltype).toBeGreaterThan(0);
+    const layer = pairs.findIndex((v, i) => v === 'ARCHES' && pairs[i - 2] === 'LAYER');
+    expect(pairs.slice(layer, layer + 7)).toEqual(['ARCHES', ' 70', '0', ' 62', '8', '  6', 'DASHED']);
+  });
+});
+
 describe('file names', () => {
   it('keeps letters and digits and drops the rest', () => {
     expect(planFileName('Salón 1º / norte', 'svg')).toBe('Salon_1o_norte-plan.svg');

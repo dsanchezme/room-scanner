@@ -206,6 +206,48 @@ describe('buildRoomModel', () => {
     expect(result.warnings).toEqual([]);
   }, 120_000);
 
+  it('leaves a marked arch open: a round hole, with no panel and no color', () => {
+    const corners: [number, number][] = [
+      [0, 0],
+      [ROOM.length, 0],
+      [ROOM.length, ROOM.width],
+      [0, ROOM.width],
+    ];
+    // The open door marked as a round-topped arch: springing 0.4 m under its top.
+    const rise = Math.min(0.4, (DOOR.x1 - DOOR.x0) / 2);
+    const trace = {
+      floorY: toSession([0, 0, 0])[1],
+      corners: corners.map(([x, z]) => toSession([x, 0, z])),
+      heightM: ROOM.height,
+      openings: [
+        {
+          kind: 'arch' as const,
+          wall: 0,
+          fromM: DOOR.x0,
+          toM: DOOR.x1,
+          bottomM: 0,
+          topM: DOOR.top,
+          top: 'round' as const,
+          riseM: rise,
+        },
+      ],
+      openingsMarked: true,
+    };
+    const { glb, result } = buildRoomModel(capture(shots.length), shots, { ...options, trace });
+    expect(result.openings).toHaveLength(1);
+    const [arch] = result.openings;
+    expect(arch).toMatchObject({ id: 'arch-1', kind: 'arch', bottom: 0, top: 'round', confidence: 1 });
+    near(arch.rise!.valueCm, rise * 100, 1);
+    near(arch.height.valueCm, DOOR.top * 100, 1);
+    expect(result.finishes!.some((f) => f.part === 'arch-1')).toBe(false);
+    const { json } = readGlb(glb);
+    // Floor, ceiling and four walls: nothing fills the arch.
+    expect((json.materials as { name: string }[]).map((m) => m.name).sort()).toEqual(
+      ['ceiling', 'floor', 'wall-1', 'wall-2', 'wall-3', 'wall-4'].sort(),
+    );
+    expect(parseModelResult(json.extras?.roomScanner)).toEqual(result);
+  }, 120_000);
+
   it('follows a sloping ceiling traced corner by corner', () => {
     const corners: [number, number][] = [
       [0, 0],

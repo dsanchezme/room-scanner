@@ -1,5 +1,6 @@
 import { arCamera, cameraCenter, type ArPlace } from './ar';
 import type { Feature } from './features';
+import { topUnder } from './floor-plan';
 import { texturedGlb, type TexturedPart } from './glb-textured';
 import type { Camera, Vec3 } from './hull';
 import {
@@ -123,8 +124,14 @@ export function wallsOf(
 function underWallTops(found: readonly FoundOpening[][], walls: readonly WallRect[]): FoundOpening[][] {
   return found.map((list, k) =>
     list.flatMap((o) => {
-      const top = Math.min(o.bottom + o.height, wallTopAt(walls[k], o.offset), wallTopAt(walls[k], o.offset + o.width));
-      return top - o.bottom >= 0.05 ? [{ ...o, height: top - o.bottom }] : [];
+      const ceiling = Math.min(wallTopAt(walls[k], o.offset), wallTopAt(walls[k], o.offset + o.width));
+      // A round top keeps its springing line and loses rise (`topUnder`).
+      const { top, rise } = topUnder(o.bottom + o.height, o.rise, ceiling);
+      if (top - o.bottom < 0.05) return [];
+      const cut: FoundOpening = { ...o, height: top - o.bottom };
+      delete cut.rise;
+      if (rise != null && rise <= cut.height) cut.rise = rise;
+      return [cut];
     }),
   );
 }
@@ -328,7 +335,13 @@ export function buildRoomModel(
   // 5. Colors: each surface's own, white-balanced against the ceiling; doors' leaves; glass.
   report('analyze', 0);
   const holes: WallHole[][] = found.map((list) =>
-    list.map((o) => ({ offset: o.offset, width: o.width, bottom: o.bottom, top: o.bottom + o.height })),
+    list.map((o) => ({
+      offset: o.offset,
+      width: o.width,
+      bottom: o.bottom,
+      top: o.bottom + o.height,
+      ...(o.rise != null ? { rise: o.rise } : {}),
+    })),
   );
   const ceilingSeen = surfaceColor(ceilingImage);
   const gains = whiteBalance(ceilingSeen);
@@ -350,14 +363,17 @@ export function buildRoomModel(
     floorDetail.x0,
     floorDetail.z0,
   );
+  // An arch is open: nothing fills it, so it has no color (`null`).
   const openingColors = found.map((list, k) =>
     list.map((o, j) =>
-      o.kind === 'window'
-        ? FALLBACK.glass
-        : colorOf(
-            surfaceColor(wallImages[k], { area: holeRect(walls[k], wallImages[k], holes[k][j]), inset: 0.15 }),
-            FALLBACK.door,
-          ),
+      o.kind === 'arch'
+        ? null
+        : o.kind === 'window'
+          ? FALLBACK.glass
+          : colorOf(
+              surfaceColor(wallImages[k], { area: holeRect(walls[k], wallImages[k], holes[k][j]), inset: 0.15 }),
+              FALLBACK.door,
+            ),
     ),
   );
 
@@ -374,7 +390,7 @@ export function buildRoomModel(
     ...(w.top ? { heights: [round3(w.top[0]), round3(w.top[1])] as [number, number] } : {}),
     length: { valueCm: cm(Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1])), status: 'ESTIMATED' },
   }));
-  const counters = { door: 0, window: 0 };
+  const counters = { door: 0, window: 0, arch: 0 };
   const openings: ModelOpening[] = found.flatMap((list, k) =>
     list.map((o) => ({
       id: `${o.kind}-${++counters[o.kind]}`,
@@ -384,6 +400,10 @@ export function buildRoomModel(
       bottom: o.bottom,
       width: { valueCm: cm(o.width), status: 'ESTIMATED' as const },
       height: { valueCm: cm(o.height), status: 'ESTIMATED' as const },
+      // A round top's rise is a semicircle's when it was not cut by the ceiling: ESTIMATED, as every size here.
+      ...(o.kind === 'arch' && o.rise != null
+        ? { top: 'round' as const, rise: { valueCm: cm(o.rise), status: 'ESTIMATED' as const } }
+        : {}),
       confidence: o.confidence,
     })),
   );
@@ -402,7 +422,10 @@ export function buildRoomModel(
           : {}),
     },
     { part: 'ceiling', color: hex(ceilingColor) },
-    ...openings.map((o, i) => ({ part: o.id, color: hex(openingColors[placed[i].k][placed[i].j]) })),
+    ...openings.flatMap((o, i) => {
+      const color = openingColors[placed[i].k][placed[i].j];
+      return color ? [{ part: o.id, color: hex(color) }] : [];
+    }),
   ];
 
   const xs = layout.outline.map((p) => p[0]);
@@ -459,9 +482,11 @@ export function buildRoomModel(
     part('floor', flatGeometry(layout.outline, 0, 'up', box), patternImage(pattern, box)),
     part('ceiling', flatGeometry(layout.outline, sloped ?? height, 'down', box), solidImage(ceilingColor)),
     ...walls.map((w, k) => part(modelWalls[k].id, wallGeometry(w, holes[k]), solidImage(wallColors[k]))),
-    ...openings.map((o, i) => {
+    // A door's leaf and a window's glass; an arch is left open, with no panel.
+    ...openings.flatMap((o, i) => {
       const { k, j } = placed[i];
-      return part(o.id, panelGeometry(walls[k], holes[k][j]), solidImage(openingColors[k][j]));
+      const color = openingColors[k][j];
+      return color ? [part(o.id, panelGeometry(walls[k], holes[k][j]), solidImage(color))] : [];
     }),
   ];
   const glb = texturedGlb(parts, {

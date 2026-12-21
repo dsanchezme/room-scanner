@@ -40,7 +40,10 @@ export interface FoundOpening {
   offset: number;
   width: number;
   bottom: number;
+  /** To its highest point: for a round top, the crown. */
   height: number;
+  /** Arches marked by the user with a round top: the crown's rise over the springing line, meters. */
+  rise?: number;
   confidence: number;
 }
 

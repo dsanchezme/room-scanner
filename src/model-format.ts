@@ -61,7 +61,9 @@ export interface ModelWall {
   length: Dimension;
 }
 
-export type OpeningKind = 'door' | 'window';
+/** A door, a window, or an arch: a doorless opening standing on the floor, left open in the model. */
+export type OpeningKind = 'door' | 'window' | 'arch';
+export const OPENING_KINDS: readonly OpeningKind[] = ['door', 'window', 'arch'];
 
 /**
  * The color of a part of a room's model (phone models: one solid color per part, `surface-color.ts`),
@@ -76,7 +78,7 @@ export interface ModelFinish {
   pattern?: { kind: 'tiles' | 'planks'; sizes: Dimension[] };
 }
 
-/** A door or a window in a wall, as a rectangle on it. */
+/** A door, a window or an arch in a wall, as a rectangle on it, or for a round-topped arch a rectangle under an arc. */
 export interface ModelOpening {
   id: string;
   kind: OpeningKind;
@@ -84,10 +86,15 @@ export interface ModelOpening {
   wallId: string;
   /** From the wall's `a` end to the opening's near side, meters. */
   offset: number;
-  /** Height of its bottom above the floor (0 for a door), meters. */
+  /** Height of its bottom above the floor (0 for a door or an arch), meters. */
   bottom: number;
   width: Dimension;
+  /** To its highest point: for a round top, the crown. */
   height: Dimension;
+  /** Arches only: `round` for a round top (semicircular or segmental); missing for a flat one. */
+  top?: 'round';
+  /** A round top: how far the crown rises above where the curve starts on each side. */
+  rise?: Dimension;
   /** How sure the detection is (0–1); openings drawn by the user are 1. */
   confidence: number;
 }
@@ -185,17 +192,21 @@ function readWall(v: unknown, index: number): ModelWall | null {
 }
 
 function readOpening(v: unknown, index: number, walls: readonly ModelWall[]): ModelOpening | null {
-  if (!isObject(v) || (v.kind !== 'door' && v.kind !== 'window')) return null;
+  if (!isObject(v) || !OPENING_KINDS.includes(v.kind as OpeningKind)) return null;
   if (typeof v.wallId !== 'string' || !walls.some((w) => w.id === v.wallId)) return null;
   if (!isNum(v.offset) || !isNum(v.bottom)) return null;
+  const kind = v.kind as OpeningKind;
+  // A round top only on an arch, and with a known rise; anything else reads as flat.
+  const rise = kind === 'arch' && v.top === 'round' ? readDimension(v.rise) : null;
   return {
     id: typeof v.id === 'string' && v.id ? v.id : `opening-${index + 1}`,
-    kind: v.kind,
+    kind,
     wallId: v.wallId,
     offset: v.offset,
     bottom: v.bottom,
     width: readDimension(v.width),
     height: readDimension(v.height),
+    ...(rise && rise.valueCm != null && rise.valueCm > 0 ? { top: 'round' as const, rise } : {}),
     confidence: isNum(v.confidence) ? Math.min(1, Math.max(0, v.confidence)) : 0,
   };
 }
