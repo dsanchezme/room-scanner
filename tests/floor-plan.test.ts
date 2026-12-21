@@ -589,6 +589,11 @@ describe('what the screen says', () => {
     expect(planGuide({ ...base, corners: 2 })).toMatchObject({ message: 'plan.guide.next', canTap: true });
     expect(planGuide({ ...base, corners: 3, action: 'close' })).toMatchObject({ closes: true, canTap: true });
     expect(planGuide({ ...base, corners: 3, action: 'tooClose' })).toMatchObject({ canTap: false });
+    expect(planGuide({ ...base, corners: 2, found: true })).toMatchObject({
+      message: 'plan.guide.found',
+      canTap: true,
+    });
+    expect(planGuide({ ...base, corners: 3, found: true, action: 'close' })).toMatchObject({ closes: true });
     expect(planGuide({ ...base, aim: { point: null, usable: false, reason: 'up' } }).message).toBe('plan.guide.down');
     expect(planGuide({ ...base, aim: { point: [0, 0, -9], usable: false, reason: 'far' } }).message).toBe(
       'plan.guide.far',

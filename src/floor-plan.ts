@@ -980,6 +980,8 @@ export interface PlanGuideInput {
   walls?: { step: ReturnType<typeof wallPickStep>; tooClose: boolean; corner: WallsCorner | null } | null;
   /** Realigning the outline: which marked corner to aim at, 0 for the last one and 1 for the one before. */
   realign?: 0 | 1 | null;
+  /** Corners: the aim is near a corner found from the walls (`wall-finder.ts`), which a tap takes. */
+  found?: boolean;
 }
 
 /** Where a hidden corner is at: its first sight still to take, or the second with the crossing it gives. */
@@ -1086,7 +1088,13 @@ export function planGuide(input: PlanGuideInput): PlanGuide {
     default:
       return {
         ...none,
-        message: sight ? 'plan.guide.sightSecond' : input.corners === 0 ? 'plan.guide.first' : 'plan.guide.next',
+        message: sight
+          ? 'plan.guide.sightSecond'
+          : input.found
+            ? 'plan.guide.found'
+            : input.corners === 0
+              ? 'plan.guide.first'
+              : 'plan.guide.next',
         canTap: true,
       };
   }
