@@ -16,6 +16,7 @@ import { encodeRgbPng } from './png';
 import { directionToModel, findLayout, RoomLayoutError, toModel, type RoomLayout } from './room-layout';
 import { flatGeometry, wallGeometry, type PartGeometry } from './room-mesh';
 import { findOpenings, wallEvidence, type FoundOpening } from './room-openings';
+import { tracedRoom, type SessionTrace } from './room-trace';
 import { mergeCloud, triangulateWalk, type RoomCloud } from './room-points';
 import { flatImage, insidePolygon, wallImage, type TextureView, type WallRect } from './room-texture';
 import { AR_SCALE_KEY, dimension, scaleFromReference, type ScaleSample } from './scale';
@@ -193,6 +194,8 @@ export function buildRoomModel(
     engineVersion: string;
     now?: Date;
     onProgress?: (step: RoomStep, fraction: number) => void;
+    /** The room traced at the start of the walk, if it was: its corners and openings win. */
+    trace?: SessionTrace | null;
   },
 ): PhoneModel {
   const report = options.onProgress ?? (() => {});
@@ -214,13 +217,21 @@ export function buildRoomModel(
   report('walls', 0);
   const tape = (key: string) => capture.measures.find((m) => m.key === key)?.valueCm ?? null;
   const tapeHeight = tape('height');
+  const tapeHeightM = tapeHeight != null && tapeHeight > 0 ? tapeHeight / 100 : null;
+  const cameras = shots.map((s) => cameraCenter(s.place));
+  // Corners the user tapped are where the walls are; without them (or if they cannot be a room)
+  // the walls are found in the points.
+  const traced = options.trace
+    ? tracedRoom(
+        options.trace,
+        cloud,
+        cameras.map((c) => c[1]),
+        tapeHeightM,
+      )
+    : null;
   let layout: RoomLayout;
   try {
-    layout = findLayout(
-      cloud,
-      shots.map((s) => cameraCenter(s.place)),
-      tapeHeight != null && tapeHeight > 0 ? tapeHeight / 100 : null,
-    );
+    layout = traced?.layout ?? findLayout(cloud, cameras, tapeHeightM);
   } catch (error) {
     if (error instanceof RoomLayoutError) throw new PhoneProcessError(error.code);
     throw error;
@@ -247,11 +258,14 @@ export function buildRoomModel(
   // 4. Doors and windows.
   report('openings', 0);
   const model = cloudToModel(layout, cloud);
-  const found: FoundOpening[][] = walls.map((wall, k) => {
-    const list = findOpenings(wall, wallImages[k], wallEvidence(wall, model.points, model.origins));
-    report('openings', (k + 1) / walls.length);
-    return list;
-  });
+  const found: FoundOpening[][] =
+    traced?.openings ??
+    walls.map((wall, k) => {
+      const list = findOpenings(wall, wallImages[k], wallEvidence(wall, model.points, model.origins));
+      report('openings', (k + 1) / walls.length);
+      return list;
+    });
+  report('openings', 1);
 
   // 5. Furniture, the result and the model.
   report('analyze', 0);
@@ -294,7 +308,11 @@ export function buildRoomModel(
   if (layout.wallsFromFloor || layout.wallSupport < WALL_SUPPORT) warnings.push('wallsNotFound');
   if (!layout.ceilingSeen && !layout.heightTaped) warnings.push('ceilingNotSeen');
   if ((scale.spread ?? 0) > 0.1) warnings.push('scaleDisagrees');
-  if (!openings.length || openings.some((o) => o.confidence < SURE)) warnings.push('openingsUnsure');
+  // Openings the user marked are the room's own, even none; only found ones may be unsure.
+  const openingsMarked = traced?.openings != null;
+  if (!openingsMarked && (!openings.length || openings.some((o) => o.confidence < SURE))) {
+    warnings.push('openingsUnsure');
+  }
   const result: ModelResult = {
     version: MODEL_FORMAT_VERSION,
     app: 'room-scanner',

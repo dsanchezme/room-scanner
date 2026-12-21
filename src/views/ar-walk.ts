@@ -3,13 +3,15 @@ import { cameraCenter, turnRate, type ArPlace } from '../ar';
 import { HitCollector } from '../surface';
 import { ArSession, type ArNow } from '../ar-session';
 import { analyzePixels, THUMB_H, THUMB_W } from '../quality';
-import { WALK_PROFILE } from '../kinds';
+import { kindOf, WALK_PROFILE } from '../kinds';
+import { toPlan } from '../floor-plan';
 import { decideWalk, lookOf, plainStreak, WalkCoverage } from '../walk';
 import { t } from '../i18n';
 import { $ } from '../html';
 import { icons, spinner } from '../ui';
 import { showCoach } from './coach';
 import { confirmStartOver, showFailure, toJpeg } from './ar-capture';
+import { traceRoom } from './plan-trace';
 
 /**
  * Capture screen for a room walked round with AR tracking (`walk` pattern). The user walks slowly
@@ -19,6 +21,10 @@ import { confirmStartOver, showFailure, toJpeg } from './ar-capture';
  * work, while the user is still in the room. Device code, kept thin.
  *
  * As for objects, photos are placed in one AR session's space, so a capture is done in one go.
+ *
+ * The walk starts by tracing the room (`plan-trace.ts`), which can be skipped: its corners,
+ * height, doors and windows share the photos' space, so the processing takes the walls from them
+ * (`room-trace.ts`) and the space gets its floor plan too.
  */
 
 const DECISION_MS = 150;
@@ -67,9 +73,32 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
     return;
   }
   if (existing.length) await deleteShots(room.id);
+  // A trace belongs to the walk it was taken in: a new walk drops the old one.
+  delete room.walkTrace;
+  working.classList.add('hidden');
+
+  // First the room's outline, doors and windows, unless the user skips it.
+  captureEl.classList.add('tracing');
+  const traced = await traceRoom(captureEl, ar, {
+    outdoor: kindOf(room) === 'outdoor',
+    skippable: true,
+    doneLabel: 'walk.startWalk',
+  });
+  captureEl.classList.remove('tracing');
+  const trace = traced.action === 'skip' ? null : traced.trace;
+  if (trace) {
+    room.walkTrace = trace;
+    room.plan = toPlan(trace.corners, trace.heightM, trace.openings);
+  }
+  if (traced.action === 'exit') {
+    ar.end();
+    await saveRoom(room);
+    return onExit();
+  }
+  // Saved before the first photo, so these photos never sit with an older walk's trace.
+  await saveRoom(room);
   // Surfaces under a grid of rays come with every photo, for processing on the phone.
   ar.trackSurfaces();
-  working.classList.add('hidden');
 
   let running = true;
   let busy = false;
