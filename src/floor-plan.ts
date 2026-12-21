@@ -16,6 +16,11 @@ import type { MessageKey } from './i18n';
  * further hit test. The height comes the same way: the ray meets the vertical plane of the wall it
  * points at, and the height of that point above the floor is the ceiling's.
  *
+ * When a corner cannot be aimed at on the floor (furniture stands in it), it comes from two
+ * sights of its vertical edge from two places (`cornerFromSights`). A door or window may start or
+ * end right at a corner of the room (`onOneWall`). When the tracking loses itself, the outline is
+ * moved back onto the room from the last two corners aimed at again (`realignment`).
+ *
  * Every size from a plan is ESTIMATED: tape values (MEASURED) always win.
  *
  * Plan coordinates: meters, seen from above, x to the right and y down the page (the session's
@@ -84,6 +89,32 @@ export const PLAN = {
   minOpeningM: 0.2,
   /** Openings after which no more are taken. */
   maxOpenings: 30,
+  /**
+   * A door or window may start or end at a corner of the room: an aim this close to the corner
+   * shared with the next wall (meters along it) is taken as that corner of the opening's wall.
+   */
+  cornerSnapM: 0.4,
+  /**
+   * A corner hidden behind furniture is found from two aims at its vertical edge, from two
+   * places: their directions, seen from above, must differ at least this much (degrees), or a
+   * small error in the aim moves the crossing a lot.
+   */
+  minSightDeg: 12,
+  /** Turning faster than this (degrees per second) blurs the aim and makes the tracking lose itself. */
+  maxTurnDps: 60,
+  /** How long the turn speed is measured over (ms): shorter, the shake of a hand reads as a turn. */
+  turnWindowMs: 300,
+  /** The camera moving this far (meters) between two tracked frames this close in time (ms) is a jump. */
+  jumpM: 0.3,
+  jumpWithinMs: 250,
+  /** Tracking lost this long (ms) may have shifted the outline: realigning it is suggested. */
+  lostMs: 1000,
+  /**
+   * Realigning: the two corners aimed at again must lie as far apart as when they were marked,
+   * within this much (meters), or this share of that distance when larger.
+   */
+  realignToleranceM: 0.25,
+  realignToleranceShare: 0.1,
 } as const;
 
 const DEG = Math.PI / 180;
@@ -124,6 +155,88 @@ export function cornerAction(corners: readonly Vec3[], point: Vec3, cfg = PLAN):
   const last = corners.at(-1);
   if (last && flatDistance(point, last) < cfg.minCornerGapM) return 'tooClose';
   return 'add';
+}
+
+/**
+ * A corner hidden behind furniture, from two sights: aims at the corner's vertical edge (where
+ * the two walls meet, above the furniture) from two places a step or more apart. Seen from
+ * above each sight is a line through the corner, so the corner is where they cross; how high
+ * each aim was does not matter. `narrow` when the two directions are too alike to cross well,
+ * `behind` when they cross behind either camera (two different edges were aimed at), `far` when
+ * the crossing is further than a corner may be.
+ */
+export type SightCorner =
+  { point: Vec3; usable: true } | { point: Vec3 | null; usable: false; reason: 'narrow' | 'behind' | 'far' };
+
+export function cornerFromSights(first: ArRay, second: ArRay, floorY: number, cfg = PLAN): SightCorner {
+  const flat = (r: ArRay) => {
+    const n = Math.hypot(r.direction[0], r.direction[2]);
+    return n < 1e-6 ? null : [r.direction[0] / n, r.direction[2] / n];
+  };
+  const [d1, d2] = [flat(first), flat(second)];
+  if (!d1 || !d2) return { point: null, usable: false, reason: 'narrow' };
+  const cross = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(cross) < Math.sin(cfg.minSightDeg * DEG)) return { point: null, usable: false, reason: 'narrow' };
+  // o1 + t1·d1 = o2 + t2·d2, seen from above.
+  const rx = second.origin[0] - first.origin[0];
+  const rz = second.origin[2] - first.origin[2];
+  const t1 = (rx * d2[1] - rz * d2[0]) / cross;
+  const t2 = (rx * d1[1] - rz * d1[0]) / cross;
+  if (t1 <= 0 || t2 <= 0) return { point: null, usable: false, reason: 'behind' };
+  const point: Vec3 = [first.origin[0] + t1 * d1[0], floorY, first.origin[2] + t1 * d1[1]];
+  if (t2 > cfg.maxReachM) return { point, usable: false, reason: 'far' };
+  return { point, usable: true };
+}
+
+/** A turn about the vertical and a shift (session space), moving an outline back onto the room. */
+export interface Realignment {
+  cos: number;
+  sin: number;
+  dx: number;
+  dz: number;
+}
+
+/**
+ * The move that puts two corners marked earlier (`marked`) onto where the user aims at them now
+ * (`aimed`), after the tracking lost itself or a new AR session began: turning about the vertical
+ * and shifting, never stretching. Null when the two aims are not about as far apart as the two
+ * corners are: they cannot be the same two corners.
+ */
+export function realignment(
+  marked: readonly [Vec3, Vec3],
+  aimed: readonly [Vec3, Vec3],
+  cfg = PLAN,
+): Realignment | null {
+  const [m0, m1] = marked;
+  const [a0, a1] = aimed;
+  const was = flatDistance(m0, m1);
+  const now = flatDistance(a0, a1);
+  if (was < cfg.minCornerGapM || now < cfg.minCornerGapM) return null;
+  if (Math.abs(now - was) > Math.max(cfg.realignToleranceM, cfg.realignToleranceShare * was)) return null;
+  const turn = Math.atan2(a1[2] - a0[2], a1[0] - a0[0]) - Math.atan2(m1[2] - m0[2], m1[0] - m0[0]);
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  // The middle of the marked pair goes to the middle of the aimed pair.
+  const [mx, mz] = [(m0[0] + m1[0]) / 2, (m0[2] + m1[2]) / 2];
+  const [ax, az] = [(a0[0] + a1[0]) / 2, (a0[2] + a1[2]) / 2];
+  return { cos, sin, dx: ax - (mx * cos - mz * sin), dz: az - (mx * sin + mz * cos) };
+}
+
+/** Points moved by a realignment, on the floor at `floorY`. */
+export function realign(points: readonly Vec3[], r: Realignment, floorY: number): Vec3[] {
+  return points.map(([x, , z]): Vec3 => [x * r.cos - z * r.sin + r.dx, floorY, x * r.sin + z * r.cos + r.dz]);
+}
+
+/** A tracked camera pose and its time (ms). */
+export interface TrackedPose {
+  place: ArPlace;
+  time: number;
+}
+
+/** Whether the tracking jumped between two tracked frames: the camera moved further than a hand can. */
+export function trackingJumped(previous: TrackedPose, now: TrackedPose, cfg = PLAN): boolean {
+  if (now.time - previous.time > cfg.jumpWithinMs) return false;
+  const [a, b] = [cameraCenter(previous.place), cameraCenter(now.place)];
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > cfg.jumpM;
 }
 
 /**
@@ -178,15 +291,66 @@ export type OpeningAction = 'start' | 'finish' | 'otherWall' | 'tooSmall' | 'ful
 export function openingAction(
   first: WallAim | null,
   aim: WallAim,
+  corners: readonly Vec3[],
   kind: OpeningKind,
   taken: number,
   cfg = PLAN,
 ): OpeningAction {
   if (!first) return taken >= cfg.maxOpenings ? 'full' : 'start';
-  if (aim.wall !== first.wall) return 'otherWall';
-  const opening = openingFrom(first, aim, kind);
+  const opening = openingBetween(first, aim, corners, kind, cfg);
+  if (!opening) return 'otherWall';
   const tall = opening.topM - opening.bottomM;
   return opening.toM - opening.fromM < cfg.minOpeningM || tall < cfg.minOpeningM ? 'tooSmall' : 'finish';
+}
+
+/**
+ * The two corners of a door or window on one wall, from its first corner and the aim at the
+ * second. They are on the same wall, or on two walls that meet at a corner of the room with one
+ * of them within `cornerSnapM` of it: an opening that starts or ends at the corner, where the aim
+ * easily lands on the next wall. That one is then taken at the corner, on the other's wall. Null
+ * when they cannot be on one wall.
+ */
+export function onOneWall(
+  first: WallAim,
+  aim: WallAim,
+  corners: readonly Vec3[],
+  cfg = PLAN,
+): [WallAim, WallAim] | null {
+  if (first.wall === aim.wall) return [first, aim];
+  const n = corners.length;
+  // The wall that ends at the corner they share, and the one that starts there.
+  let ending: number;
+  if ((first.wall + 1) % n === aim.wall) ending = first.wall;
+  else if ((aim.wall + 1) % n === first.wall) ending = aim.wall;
+  else return null;
+  const shared = corners[(ending + 1) % n];
+  const length = (w: number) => {
+    const [a, b] = [corners[w], corners[(w + 1) % n]];
+    return Math.hypot(b[0] - a[0], b[2] - a[2]);
+  };
+  const fromCorner = (w: WallAim) => (w.wall === ending ? length(ending) - w.alongM : w.alongM);
+  const onto = (w: WallAim, wall: number): WallAim => ({
+    heightM: w.heightM,
+    wall,
+    alongM: wall === ending ? length(ending) : 0,
+    point: [shared[0], shared[1] + w.heightM, shared[2]],
+  });
+  const [toFirst, toAim] = [fromCorner(first), fromCorner(aim)];
+  if (toAim <= cfg.cornerSnapM && toAim <= toFirst) return [first, onto(aim, first.wall)];
+  if (toFirst <= cfg.cornerSnapM) return [onto(first, aim.wall), aim];
+  return null;
+}
+
+/** The door or window between its first corner and the aim at the second (`onOneWall`), or null. */
+export function openingBetween(
+  first: WallAim,
+  aim: WallAim,
+  corners: readonly Vec3[],
+  kind: OpeningKind,
+  cfg = PLAN,
+): Opening | null {
+  const pair = onOneWall(first, aim, corners, cfg);
+  return pair ? openingFrom(pair[0], pair[1], kind) : null;
 }
 
 /** The opening between two opposite corners aimed at on the same wall, rounded to the millimeter. */
@@ -451,7 +615,19 @@ export interface PlanGuideInput {
   heightM: number | null;
   /** Openings: what a tap would do with the aim on a wall, or null when it meets none. */
   opening: OpeningAction | null;
+  /** How fast the phone is turning (degrees per second); unknown is 0. */
+  turnDps?: number;
+  /**
+   * Corners: a hidden corner being taken from two sights (`cornerFromSights`); `action` is then
+   * what a tap would do with the crossing.
+   */
+  sight?: SightStep | null;
+  /** Realigning the outline: which marked corner to aim at, 0 for the last one and 1 for the one before. */
+  realign?: 0 | 1 | null;
 }
+
+/** Where a hidden corner is at: its first sight still to take, or the second with the crossing it gives. */
+export type SightStep = { step: 'first' } | { step: 'second'; corner: SightCorner };
 
 export interface PlanGuide {
   message: MessageKey;
@@ -465,7 +641,17 @@ export interface PlanGuide {
 export function planGuide(input: PlanGuideInput): PlanGuide {
   const none = { canTap: false, closes: false };
   if (!input.tracking) return { ...none, message: 'plan.guide.tracking' };
+  if ((input.turnDps ?? 0) > PLAN.maxTurnDps) return { ...none, message: 'plan.guide.slower' };
   if (input.phase === 'floor') return { ...none, message: 'plan.guide.floor' };
+  if (input.realign != null) {
+    const aim = input.aim;
+    if (!aim || !aim.usable) return { ...none, message: aim?.reason === 'far' ? 'plan.guide.far' : 'plan.guide.down' };
+    return {
+      ...none,
+      message: input.realign === 0 ? 'plan.guide.realignLast' : 'plan.guide.realignBefore',
+      canTap: true,
+    };
+  }
   if (input.phase === 'height') {
     if (input.heightM == null) return { ...none, message: 'plan.guide.noWall' };
     if (!heightUsable(input.heightM)) return { ...none, message: 'plan.guide.ceilingEdge' };
@@ -487,8 +673,20 @@ export function planGuide(input: PlanGuideInput): PlanGuide {
         return { ...none, message: 'plan.guide.full' };
     }
   }
+  const sight = input.sight;
+  if (sight?.step === 'first') return { ...none, message: 'plan.guide.sightFirst', canTap: true };
+  if (sight?.step === 'second' && !sight.corner.usable) {
+    const reason = sight.corner.reason;
+    return {
+      ...none,
+      message:
+        reason === 'far' ? 'plan.guide.far' : reason === 'narrow' ? 'plan.guide.sightWider' : 'plan.guide.sightSame',
+    };
+  }
   const aim = input.aim;
-  if (!aim || !aim.usable) return { ...none, message: aim?.reason === 'far' ? 'plan.guide.far' : 'plan.guide.down' };
+  if (!sight && (!aim || !aim.usable)) {
+    return { ...none, message: aim?.reason === 'far' ? 'plan.guide.far' : 'plan.guide.down' };
+  }
   switch (input.action) {
     case 'close':
       return { ...none, message: 'plan.guide.close', canTap: true, closes: true };
@@ -499,7 +697,7 @@ export function planGuide(input: PlanGuideInput): PlanGuide {
     default:
       return {
         ...none,
-        message: input.corners === 0 ? 'plan.guide.first' : 'plan.guide.next',
+        message: sight ? 'plan.guide.sightSecond' : input.corners === 0 ? 'plan.guide.first' : 'plan.guide.next',
         canTap: true,
       };
   }

@@ -34,7 +34,12 @@ export async function openPlanDraw(root: HTMLElement, room: Room, onExit: () => 
   }
   $(root, '.guide').remove();
 
-  const outcome = await traceRoom(captureEl, ar, { outdoor, skippable: false, doneLabel: 'plan.done' });
+  const outcome = await traceRoom(captureEl, ar, {
+    outdoor,
+    skippable: false,
+    doneLabel: 'plan.done',
+    draftKey: room.id,
+  });
   ar.end();
   const trace = outcome.action === 'skip' ? null : outcome.trace;
   if (!trace) return onExit();

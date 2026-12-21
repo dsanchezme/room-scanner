@@ -1699,9 +1699,22 @@ progress {
 .plan-draw .aim-readout:empty {
   display: none;
 }
-.plan-draw .kind-toggle {
+.plan-draw .kind-toggle,
+.plan-draw .corner-toggle {
   background: rgba(0, 0, 0, 0.35);
 }
+/* Realigning the outline: offered once two corners are marked, and pressed on when the tracking was lost. */
+.plan-draw .realign {
+  align-self: center;
+  border: 2px solid transparent;
+  color: #fff;
+  cursor: pointer;
+}
+.plan-draw .realign.attention {
+  border-color: #ffb020;
+}
+.plan-draw .realign[hidden],
+.plan-draw .corner-toggle[hidden],
 .plan-draw .kind-toggle[hidden],
 .plan-draw .cap-button[hidden] {
   display: none;
