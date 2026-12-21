@@ -46,6 +46,8 @@ What a first try of tracing and walking a few rooms on a phone turned up, and wh
    - _Model_: a hole with no panel and no color, a round top cut along its curve (the wall cut at each point of the curve, so every piece stays convex); listed in the viewer and drawn dashed in its plan view.
    - _Still open_: arches found in the photos (an open door and an archway leave the same evidence, so it is not tried); pointed or elliptical tops; round-topped windows and doors.
 
+8. **A corner hidden along its whole edge (done).** A wardrobe up to the ceiling, or a cupboard in the corner, hides the vertical edge too, so the two sights cannot be taken; in a real room traced behind a sofa the two opposite walls came out 32 cm apart in length. Now a third way, "From the walls", takes the corner from the two walls that meet there: points aimed at each wall's foot where it shows, away from the furniture, give each wall's line on the floor, and the corner is where they meet. The wall leading to the corner uses the corner before it as one point, so it is three aims (four for the first corner). See [architecture](architecture.md#floor-plan-traced-with-ar-floor-plants). _Still open_: the wall's top edge (where it meets the ceiling) instead of its foot, when furniture runs along the whole wall: its height is not known while tracing corners.
+
 ## 1. Space scanner
 
 Capture a whole room with its large objects (appliances, tables, chairs, furniture), reconstruct it on the PC, scale it with tape measurements, and get floor plans plus movable furniture blocks for remodeling proposals.

@@ -8,6 +8,8 @@ import {
   archCurve,
   cornerAction,
   cornerFromSights,
+  cornerFromWalls,
+  wallPickStep,
   floorHeight,
   heightAlongWall,
   onOneWall,
@@ -551,6 +553,25 @@ describe('what the screen says', () => {
     opening: null,
   };
 
+  it('walks through a corner taken from its walls', () => {
+    const walls = (picks: number, extra: Partial<NonNullable<PlanGuideInput['walls']>> = {}) => ({
+      ...base,
+      corners: 2,
+      walls: { step: wallPickStep(true, picks), tooClose: false, corner: null, ...extra },
+    });
+    expect(planGuide(walls(0))).toMatchObject({ message: 'plan.guide.wallComing', canTap: true });
+    expect(planGuide(walls(1))).toMatchObject({ message: 'plan.guide.wallNext', canTap: true });
+    expect(planGuide(walls(1, { tooClose: true }))).toMatchObject({ message: 'plan.guide.wallSpread', canTap: false });
+    expect(planGuide({ ...walls(1), aim: { point: [0, 0, -9], usable: false, reason: 'far' } }).canTap).toBe(false);
+    const usable = { point: [2, 0, -1.5] as Vec3, usable: true as const };
+    expect(planGuide(walls(2, { corner: usable }))).toMatchObject({ message: 'plan.guide.wallAgain', canTap: true });
+    expect(planGuide({ ...walls(2, { corner: usable }), action: 'close' })).toMatchObject({ closes: true });
+    expect(planGuide(walls(2, { corner: { point: null, usable: false, reason: 'narrow' } }))).toMatchObject({
+      message: 'plan.guide.wallTurn',
+      canTap: false,
+    });
+  });
+
   it('asks to move the phone while tracking is lost', () => {
     expect(planGuide({ ...base, tracking: false })).toEqual({
       message: 'plan.guide.tracking',
@@ -613,6 +634,55 @@ describe('what the screen says', () => {
     });
     expect(planGuide({ ...openings, opening: 'tooSmall' }).canTap).toBe(false);
     expect(planGuide({ ...openings, opening: null }).message).toBe('plan.guide.noWall');
+  });
+});
+
+describe('a corner hidden along its whole edge, from its two walls', () => {
+  // The corner at (2, −1.5): the wall leading to it runs along z = −1.5 from x = −1, the next one
+  // along x = 2 towards +z. The points are at their feet, a long way from the corner.
+  const y = -0.2;
+  const floor = (x: number, z: number): Vec3 => [x, y, z];
+
+  it('is where the lines of the two walls meet', () => {
+    const found = cornerFromWalls([floor(-1, -1.5), floor(0.4, -1.5)], [floor(2, 0.5), floor(2, 1.4)], y);
+    expect(found.usable).toBe(true);
+    expect(found.point![0]).toBeCloseTo(2);
+    expect(found.point![1]).toBe(y);
+    expect(found.point![2]).toBeCloseTo(-1.5);
+  });
+
+  it('works for walls that do not meet square, whatever order the points were taken in', () => {
+    // The next wall leaves the corner at 60° instead of 90°.
+    const dir: [number, number] = [Math.cos(Math.PI / 3), Math.sin(Math.PI / 3)];
+    const along = (m: number) => floor(2 + dir[0] * m, -1.5 + dir[1] * m);
+    const found = cornerFromWalls([floor(0.4, -1.5), floor(-1, -1.5)], [along(2), along(1)], y);
+    expect(found.point![0]).toBeCloseTo(2);
+    expect(found.point![2]).toBeCloseTo(-1.5);
+  });
+
+  it('asks for points further apart, another wall, or a nearer corner', () => {
+    expect(cornerFromWalls([floor(0, -1.5), floor(0.1, -1.5)], [floor(2, 0.5), floor(2, 1.4)], y)).toMatchObject({
+      usable: false,
+      reason: 'short',
+    });
+    // Two points on the wall across the room: nearly parallel to the first wall.
+    expect(cornerFromWalls([floor(-1, -1.5), floor(0.4, -1.5)], [floor(0, 2), floor(1, 2.2)], y)).toMatchObject({
+      usable: false,
+      reason: 'narrow',
+    });
+    // Points on a wall far across the room: the two lines meet over 6 m from them.
+    const far = cornerFromWalls([floor(-1, -1.5), floor(0.4, -1.5)], [floor(0, 5), floor(0.6, 4)], y);
+    expect(far).toMatchObject({ usable: false, reason: 'far' });
+  });
+
+  it('asks for one point on the wall leading to the corner after a corner, two otherwise, then two on the next', () => {
+    expect(wallPickStep(true, 0)).toEqual({ wall: 'coming', again: false, last: false });
+    expect(wallPickStep(true, 1)).toEqual({ wall: 'next', again: false, last: false });
+    expect(wallPickStep(true, 2)).toEqual({ wall: 'next', again: true, last: true });
+    expect(wallPickStep(false, 0)).toEqual({ wall: 'coming', again: false, last: false });
+    expect(wallPickStep(false, 1)).toEqual({ wall: 'coming', again: true, last: false });
+    expect(wallPickStep(false, 2)).toEqual({ wall: 'next', again: false, last: false });
+    expect(wallPickStep(false, 3)).toEqual({ wall: 'next', again: true, last: true });
   });
 });
 
