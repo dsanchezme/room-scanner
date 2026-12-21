@@ -10,6 +10,8 @@ import {
   placedPlan,
   placeByDoor,
   placementIn,
+  outerThickness,
+  outerWalls,
   startFloor,
   wallsBetween,
   type FloorSpace,
@@ -190,6 +192,74 @@ describe('placing a room traced on its own by a door it shares', () => {
   });
 });
 
+describe('the outer walls of a floor', () => {
+  /** The living room (4 × 3 m at the origin) and the kitchen east of it, `gap` meters of wall between. */
+  const rooms = (gap: number, livingOpenings: Opening[] = []): PlacedRoom[] => {
+    const { living, kitchen } = walk();
+    const moved = placedPlan(kitchen);
+    return [
+      { id: 'l', name: 'Living room', plan: placedPlan({ ...living, openings: livingOpenings }) },
+      { id: 'k', name: 'Kitchen', plan: { ...moved, corners: moved.corners.map(([x, y]): Vec2 => [x + gap, y]) } },
+    ];
+  };
+  const inPoly = (p: Vec2, poly: readonly Vec2[]) => {
+    let hit = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i];
+      const [xj, yj] = poly[j];
+      if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+  const solidAt = (pieces: Vec2[][], p: Vec2) => pieces.some((q) => inPoly(p, q));
+
+  it('fills the walls that face outside, round the corners and across the wall between the rooms', () => {
+    const outer = outerWalls(rooms(0.12), 0.25);
+    expect(outer.thicknessM).toBe(0.25);
+    // 4 + 3 + 4 m of the living room, 3 + 3 + 3 m of the kitchen: not the wall they share.
+    expect(outer.lengthM).toBeCloseTo(20, 1);
+    // Sample the plan every 5 cm: solid exactly in the 25 cm ring round the two rooms and the wall between.
+    const box = { x0: -0.25, x1: 7.37, y0: -0.25, y1: 3.25 };
+    const wrong: Vec2[] = [];
+    for (let x = -0.6; x <= 7.7; x += 0.05) {
+      for (let y = -0.6; y <= 3.6; y += 0.05) {
+        const inRing = x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1 && !(x > 0 && x < 7.12 && y > 0 && y < 3);
+        // Stay clear of the edges, where rounding decides.
+        const edge =
+          [box.x0, box.x1, 0, 7.12].some((e) => Math.abs(x - e) < 0.02) ||
+          [box.y0, box.y1, 0, 3].some((e) => Math.abs(y - e) < 0.02);
+        if (!edge && solidAt(outer.pieces, [x, y]) !== inRing) wrong.push([x, y]);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('leaves a window in an outer wall open', () => {
+    // The living room's first wall runs along y = 0 from x = 0 to 4.
+    const window: Opening = { kind: 'window', wall: 0, fromM: 1, toM: 2, bottomM: 0.9, topM: 2 };
+    const outer = outerWalls(rooms(0.12, [window]), 0.25);
+    expect(solidAt(outer.pieces, [1.5, -0.1])).toBe(false);
+    expect(solidAt(outer.pieces, [0.5, -0.1])).toBe(true);
+    expect(solidAt(outer.pieces, [2.5, -0.1])).toBe(true);
+  });
+
+  it('runs a single room’s outer wall all round it', () => {
+    const [living] = rooms(0);
+    const outer = outerWalls([living], 0.2);
+    expect(outer.lengthM).toBeCloseTo(14, 1);
+    expect(solidAt(outer.pieces, [-0.1, -0.1])).toBe(true);
+    expect(solidAt(outer.pieces, [4.1, 3.1])).toBe(true);
+    expect(solidAt(outer.pieces, [2, 1.5])).toBe(false);
+  });
+
+  it('reads a floor’s taped thickness, and nothing else', () => {
+    expect(outerThickness({ 'Planta 1': 0.25 }, ' Planta 1 ')).toBe(0.25);
+    expect(outerThickness({ 'Planta 1': 0.25 }, 'Planta 2')).toBeNull();
+    expect(outerThickness({ 'Planta 1': 2 }, 'Planta 1')).toBeNull();
+    expect(outerThickness(undefined, 'Planta 1')).toBeNull();
+  });
+});
+
 describe('walls between the rooms of a floor', () => {
   /** The walked rooms with the kitchen moved east by `gap` meters, and a door in each face of the wall. */
   const rooms = (gap: number): PlacedRoom[] => {
@@ -252,8 +322,10 @@ describe('walls between the rooms of a floor', () => {
     const solid = wallsBetween(placed).flatMap((w) => w.pieces);
     const parts = placed.map((r) => ({ plan: r.plan, label: r.name }));
     const svg = plansSvg(parts, { unit: 'cm', solid });
-    expect(svg).toContain('<g fill="#1d2430" stroke="none"><polygon points="400 0 400 100 412 100 412 0"/>');
-    expect(plansSvg(parts, { unit: 'cm' })).not.toContain('fill="#1d2430" stroke="none"');
+    expect(svg).toContain(
+      '<g fill="#1d2430" stroke="#1d2430" stroke-width="0.6" stroke-linejoin="round"><polygon points="400 0 400 100 412 100 412 0"/>',
+    );
+    expect(plansSvg(parts, { unit: 'cm' })).not.toContain('stroke-linejoin="round"');
     const dxf = plansDxf(parts, solid);
     expect(dxf.match(/\r\nSOLID\r\n/g)).toHaveLength(2);
     // Corners 1, 2, 4, 3: (4, 0), (4, −1), (4.12, 0), (4.12, −1) with DXF's y up.

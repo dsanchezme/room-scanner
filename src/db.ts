@@ -53,6 +53,11 @@ export interface Project {
   location?: GeoPoint;
   /** Last change to the project itself (epoch ms); set by `saveProject`. */
   updatedAt?: number;
+  /**
+   * The outer walls' thickness of each floor (meters, by floor name), taped by the user at a
+   * window or the front door (MEASURED). Read it with `outerThickness` (`floor-join.ts`).
+   */
+  outerWallM?: Record<string, number>;
 }
 
 /** A space of a project, or a scanned object (`projectId` is then `OBJECT_LIBRARY_ID`). */
