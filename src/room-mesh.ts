@@ -15,6 +15,29 @@ export interface PartGeometry {
   indices: Uint32Array;
 }
 
+/** Several geometries as one (one part, one material): a column's four faces. */
+export function mergeGeometry(parts: readonly PartGeometry[]): PartGeometry {
+  const total = (key: 'positions' | 'normals' | 'uvs' | 'indices') => parts.reduce((n, g) => n + g[key].length, 0);
+  const merged: PartGeometry = {
+    positions: new Float32Array(total('positions')),
+    normals: new Float32Array(total('normals')),
+    uvs: new Float32Array(total('uvs')),
+    indices: new Uint32Array(total('indices')),
+  };
+  let [p, u, i] = [0, 0, 0];
+  for (const g of parts) {
+    merged.positions.set(g.positions, p);
+    merged.normals.set(g.normals, p);
+    merged.uvs.set(g.uvs, u);
+    merged.indices.set(
+      g.indices.map((k) => k + p / 3),
+      i,
+    );
+    [p, u, i] = [p + g.positions.length, u + g.uvs.length, i + g.indices.length];
+  }
+  return merged;
+}
+
 /**
  * A hole in a wall: from `offset` to `offset + width` along it, `bottom` to `top` above the floor
  * (meters). `rise`, for a round-topped arch: its top is the arc (`archCurve`) rising that much

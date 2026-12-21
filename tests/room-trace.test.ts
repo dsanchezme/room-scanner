@@ -62,6 +62,25 @@ describe('tracedRoom', () => {
     expect(first[2]).toBeCloseTo(layout.outline[0][1]);
   });
 
+  it('lays its columns out in the same frame as its outline', () => {
+    const column = (
+      [
+        [0, 0],
+        [0.4, 0],
+        [0.4, 0.3],
+        [0, 0.3],
+      ] as [number, number][]
+    ).map(session);
+    const room = tracedRoom(trace({ columns: [column] }), empty, [0], null)!;
+    expect(room.columns).toHaveLength(1);
+    const [footprint] = room.columns;
+    // The column sits in the room's first corner, its sides kept.
+    expect(footprint[0][0]).toBeCloseTo(room.layout.outline[0][0]);
+    expect(footprint[0][1]).toBeCloseTo(room.layout.outline[0][1]);
+    expect(lengths(footprint)).toEqual([0.4, 0.3, 0.4, 0.3]);
+    expect(tracedRoom(trace(), empty, [0], null)!.columns).toEqual([]);
+  });
+
   it('puts the marked openings on their walls, as sure as can be', () => {
     const { openings } = tracedRoom(trace(), empty, [0], null)!;
     expect(openings).toHaveLength(4);
@@ -265,6 +284,20 @@ describe('parseTrace', () => {
     const plan = planOfTrace(patio, 7);
     expect(plan).toMatchObject({ ceiling: 'translucent', cornerHeightsM: [2.6, 2.6, 2.2, 2.2], createdAt: 7 });
     expect(planOfTrace(trace(), 7)).not.toHaveProperty('ceiling');
+  });
+
+  it('reads its columns back, and drops a damaged one', () => {
+    const column = [
+      [0, 0],
+      [0.4, 0],
+      [0.4, 0.4],
+      [0, 0.4],
+    ].map((p) => session(p as [number, number]));
+    const withColumn = trace({ columns: [column] });
+    expect(parseTrace(JSON.parse(JSON.stringify(withColumn)))).toEqual(withColumn);
+    expect(parseTrace({ ...withColumn, columns: [column.slice(0, 3)] })).not.toHaveProperty('columns');
+    expect(planOfTrace(withColumn, 7).columns).toHaveLength(1);
+    expect(planOfTrace(trace(), 7)).not.toHaveProperty('columns');
   });
 
   it('rejects what is not a trace', () => {

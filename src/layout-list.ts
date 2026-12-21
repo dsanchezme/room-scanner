@@ -81,10 +81,14 @@ export const ARCH_DASH = { dash: 0.15, gap: 0.1 } as const;
 /**
  * The floor plan as line pieces: each wall with gaps where its doors, windows and arches are, and
  * those openings as their own pieces, so the plan view can draw them in their own colors. An
- * arch is a dashed line (`ARCH_DASH`): it is over the plan's cut, as drawings show it.
+ * arch is a dashed line (`ARCH_DASH`): it is over the plan's cut, as drawings show it. A column
+ * is drawn round, as a wall.
  */
-export function planSegments(result: Pick<ModelResult, 'walls' | 'openings'>): PlanSegment[] {
+export function planSegments(result: Pick<ModelResult, 'walls' | 'openings' | 'columns'>): PlanSegment[] {
   const segments: PlanSegment[] = [];
+  for (const { corners } of result.columns ?? []) {
+    corners.forEach((a, k) => segments.push({ kind: 'wall', a, b: corners[(k + 1) % corners.length] }));
+  }
   for (const wall of result.walls) {
     const dx = wall.b[0] - wall.a[0];
     const dz = wall.b[1] - wall.a[1];
@@ -120,8 +124,8 @@ export function planSegments(result: Pick<ModelResult, 'walls' | 'openings'>): P
 export interface FinishRow {
   /** The part (GLB material name). */
   part: string;
-  kind: 'wall' | 'floor' | 'ceiling' | OpeningKind;
-  /** Walls, doors and windows: their number, as in the layout list; 0 otherwise. */
+  kind: 'wall' | 'floor' | 'ceiling' | 'column' | OpeningKind;
+  /** Walls, columns, doors and windows: their number, as in the layout list; 0 otherwise. */
   n: number;
   /** `#rrggbb`: the user's own when they changed it, else the scan's. */
   color: string;
@@ -135,11 +139,11 @@ export interface FinishRow {
 
 /**
  * The colors of a room's parts (phone models), in the order of the layout list: walls, floor,
- * ceiling, doors, windows. `edited` holds the colors the user picked, by part. Empty for
+ * ceiling, columns, doors, windows. `edited` holds the colors the user picked, by part. Empty for
  * models without colors (the PC engine's keep photo textures).
  */
 export function finishRows(
-  result: Pick<ModelResult, 'walls' | 'openings' | 'finishes'>,
+  result: Pick<ModelResult, 'walls' | 'openings' | 'finishes' | 'columns'>,
   edited: Readonly<Record<string, string>> = {},
 ): FinishRow[] {
   const finishes = result.finishes ?? [];
@@ -170,6 +174,7 @@ export function finishRows(
     ...result.walls.map((w, k) => row(w.id, 'wall', k + 1)),
     row('floor', 'floor', 0),
     row('ceiling', 'ceiling', 0),
+    ...(result.columns ?? []).map((c, k) => row(c.id, 'column', k + 1)),
     ...sortedOpenings(result).map((o) => row(o.id, o.kind, ++counts[o.kind])),
   ].filter((r): r is FinishRow => r !== null);
 }

@@ -80,6 +80,19 @@ export interface ModelWall {
   length: Dimension;
 }
 
+/**
+ * A column standing in the room, from the floor to the ceiling: its footprint (four corners on
+ * the floor, x z meters, clockwise so its faces look out into the room) and its two sides.
+ */
+export interface ModelColumn {
+  id: string;
+  corners: [number, number][];
+  /** Height, meters: under a sloping ceiling, the ceiling's over its highest corner. */
+  height: number;
+  /** Its two sides (first corner to second, second to third), ESTIMATED from the trace. */
+  sides: [Dimension, Dimension];
+}
+
 /** A door, a window, or an arch: a doorless opening standing on the floor, left open in the model. */
 export type OpeningKind = 'door' | 'window' | 'arch';
 export const OPENING_KINDS: readonly OpeningKind[] = ['door', 'window', 'arch'];
@@ -162,6 +175,8 @@ export interface ModelResult {
   walls: ModelWall[];
   /** Doors and windows in those walls. */
   openings: ModelOpening[];
+  /** Columns the user marked in the room; absent when none. */
+  columns?: ModelColumn[];
   /** Each part's color (phone models); absent from models that keep photo textures. */
   finishes?: ModelFinish[];
   stats: { photos: number; registered: number; points: number };
@@ -239,6 +254,18 @@ function readOpening(v: unknown, index: number, walls: readonly ModelWall[]): Mo
   };
 }
 
+function readColumn(v: unknown, index: number): ModelColumn | null {
+  if (!isObject(v) || !Array.isArray(v.corners) || v.corners.length !== 4 || !v.corners.every(isPoint)) return null;
+  if (!isNum(v.height) || v.height <= 0) return null;
+  const sides = Array.isArray(v.sides) ? v.sides : [];
+  return {
+    id: typeof v.id === 'string' && v.id ? v.id : `column-${index + 1}`,
+    corners: v.corners.map((p: [number, number]): [number, number] => [p[0], p[1]]),
+    height: v.height,
+    sides: [readDimension(sides[0]), readDimension(sides[1])],
+  };
+}
+
 function readFinish(v: unknown): ModelFinish | null {
   if (!isObject(v) || typeof v.part !== 'string' || !v.part) return null;
   if (typeof v.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(v.color)) return null;
@@ -293,6 +320,9 @@ export function parseModelResult(v: unknown): ModelResult | null {
     openings: Array.isArray(v.openings)
       ? v.openings.map((o, i) => readOpening(o, i, walls)).filter((o): o is ModelOpening => o !== null)
       : [],
+    ...(Array.isArray(v.columns) && v.columns.length
+      ? { columns: v.columns.map(readColumn).filter((c): c is ModelColumn => c !== null) }
+      : {}),
     ...(Array.isArray(v.finishes)
       ? { finishes: v.finishes.map(readFinish).filter((f): f is ModelFinish => f !== null) }
       : {}),

@@ -1,6 +1,7 @@
 import { cameraCenter, type ArPlace, type ArRay } from './ar';
 import type { Vec3 } from './hull';
 import type { MessageKey } from './i18n';
+import { columnSides, parseColumns, type Column, type ColumnShape } from './plan-columns';
 
 /**
  * A room's floor plan drawn on the phone with AR tracking (ARCore through WebXR): the user finds
@@ -108,6 +109,11 @@ export interface FloorPlan {
    * under polycarbonate or glass panels). Missing for an ordinary ceiling.
    */
   ceiling?: CeilingKind;
+  /**
+   * Columns standing in the room, apart from its outline (`plan-columns.ts`): each a footprint of
+   * four corners in the plan's frame. Missing when there are none.
+   */
+  columns?: Column[];
   /** Doors and windows, in the order they were taken. */
   openings: Opening[];
   /** When it was drawn (epoch ms). */
@@ -677,16 +683,19 @@ export function toPlan(
   now = Date.now(),
   cornerHeightsM: readonly number[] | null = null,
   ceiling: CeilingKind | null = null,
+  columns: readonly (readonly Vec3[])[] = [],
 ): FloorPlan {
   if (corners.length < PLAN.minCorners) throw new Error('A plan needs at least three corners');
   const [x0, , z0] = corners[0];
   const angle = Math.atan2(corners[1][2] - z0, corners[1][0] - x0);
   const [c, s] = [Math.cos(-angle), Math.sin(-angle)];
+  const flat = ([x, , z]: Vec3): Vec2 => {
+    const [dx, dz] = [x - x0, z - z0];
+    return [round3(dx * c - dz * s), round3(dx * s + dz * c)];
+  };
   return {
-    corners: corners.map(([x, , z]) => {
-      const [dx, dz] = [x - x0, z - z0];
-      return [round3(dx * c - dz * s), round3(dx * s + dz * c)] as Vec2;
-    }),
+    corners: corners.map(flat),
+    ...(columns.length ? { columns: columns.map((column) => ({ corners: column.map(flat) })) } : {}),
     heightM: heightM == null ? null : round3(heightM),
     ...(cornerHeightsM && cornerHeightsM.length === corners.length
       ? { cornerHeightsM: cornerHeightsM.map(round3) }
@@ -765,6 +774,7 @@ export function planExtent(corners: readonly Vec2[]): { lengthM: number; widthM:
 export interface PlanFacts {
   wallsCm: number[];
   perimeterCm: number;
+  /** The floor's area inside the walls, less the columns standing on it (m²). */
   areaM2: number;
   lengthCm: number;
   widthCm: number;
@@ -773,6 +783,8 @@ export interface PlanFacts {
   heightRangeCm: [number, number] | null;
   /** Whether a translucent roof covers it. */
   translucentRoof: boolean;
+  /** Each column's two sides, centimeters. */
+  columnsCm: [number, number][];
   /** Walls that cross each other: the outline was not taken in order round the room. */
   crossed: boolean;
   doors: number;
@@ -786,7 +798,12 @@ export function planFacts(plan: FloorPlan): PlanFacts {
   return {
     wallsCm: walls.map((m) => Math.round(m * 100)),
     perimeterCm: Math.round(walls.reduce((a, b) => a + b, 0) * 100),
-    areaM2: Math.round(Math.abs(signedArea(plan.corners)) * 100) / 100,
+    areaM2:
+      Math.round(
+        (Math.abs(signedArea(plan.corners)) -
+          (plan.columns ?? []).reduce((sum, c) => sum + Math.abs(signedArea(c.corners)), 0)) *
+          100,
+      ) / 100,
     lengthCm: Math.round(extent.lengthM * 100),
     widthCm: Math.round(extent.widthM * 100),
     heightCm: plan.heightM == null ? null : Math.round(plan.heightM * 100),
@@ -794,6 +811,10 @@ export function planFacts(plan: FloorPlan): PlanFacts {
       ? [Math.round(Math.min(...plan.cornerHeightsM) * 100), Math.round(Math.max(...plan.cornerHeightsM) * 100)]
       : null,
     translucentRoof: plan.ceiling === 'translucent',
+    columnsCm: (plan.columns ?? []).map((column) => {
+      const [a, b] = columnSides(column);
+      return [Math.round(a * 100), Math.round(b * 100)];
+    }),
     crossed: selfCrossing(plan.corners),
     doors: plan.openings.filter((o) => o.kind === 'door').length,
     windows: plan.openings.filter((o) => o.kind === 'window').length,
@@ -837,6 +858,7 @@ export function parsePlan(value: unknown): FloorPlan | null {
   const heightM = isNumber(v.heightM) && v.heightM > 0 ? v.heightM : null;
   const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
   const ceiling = parseCeilingKind(v.ceiling);
+  const columns = parseColumns(v.columns);
   const placement = parsePlacement(v.placement);
   if (!isNumber(v.createdAt) || v.source !== 'arTracking') return null;
   // Plans drawn before openings existed have none; a damaged opening is dropped, not the plan.
@@ -849,6 +871,7 @@ export function parsePlan(value: unknown): FloorPlan | null {
     heightM,
     ...(cornerHeightsM ? { cornerHeightsM } : {}),
     ...(ceiling ? { ceiling } : {}),
+    ...(columns.length ? { columns } : {}),
     openings: openings.slice(0, PLAN.maxOpenings),
     createdAt: v.createdAt,
     source: 'arTracking',
@@ -962,7 +985,7 @@ export function screenPoint(place: ArPlace, point: Vec3): { x: number; y: number
  * The steps of drawing a plan: find the floor, take the corners round the room, the ceiling
  * height (rooms only; it may be skipped), then doors and windows (optional).
  */
-export type PlanPhase = 'floor' | 'corners' | 'height' | 'openings';
+export type PlanPhase = 'floor' | 'corners' | 'columns' | 'height' | 'openings';
 
 export interface PlanGuideInput {
   phase: PlanPhase;
@@ -1000,6 +1023,11 @@ export interface PlanGuideInput {
   realign?: 0 | 1 | null;
   /** Corners: the aim is near a corner found from the walls (`wall-finder.ts`), which a tap takes. */
   found?: boolean;
+  /**
+   * Columns: the corners of the column being taken tapped so far, and what they give (null with
+   * none yet; `plan-columns.ts`).
+   */
+  column?: { taps: number; shape: ColumnShape | null; full: boolean } | null;
 }
 
 /** Where a hidden corner is at: its first sight still to take, or the second with the crossing it gives. */
@@ -1027,6 +1055,31 @@ export function planGuide(input: PlanGuideInput): PlanGuide {
       message: input.realign === 0 ? 'plan.guide.realignLast' : 'plan.guide.realignBefore',
       canTap: true,
     };
+  }
+  if (input.phase === 'columns') {
+    const column = input.column ?? { taps: 0, shape: null, full: false };
+    const aim = input.aim;
+    const canAim = !!aim?.usable && column.taps < 3 && !column.full;
+    if (column.full) return { ...none, message: 'plan.guide.full' };
+    if (column.taps === 0) {
+      if (!aim || !aim.usable) {
+        return { ...none, message: aim?.reason === 'far' ? 'plan.guide.far' : 'plan.guide.columnStart' };
+      }
+      return { ...none, message: 'plan.guide.columnStart', canTap: true };
+    }
+    const shape = column.shape;
+    if (shape && !shape.ok) {
+      const reason: MessageKey =
+        shape.reason === 'far'
+          ? 'plan.guide.columnFar'
+          : shape.reason === 'angle'
+            ? 'plan.guide.columnAngle'
+            : shape.reason === 'big'
+              ? 'plan.guide.columnBig'
+              : 'plan.guide.columnSmall';
+      return { ...none, message: reason, canTap: canAim };
+    }
+    return { ...none, message: column.taps < 3 ? 'plan.guide.columnMore' : 'plan.guide.columnDone', canTap: canAim };
   }
   if (input.phase === 'height' && input.cornerTop) {
     return input.cornerTop.aim?.usable

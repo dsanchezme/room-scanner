@@ -91,6 +91,21 @@ describe('placing the rooms of one walk on their floor', () => {
     for (let k = 0; k < 4; k++) expect(length(moved.corners, k)).toBeCloseTo(length(kitchen.corners, k), 3);
   });
 
+  it("moves a placed plan's columns with it", () => {
+    const { kitchen } = walk();
+    const column: Vec2[] = [
+      [0, 0],
+      [0.4, 0],
+      [0.4, 0.4],
+      [0, 0.4],
+    ];
+    const moved = placedPlan({ ...kitchen, columns: [{ corners: column }] });
+    // The column stays in the kitchen's first corner, wherever the kitchen lands.
+    expect(moved.columns![0].corners[0][0]).toBeCloseTo(moved.corners[0][0], 3);
+    expect(moved.columns![0].corners[0][1]).toBeCloseTo(moved.corners[0][1], 3);
+    expect(placedPlan(kitchen)).not.toHaveProperty('columns');
+  });
+
   it('leaves a plan drawn on its own where it was drawn', () => {
     const alone = toPlan(LIVING.map(session), 2.5, [], 1);
     expect(placedCorners(alone)).toEqual(alone.corners);

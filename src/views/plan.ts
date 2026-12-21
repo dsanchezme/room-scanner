@@ -91,6 +91,19 @@ export async function showPlan(app: HTMLElement, id: string) {
           })
           .join('')}</dl></div>
       </section>
+      ${
+        facts.columnsCm.length
+          ? `<section class="group">
+        <h2 class="section-label">${t('plan.columnsTitle')}</h2>
+        <div class="card"><dl class="plan-rows">${facts.columnsCm
+          .map(
+            ([a, b], i) =>
+              `<dt>${t('plan.column', { n: i + 1 })}</dt><dd>${estimated(t('plan.columnSides', { a, b }))}</dd>`,
+          )
+          .join('')}</dl></div>
+      </section>`
+          : ''
+      }
       ${plan.openings.length ? openingsSection(plan) : ''}
       <div class="actions-row">
         <button class="primary" data-act="svg">${icons.download()} ${t('plan.downloadSvg')}</button>

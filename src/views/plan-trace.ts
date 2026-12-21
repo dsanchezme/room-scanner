@@ -1,5 +1,6 @@
 import { cameraCenter, turnRate, worldRay, type ArRay } from '../ar';
 import { anchorHold, enoughAnchors, followAnchors } from '../anchor-follow';
+import { columnFrom, COLUMNS, columnSides, type ColumnShape, type Point } from '../plan-columns';
 import type { ArAnchor, ArSession } from '../ar-session';
 import type { Vec3 } from '../hull';
 import {
@@ -60,7 +61,9 @@ import type { SessionTrace } from '../room-trace';
  * hits are kept and the room's walls and corners found from them (`wall-finder.ts`), even behind
  * furniture or round a column: aiming near a found corner takes it with one tap, and aiming by
  * hand stays for the rest. Under a sloping ceiling the height is taken at each
- * corner, by aiming at the top of its vertical edge. An arch is a third kind of opening, round or
+ * corner, by aiming at the top of its vertical edge. Once the outline is closed, columns may be
+ * marked (`plan-columns.ts`): one corner of a column in a corner of the room, two of one against
+ * a wall, three of one standing on its own. An arch is a third kind of opening, round or
  * flat on top; a round one is drawn over the camera with its curve.
  */
 
@@ -186,6 +189,10 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const cornerHeights: number[] = [];
   // A translucent roof (a covered patio): its height is taken as any ceiling's.
   let translucentRoof = false;
+  // Columns marked, and the corners of the one being marked (on the floor, session space).
+  const columns: Vec3[][] = [];
+  const columnTaps: Vec3[] = [];
+  let columnShape: ColumnShape | null = null;
   const openings: Opening[] = [];
   let openingKind: OpeningKind = 'door';
   // An arch's top: round by default, the shape a rectangle could not give before arches.
@@ -234,7 +241,25 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   let foundFrom = 0;
   let snapped: Vec3 | null = null;
 
-  const closed = () => phase === 'height' || phase === 'openings';
+  const closed = () => phase === 'columns' || phase === 'height' || phase === 'openings';
+  /** The outline seen from above, for the columns. */
+  const flatOutline = () => corners.map((c): Point => [c[0], c[2]]);
+  /** A column's footprint on the floor, in session space. */
+  const onFloor = (points: readonly Point[]) => points.map(([x, z]): Vec3 => [x, floorY, z]);
+  /** The column the taps so far and `next` would give. */
+  const columnWith = (next: Vec3 | null): ColumnShape | null => {
+    const taps = next ? [...columnTaps, next] : columnTaps;
+    return taps.length
+      ? columnFrom(
+          taps.map((p): Point => [p[0], p[2]]),
+          flatOutline(),
+        )
+      : null;
+  };
+  /** Where the next column corner would be: the aim, or a corner found from the walls near it. */
+  const columnAim = (): Vec3 | null => (floorAim?.usable ? (snapped ?? floorAim.point) : null);
+  /** Leaves the columns step for the next one. */
+  const afterColumns = () => setPhase(outdoor ? 'openings' : 'height');
   /** Whether every corner of a sloping ceiling has its height. */
   const slopeTaken = () => slopedCeiling && corners.length > 0 && cornerHeights.length === corners.length;
   const traced = (openingsMarked: boolean): SessionTrace => ({
@@ -243,6 +268,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     heightM,
     ...(slopeTaken() ? { cornerHeightsM: [...cornerHeights] } : {}),
     ...(translucentRoof ? { ceiling: 'translucent' as const } : {}),
+    ...(columns.length ? { columns: columns.map((c) => c.map((p): Vec3 => [p[0], p[1], p[2]])) } : {}),
     openings: [...openings],
     openingsMarked,
   });
@@ -296,6 +322,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     openingStart = null;
     firstSight = null;
     wallPicks.length = 0;
+    columnTaps.length = 0;
+    columnShape = null;
     updateButtons();
   };
 
@@ -337,14 +365,21 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     dropAnchors();
     for (const c of corners) anchorCorner(c);
   };
-  /** Moves the corners, and the floor under them, to where their anchors are this frame. */
+  /**
+   * Moves the corners, and the floor under them, to where their anchors are this frame; the
+   * columns, which have no anchors, move with the corners as one piece.
+   */
   const followCorners = () => {
     if (realigning || !anchorSlots.some((s) => s.anchor)) return;
+    const loose = [...columns.flat(), ...columnTaps];
     const followed = followAnchors(
-      corners,
-      corners.map((_, i) => anchorSlots[i]?.anchor?.position ?? null),
+      [...corners, ...loose],
+      [...corners.map((_, i) => anchorSlots[i]?.anchor?.position ?? null), ...loose.map(() => null)],
     );
-    corners.splice(0, corners.length, ...followed.points);
+    let k = corners.length;
+    corners.splice(0, corners.length, ...followed.points.slice(0, k));
+    for (const column of columns) column.forEach((_, i) => (column[i] = followed.points[k++]));
+    columnTaps.forEach((_, i) => (columnTaps[i] = followed.points[k++]));
     floorY += followed.dy;
   };
 
@@ -427,6 +462,9 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     } else if (phase === 'corners') {
       secondButton.textContent = t('plan.close');
       secondButton.disabled = corners.length < 3;
+    } else if (phase === 'columns') {
+      secondButton.textContent = t(columnTaps.length ? 'plan.columnDone' : 'plan.columnsDone');
+      secondButton.disabled = columnTaps.length > 0 && !columnShape?.ok;
     } else if (phase === 'height') {
       secondButton.textContent = t('plan.skip');
       secondButton.disabled = false;
@@ -444,22 +482,25 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
               ? 'plan.markWall'
               : 'plan.addCorner',
       );
-    } else if (phase === 'height') mainButton.textContent = t(slopedCeiling ? 'plan.markTop' : 'plan.setHeight');
+    } else if (phase === 'columns') mainButton.textContent = t('plan.markColumn');
+    else if (phase === 'height') mainButton.textContent = t(slopedCeiling ? 'plan.markTop' : 'plan.setHeight');
     else if (phase === 'openings') mainButton.textContent = t(openingStart ? 'plan.markEnd' : 'plan.markStart');
     const step =
       phase === 'corners'
         ? t('plan.corners', { count: corners.length })
         : phase === 'openings'
           ? t('plan.openings', { count: openings.length })
-          : phase === 'height' && slopedCeiling
-            ? t('plan.slopeCorner', { n: Math.min(cornerHeights.length + 1, corners.length), total: corners.length })
-            : t(`plan.phase.${phase}`);
+          : phase === 'columns'
+            ? t('plan.columns', { count: columns.length })
+            : phase === 'height' && slopedCeiling
+              ? t('plan.slopeCorner', { n: Math.min(cornerHeights.length + 1, corners.length), total: corners.length })
+              : t(`plan.phase.${phase}`);
     phaseLabel.textContent = options.heading ? `${options.heading} · ${step}` : step;
   };
 
   const closeOutline = () => {
     pulse();
-    setPhase(outdoor ? 'openings' : 'height');
+    setPhase('columns');
   };
 
   mainButton.addEventListener('click', () => {
@@ -482,6 +523,12 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       anchorCorner(point);
       // Most corners are in view: after a hidden one, the next is taken on the floor again.
       setCornerMode('visible');
+      pulse();
+    } else if (phase === 'columns') {
+      const point = columnAim();
+      if (!point || columnTaps.length >= 3 || columns.length >= COLUMNS.maxColumns) return;
+      columnTaps.push(point);
+      columnShape = columnWith(null);
       pulse();
     } else if (phase === 'height' && slopedCeiling) {
       if (!cornerTop?.usable) return;
@@ -520,6 +567,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
         showNotice(t('plan.guide.realignMismatch'), 4000);
       } else {
         corners.splice(0, corners.length, ...realign(corners, move, floorY));
+        for (const column of columns) column.splice(0, column.length, ...realign(column, move, floorY));
+        columnTaps.splice(0, columnTaps.length, ...realign(columnTaps, move, floorY));
         realigning = null;
         reanchor();
       }
@@ -532,6 +581,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       if (realigning.resumed) {
         // Start over: the earlier outline is dropped.
         corners.length = 0;
+        columns.length = 0;
         dropAnchors();
         openings.length = 0;
         clearHeight();
@@ -543,7 +593,14 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     }
     if (offersSkip()) finish({ action: 'skip' });
     else if (phase === 'corners' && corners.length >= 3) closeOutline();
-    else if (phase === 'height') {
+    else if (phase === 'columns' && !columnTaps.length) afterColumns();
+    else if (phase === 'columns' && columnShape?.ok) {
+      columns.push(onFloor(columnShape.column.corners));
+      columnTaps.length = 0;
+      columnShape = null;
+      pulse();
+      updateButtons();
+    } else if (phase === 'height') {
       // Skipped: no height, flat or sloping.
       clearHeight();
       setPhase('openings');
@@ -558,13 +615,18 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       corners.pop();
       dropAnchors(corners.length);
     } else if (phase === 'height' && cornerHeights.length) cornerHeights.pop();
-    else if (phase === 'height') setPhase('corners');
+    else if (phase === 'columns' && columnTaps.length) {
+      columnTaps.pop();
+      columnShape = columnWith(null);
+    } else if (phase === 'columns' && columns.length) columns.pop();
+    else if (phase === 'columns') setPhase('corners');
+    else if (phase === 'height') setPhase('columns');
     else if (phase === 'openings') {
       if (openingStart) openingStart = null;
       else if (openings.length) openings.pop();
       else {
         clearHeight();
-        setPhase(outdoor ? 'corners' : 'height');
+        setPhase(outdoor ? 'columns' : 'height');
       }
     }
     updateButtons();
@@ -695,7 +757,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     cornerTop = slopeAiming && ray ? aimAtCornerTop(ray, corners[cornerHeights.length], floorY) : null;
     findCornersNow(floorKnown);
     snapped = null;
-    if (phase === 'corners' && cornerMode === 'visible' && !realigning && floorAim?.usable) {
+    const snapping = (phase === 'corners' && cornerMode === 'visible') || phase === 'columns';
+    if (snapping && !realigning && floorAim?.usable) {
       const near = snapCorner(floorAim.point, foundCorners);
       if (near) snapped = [near.point[0], floorY, near.point[2]];
     }
@@ -729,6 +792,14 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       walls: walling ? { step, tooClose, corner: wallsCorner } : null,
       realign: realigning ? (realigning.picks.length === 0 ? 0 : 1) : null,
       found: !!snapped,
+      column:
+        phase === 'columns'
+          ? {
+              taps: columnTaps.length,
+              shape: columnShape,
+              full: columns.length >= COLUMNS.maxColumns,
+            }
+          : null,
     });
     canTap = guide.canTap && !!ray;
     if (closes !== guide.closes) {
@@ -756,7 +827,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
    * and corners in them again.
    */
   function findCornersNow(floorKnown: boolean) {
-    if (phase !== 'corners' || !floorKnown) return;
+    if ((phase !== 'corners' && phase !== 'columns') || !floorKnown) return;
     wallHits.add(ar.surfaceHits, floorY);
     const clock = performance.now();
     if (clock - foundAt < FIND_CORNERS_MS || wallHits.size === foundFrom) return;
@@ -772,6 +843,13 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     const point = pendingCorner();
     if (phase === 'corners' && point && corners.length) {
       return t('plan.readout', { cm: cm(flatDistance(corners.at(-1)!, point)) });
+    }
+    if (phase === 'columns') {
+      const aim = columnAim();
+      const shape = columnTaps.length < 3 && aim ? columnWith(aim) : columnShape;
+      if (!shape?.ok) return '';
+      const [a, b] = columnSides(shape.column);
+      return t('plan.columnSize', { a: cm(a), b: cm(b) });
     }
     if (phase === 'height' && slopedCeiling) return cornerTop ? t('plan.readout', { cm: cm(cornerTop.heightM) }) : '';
     if (phase === 'height' && wallAim) return t('plan.readout', { cm: cm(wallAim.heightM) });
@@ -857,6 +935,19 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       const n = Math.hypot(d[0], d[2]) || 1;
       const reach = PLAN.maxReachM;
       line([o[0], floorY, o[2]], [o[0] + (d[0] / n) * reach, floorY, o[2] + (d[2] / n) * reach], '#fff', 2, [4, 6]);
+    }
+    // Columns: each footprint on the floor; the one being marked dashed, as the aim would make it.
+    const footprint = (points: readonly Vec3[], color: string, width: number, dash: number[] = []) =>
+      points.forEach((p, i) => line(p, points[(i + 1) % points.length], color, width, dash));
+    for (const column of columns) {
+      footprint(column, accent, 4);
+      for (const p of column) line(p, up(p, 0.4), accent, 3);
+    }
+    if (phase === 'columns' && !realigning) {
+      for (const p of columnTaps) line(p, up(p, 0.4), '#fff', 4);
+      const aim = columnAim();
+      const pending = columnTaps.length < 3 && aim ? columnWith(aim) : columnShape;
+      if (pending?.ok) footprint(onFloor(pending.column.corners), '#fff', 3, [8, 6]);
     }
     // Each opening's outline, a closed loop: a round top's curve is a run of short lines.
     const outline = (o: Opening, color: string) => {

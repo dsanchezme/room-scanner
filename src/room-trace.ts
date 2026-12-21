@@ -12,7 +12,8 @@ import {
   type Vec2,
 } from './floor-plan';
 import type { Vec3 } from './hull';
-import { findCeiling, LAYOUT, polygonArea, type RoomLayout } from './room-layout';
+import { COLUMNS } from './plan-columns';
+import { findCeiling, LAYOUT, polygonArea, toModel, type RoomLayout } from './room-layout';
 import type { FoundOpening } from './room-openings';
 import type { RoomCloud } from './room-points';
 
@@ -40,6 +41,8 @@ export interface SessionTrace {
   cornerHeightsM?: number[] | null;
   /** A translucent roof (a covered patio); missing for an ordinary ceiling. */
   ceiling?: CeilingKind;
+  /** Columns standing in the room (`plan-columns.ts`): four corners each, on the floor. */
+  columns?: Vec3[][];
   /** Doors and windows, along the traced walls (wall i from corner i to the next). */
   openings: Opening[];
   /**
@@ -54,6 +57,8 @@ export interface TracedRoom {
   layout: RoomLayout;
   /** Openings of each wall of `layout.outline` (wall k from point k to the next), or null to look for them. */
   openings: FoundOpening[][] | null;
+  /** The traced columns' footprints in the model frame (x z, meters). */
+  columns: [number, number][][];
 }
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -77,12 +82,18 @@ export function parseTrace(value: unknown): SessionTrace | null {
   });
   const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
   const ceiling = parseCeilingKind(v.ceiling);
+  const columns = (Array.isArray(v.columns) ? v.columns : []).flatMap((c): Vec3[][] => {
+    if (!Array.isArray(c) || c.length !== 4) return [];
+    const points = c.filter((p): p is Vec3 => Array.isArray(p) && p.length === 3 && p.every(isNumber));
+    return points.length === 4 ? [points.map((p): Vec3 => [p[0], p[1], p[2]])] : [];
+  });
   return {
     floorY: v.floorY,
     corners,
     heightM,
     ...(cornerHeightsM ? { cornerHeightsM } : {}),
     ...(ceiling ? { ceiling } : {}),
+    ...(columns.length ? { columns: columns.slice(0, COLUMNS.maxColumns) } : {}),
     openings,
     openingsMarked: v.openingsMarked === true,
   };
@@ -90,7 +101,15 @@ export function parseTrace(value: unknown): SessionTrace | null {
 
 /** The floor plan of a trace (`toPlan`): its corners, heights, ceiling and openings. */
 export function planOfTrace(trace: SessionTrace, now = Date.now()): FloorPlan {
-  return toPlan(trace.corners, trace.heightM, trace.openings, now, trace.cornerHeightsM, trace.ceiling ?? null);
+  return toPlan(
+    trace.corners,
+    trace.heightM,
+    trace.openings,
+    now,
+    trace.cornerHeightsM,
+    trace.ceiling ?? null,
+    trace.columns ?? [],
+  );
 }
 
 /**
@@ -165,7 +184,16 @@ export function tracedRoom(
     const share = Math.max(0, Math.min(1, s / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)));
     return sloped[k] + share * (sloped[(k + 1) % sloped.length] - sloped[k]);
   };
-  return { layout, openings: trace.openingsMarked ? openingsByWall(trace, outline, reversed, topAt) : null };
+  return {
+    layout,
+    openings: trace.openingsMarked ? openingsByWall(trace, outline, reversed, topAt) : null,
+    columns: (trace.columns ?? []).map((column) =>
+      column.map((p): [number, number] => {
+        const m = toModel(layout, p);
+        return [m[0], m[2]];
+      }),
+    ),
+  };
 }
 
 /**

@@ -8,7 +8,8 @@ import { openingEnds, signedArea, wallLengths, type FloorPlan, type Opening, typ
  * plan draws several rooms at once (`plansSvg`, `plansDxf`), each with its name, and each
  * wall's length inside its own room so two rooms sharing a wall do not write over each other.
  * A room under a translucent roof (a covered patio) is hatched across, as plans mark a roof that
- * lets the light in. Pure: the caller gives any text in the user's language.
+ * lets the light in. A room's columns (`plan-columns.ts`) are filled like the walls they are part
+ * of. Pure: the caller gives any text in the user's language.
  */
 
 /** A room in a drawing of several: its plan (already placed on the floor) and its name. */
@@ -242,6 +243,9 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
           .join('')
       : '',
   );
+  const columns = each((plan) =>
+    (plan.columns ?? []).map((column) => `<polygon points="${column.corners.map(pt).join(' ')}"/>`).join(''),
+  );
   const arches = each((plan) =>
     plan.openings
       .filter((o) => o.kind === 'arch')
@@ -300,6 +304,9 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
           `<g fill="#1d2430" stroke="#1d2430" stroke-width="0.6" stroke-linejoin="round">${options.solid.map((piece) => `<polygon points="${piece.map(pt).join(' ')}"/>`).join('')}</g>`,
         ]
       : []),
+    ...(columns
+      ? [`<g fill="#1d2430" stroke="#1d2430" stroke-width="0.6" stroke-linejoin="round">${columns}</g>`]
+      : []),
     `<g stroke="#1d2430" stroke-width="${wall}" stroke-linecap="square">${walls}</g>`,
     `<g stroke="#3b82f6" stroke-width="${wall / 3}" fill="none">${windows}</g>`,
     `<g stroke="#6b7280" stroke-width="${Math.max(1.5, wall / 5)}" fill="none">${doors}</g>`,
@@ -319,7 +326,7 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
  * The plan as a DXF drawing (AutoCAD R12 text format, which every CAD program reads), in meters,
  * seen from above with y up: layers WALLS, DOORS (leaf and swing), WINDOWS, ARCHES (a line across
  * the gap, dashed by its layer's DASHED line type), DIMENSIONS (each wall's length in
- * centimeters) and, under a translucent roof, ROOF (its hatch).
+ * centimeters), COLUMNS (each filled, SOLID) and, under a translucent roof, ROOF (its hatch).
  */
 export function planDxf(plan: FloorPlan): string {
   return plansDxf([{ plan }]);
@@ -349,6 +356,9 @@ export function plansDxf(parts: readonly PlanPart[], solid: readonly (readonly V
     ['WINDOWS', 5, 'CONTINUOUS'],
     ['ARCHES', 8, 'DASHED'],
     ['DIMENSIONS', 3, 'CONTINUOUS'],
+    ...(parts.some((part) => part.plan.columns?.length)
+      ? [['COLUMNS', 7, 'CONTINUOUS'] as [string, number, string]]
+      : []),
     ...(parts.some((part) => part.plan.ceiling === 'translucent')
       ? [['ROOF', 4, 'CONTINUOUS'] as [string, number, string]]
       : []),
@@ -366,16 +376,14 @@ export function plansDxf(parts: readonly PlanPart[], solid: readonly (readonly V
   for (const [name, color, type] of layers) put(0, 'LAYER', 2, name, 70, 0, 62, color, 6, type);
   put(0, 'ENDTAB', 0, 'ENDSEC');
 
-  put(0, 'SECTION', 2, 'ENTITIES');
-  for (const { plan } of parts) drawPlan(plan);
-  // A wall between rooms is filled: SOLID takes its third and fourth corners crosswise.
-  for (const piece of solid.filter((q) => q.length === 4)) {
+  // A filled four-cornered piece: SOLID takes its third and fourth corners crosswise.
+  const fill = (layer: string, piece: readonly Vec2[]) => {
     const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = piece.map(p);
     put(
       0,
       'SOLID',
       8,
-      'WALLS',
+      layer,
       10,
       x0,
       20,
@@ -401,7 +409,13 @@ export function plansDxf(parts: readonly PlanPart[], solid: readonly (readonly V
       33,
       0,
     );
-  }
+  };
+
+  put(0, 'SECTION', 2, 'ENTITIES');
+  for (const { plan } of parts) drawPlan(plan);
+  // A wall between rooms is filled, as is each column.
+  for (const piece of solid.filter((q) => q.length === 4)) fill('WALLS', piece);
+  for (const { plan } of parts) for (const column of plan.columns ?? []) fill('COLUMNS', column.corners);
   for (const part of named) {
     const [x, y] = p(labelPoint(part.plan.corners));
     // Middle-centered (72 = 1, 73 = 2): the second point (11, 21) is then the one that counts.

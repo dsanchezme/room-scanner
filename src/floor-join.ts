@@ -67,20 +67,30 @@ export function placementIn(floor: SessionFrame, room: SessionFrame, walk: strin
   return { walk, x: round(dx * c - dz * s, 3), y: round(dx * s + dz * c, 3), angle: round(angle, 6) };
 }
 
+/** Points of a plan (its corners, a column's) moved onto its floor: as drawn when it has no placement. */
+function placedPoints(plan: FloorPlan, points: readonly Vec2[]): Vec2[] {
+  const p = plan.placement;
+  if (!p) return points.map(([x, y]): Vec2 => [x, y]);
+  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
+  return points.map(([x, y]): Vec2 => [round(x * c - y * s + p.x, 4), round(x * s + y * c + p.y, 4)]);
+}
+
 /** A plan's corners on its floor: as drawn when it has no placement. */
 export function placedCorners(plan: FloorPlan): Vec2[] {
-  const p = plan.placement;
-  if (!p) return plan.corners.map(([x, y]): Vec2 => [x, y]);
-  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
-  return plan.corners.map(([x, y]): Vec2 => [round(x * c - y * s + p.x, 4), round(x * s + y * c + p.y, 4)]);
+  return placedPoints(plan, plan.corners);
 }
 
 /**
- * The plan moved onto its floor. Openings are kept along their walls, which turning and moving
- * the plan does not change; the placement itself is dropped (the corners now include it).
+ * The plan moved onto its floor, its columns with it. Openings are kept along their walls, which
+ * turning and moving the plan does not change; the placement itself is dropped (the corners now
+ * include it).
  */
 export function placedPlan(plan: FloorPlan): FloorPlan {
-  const moved: FloorPlan = { ...plan, corners: placedCorners(plan) };
+  const moved: FloorPlan = {
+    ...plan,
+    corners: placedCorners(plan),
+    ...(plan.columns ? { columns: plan.columns.map((c) => ({ corners: placedPoints(plan, c.corners) })) } : {}),
+  };
   delete moved.placement;
   return moved;
 }
@@ -381,7 +391,14 @@ export function floorFacts(rooms: readonly PlacedRoom[], cfg = FLOOR): FloorFact
       }
     }
   }
-  const area = rooms.reduce((sum, r) => sum + Math.abs(signedArea(r.plan.corners)), 0);
+  // Each room's floor, less its columns.
+  const area = rooms.reduce(
+    (sum, r) =>
+      sum +
+      Math.abs(signedArea(r.plan.corners)) -
+      (r.plan.columns ?? []).reduce((s, c) => s + Math.abs(signedArea(c.corners)), 0),
+    0,
+  );
   return {
     rooms: rooms.length,
     areaM2: Math.round(area * 100) / 100,
