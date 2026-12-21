@@ -36,6 +36,7 @@ import {
   type WallsCorner,
 } from '../floor-plan';
 import { t, type MessageKey } from '../i18n';
+import { findCorners, findWalls, snapCorner, WallHits, type FoundCorner } from '../wall-finder';
 import { $ } from '../html';
 import { icons } from '../ui';
 import type { SessionTrace } from '../room-trace';
@@ -55,7 +56,10 @@ import type { SessionTrace } from '../room-trace';
  * the anchors do not hold it (or the phone has none and the tracking lost itself or jumped), the
  * outline can be realigned by aiming again at the last two corners. Leaving before the outline is
  * closed keeps its corners in memory (`draftKey`), and the next trace of that room goes on from
- * them once they are realigned the same way. Under a sloping ceiling the height is taken at each
+ * them once they are realigned the same way. While corners are traced, the surfaces the tracking
+ * hits are kept and the room's walls and corners found from them (`wall-finder.ts`), even behind
+ * furniture or round a column: aiming near a found corner takes it with one tap, and aiming by
+ * hand stays for the rest. Under a sloping ceiling the height is taken at each
  * corner, by aiming at the top of its vertical edge. An arch is a third kind of opening, round or
  * flat on top; a round one is drawn over the camera with its curve.
  */
@@ -76,6 +80,8 @@ interface AnchorSlot {
 
 /** How often the floor is looked for while it is not known (ms). */
 const FLOOR_SEARCH_MS = 250;
+/** How often the walls and corners are looked for again from the hits kept (ms). */
+const FIND_CORNERS_MS = 1000;
 
 export interface TraceOptions {
   /** Outdoor spaces have no ceiling: the height step is left out. */
@@ -217,6 +223,12 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   let canTap = false;
   let closes = false;
   let shownMessage: string | null = null;
+  // Corners found from the walls: the hits kept, what they gave last, when, and the one the aim is on.
+  const wallHits = new WallHits();
+  let foundCorners: FoundCorner[] = [];
+  let foundAt = 0;
+  let foundFrom = 0;
+  let snapped: Vec3 | null = null;
 
   const closed = () => phase === 'height' || phase === 'openings';
   /** Whether every corner of a sloping ceiling has its height. */
@@ -294,7 +306,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const pendingCorner = (): Vec3 | null => {
     if (cornerMode === 'hidden') return sightCorner?.usable ? sightCorner.point : null;
     if (cornerMode === 'walls') return wallStep().last && wallsCorner?.usable ? wallsCorner.point : null;
-    return floorAim?.usable ? floorAim.point : null;
+    return floorAim?.usable ? (snapped ?? floorAim.point) : null;
   };
 
   const showNotice = (text: string, ms: number) => (notice = { text, until: performance.now() + ms });
@@ -670,6 +682,12 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     wallAim = ray && closed() && !realigning ? aimOnWalls(ray, corners, floorY) : null;
     const slopeAiming = phase === 'height' && slopedCeiling && !realigning && !slopeTaken();
     cornerTop = slopeAiming && ray ? aimAtCornerTop(ray, corners[cornerHeights.length], floorY) : null;
+    findCornersNow(floorKnown);
+    snapped = null;
+    if (phase === 'corners' && cornerMode === 'visible' && !realigning && floorAim?.usable) {
+      const near = snapCorner(floorAim.point, foundCorners);
+      if (near) snapped = [near.point[0], floorY, near.point[2]];
+    }
     const sighting = phase === 'corners' && cornerMode === 'hidden' && !realigning;
     sightCorner = sighting && firstSight && ray ? cornerFromSights(firstSight, ray, floorY) : null;
     const walling = phase === 'corners' && cornerMode === 'walls' && !realigning;
@@ -699,6 +717,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       sight: !sighting ? null : firstSight && sightCorner ? { step: 'second', corner: sightCorner } : { step: 'first' },
       walls: walling ? { step, tooClose, corner: wallsCorner } : null,
       realign: realigning ? (realigning.picks.length === 0 ? 0 : 1) : null,
+      found: !!snapped,
     });
     canTap = guide.canTap && !!ray;
     if (closes !== guide.closes) {
@@ -720,6 +739,20 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     readout.textContent = readoutText();
     draw();
   };
+
+  /**
+   * Keeps the surfaces this frame hit while corners are traced, and now and then finds the walls
+   * and corners in them again.
+   */
+  function findCornersNow(floorKnown: boolean) {
+    if (phase !== 'corners' || !floorKnown) return;
+    wallHits.add(ar.surfaceHits, floorY);
+    const clock = performance.now();
+    if (clock - foundAt < FIND_CORNERS_MS || wallHits.size === foundFrom) return;
+    foundAt = clock;
+    foundFrom = wallHits.size;
+    foundCorners = findCorners(findWalls(wallHits.points(), floorY), floorY);
+  }
 
   /** The live value under the aim: the wall being drawn, the height, or the door or window's size. */
   function readoutText(): string {
@@ -774,6 +807,15 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       const c = corners[cornerHeights.length];
       line(c, up(c, PLAN.maxHeightM / 2), accent, 3, [8, 6]);
     }
+    if (phase === 'corners' && !realigning) {
+      // Corners found from the walls and not taken yet: a short post each, the one aimed at brighter.
+      for (const c of foundCorners) {
+        const p: Vec3 = [c.point[0], floorY, c.point[2]];
+        if (corners.some((k) => flatDistance(k, p) < PLAN.minCornerGapM)) continue;
+        const on = !!snapped && flatDistance(snapped, p) < 1e-6;
+        line(p, up(p, on ? 0.5 : 0.3), on ? accent : 'rgba(255,255,255,0.75)', on ? 5 : 3);
+      }
+    }
     const next = pendingCorner();
     if (phase === 'corners' && !realigning && next && corners.length) line(corners.at(-1)!, next, '#fff', 3, [8, 6]);
     if (phase === 'corners' && cornerMode === 'walls' && !realigning) {
@@ -818,6 +860,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   }
 
   // Look for the floor until it is found; then go on from an unclosed outline, if one was left.
+  ar.trackSurfaces();
   setPhase('floor');
   searchFloor(
     () => phase === 'floor',

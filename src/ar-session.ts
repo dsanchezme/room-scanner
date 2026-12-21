@@ -246,6 +246,11 @@ export class ArSession {
     this.surfaceWanted = true;
   }
 
+  /** The grid's surface hits in the latest frame, once `trackSurfaces` was called. */
+  get surfaceHits(): readonly SurfaceHit[] {
+    return this.surface;
+  }
+
   end() {
     if (!this.isOver) void this.session.end().catch(() => undefined);
   }
