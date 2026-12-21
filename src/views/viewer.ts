@@ -10,12 +10,23 @@ import {
   type StoredModel,
 } from '../db';
 import { DriveClient } from '../drive';
-import { boxFromObject, boxName, newBox, placeBox, replaceBox, rotateBox, sizeCm } from '../furniture';
+import { boxFromObject, newBox, placeBox, replaceBox, rotateBox, sizeCm } from '../furniture';
 import { readGlb } from '../glb';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
 import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { resultFromGlbJson, type ModelBox, type ModelResult, type OpeningKind } from '../model-format';
+import {
+  OBJECT_KINDS,
+  OBJECT_LAYERS,
+  kindNames,
+  layerCounts,
+  visibleBoxes,
+  type KindName,
+  type ObjectKind,
+  type ObjectLayer,
+  withKind,
+} from '../object-kinds';
 import { href } from '../router';
 import {
   askText,
@@ -229,11 +240,12 @@ function bindFinishes(app: HTMLElement, id: string, model: StoredModel, viewer: 
   });
 }
 
-/** The furniture list of a space: boxes to move, turn, name and add. */
+/** The object list of a space: layers to hide, and boxes to move, turn, name, sort and add. */
 function furnitureSection(result: ModelResult): string {
   return `<p class="muted small">${t('viewer.hint')}</p>
       <section class="group">
         <h2 class="section-label">${t('viewer.furniture')}</h2>
+        <div class="layer-toggles" role="group" aria-label="${t('viewer.layers')}" data-role="layers"></div>
         <ul class="furniture" data-role="furniture"></ul>
         <div class="actions-row">
           <button class="secondary" data-act="add">${icons.plus()} ${t('viewer.add')}</button>
@@ -331,6 +343,8 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
   // The "Loading the model…" line stays over the canvas until the model is in.
   let boxes: ModelBox[] = model.objects;
   let selected: string | null = null;
+  const hidden = hiddenLayers();
+  const shown = () => visibleBoxes(boxes, hidden);
   const viewer: RoomViewer = new RoomViewer(canvas, {
     onSelect: (boxId) => {
       selected = boxId;
@@ -340,7 +354,7 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
       const box = boxes.find((b) => b.id === boxId);
       if (!box) return;
       boxes = replaceBox(boxes, placeBox(box, x, z, result.outline));
-      viewer.setBoxes(boxes, selected);
+      viewer.setBoxes(shown(), selected);
     },
     onDragEnd: () => void persist(),
   });
@@ -351,12 +365,27 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
     refresh();
   };
   const list = $<HTMLElement>(app, '[data-role=furniture]');
+  const layers = $<HTMLElement>(app, '[data-role=layers]');
   const refresh = () => {
-    viewer.setBoxes(boxes, selected);
+    const visible = shown();
+    if (selected && !visible.some((b) => b.id === selected)) selected = null;
+    viewer.setBoxes(visible, selected);
+    layers.innerHTML = layerToggles(boxes, hidden);
+    const names = kindNames(boxes);
+    const away = boxes.length - visible.length;
     list.innerHTML = boxes.length
-      ? boxes.map((box, i) => furnitureRow(box, i, box.id === selected)).join('')
+      ? visible.map((box) => furnitureRow(box, names.get(box.id)!, box.id === selected)).join('') +
+        (away ? `<li class="muted small">${t('viewer.layers.hidden', { n: away })}</li>` : '')
       : `<li class="muted small">${t('viewer.furniture.empty')}</li>`;
   };
+  layers.addEventListener('click', (e) => {
+    const layer = (e.target as HTMLElement).closest<HTMLElement>('[data-layer]')?.dataset.layer as ObjectLayer;
+    if (!layer) return;
+    if (hidden.has(layer)) hidden.delete(layer);
+    else hidden.add(layer);
+    saveHiddenLayers(hidden);
+    refresh();
+  });
   list.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement;
     const row = target.closest<HTMLElement>('[data-box]');
@@ -370,6 +399,10 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
       const label = await askText(t('viewer.boxName'), t('viewer.rename'), box.label);
       if (label === null) return;
       boxes = replaceBox(boxes, { ...box, label });
+    } else if (act === 'kind') {
+      const kind = await askKind(box.kind);
+      if (kind === undefined) return;
+      boxes = replaceBox(boxes, withKind(box, kind));
     } else {
       selected = selected === box.id ? null : box.id;
       return refresh();
@@ -439,25 +472,92 @@ function warnings(result: ModelResult): string {
   return texts.length ? `<ul class="warnings">${texts.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : '';
 }
 
-function furnitureRow(box: ModelBox, index: number, selected: boolean): string {
+/** The name of a kind of object, in the user's language. */
+const kindLabel = (kind: ObjectKind) => t(`objectKind.${kind}` as MessageKey);
+
+/** A row of the object list: its name (the user's, or its kind), its size, and its actions. */
+function furnitureRow(box: ModelBox, name: KindName, selected: boolean): string {
   const size = sizeCm(box);
-  const name = boxName(box, index, (n) => t('viewer.object', { n }));
+  const kind = kindLabel(name.kind);
+  const title = box.label.trim() || (name.n ? t('viewer.kind.numbered', { kind, n: name.n }) : kind);
+  // A row named by the user says its kind too; a guessed kind says it is a guess.
+  const about = [box.label.trim() ? kind : '', name.guessed ? t('viewer.kind.guess') : '', t('viewer.size', size)]
+    .filter(Boolean)
+    .join(' · ');
   return `<li class="furniture-row${selected ? ' selected' : ''}" data-box="${escapeHtml(box.id)}">
     <button class="furniture-main" aria-expanded="${selected}">
-      <span class="grow"><strong>${escapeHtml(name)}</strong>
-      <span class="muted small">${escapeHtml(t('viewer.size', size))}</span></span>
+      <span class="grow"><strong>${escapeHtml(title)}</strong>
+      <span class="muted small">${escapeHtml(about)}</span></span>
       <span class="chip ${box.status === 'MEASURED' ? 'chip-measured' : 'chip-estimated'}">${t(box.status === 'MEASURED' ? 'chip.measured' : 'chip.estimated')}</span>
     </button>
     ${
       selected
         ? `<div class="furniture-actions">
       <button class="chip-button" data-act="rotate">${t('viewer.rotate')}</button>
+      <button class="chip-button" data-act="kind">${t('viewer.kind')}</button>
       <button class="chip-button" data-act="rename">${t('viewer.rename')}</button>
       <button class="chip-button danger-text" data-act="remove">${t('viewer.remove')}</button>
     </div>`
         : ''
     }
   </li>`;
+}
+
+/** The layer switches over the object list: one per layer that has boxes, or is off. */
+function layerToggles(boxes: readonly ModelBox[], hidden: ReadonlySet<ObjectLayer>): string {
+  const counts = layerCounts(boxes);
+  return OBJECT_LAYERS.filter((l) => counts[l] > 0 || hidden.has(l))
+    .map(
+      (l) =>
+        `<button class="chip-button layer-toggle" data-layer="${l}" aria-pressed="${!hidden.has(l)}">${t(`layer.${l}` as MessageKey)} · ${counts[l]}</button>`,
+    )
+    .join('');
+}
+
+/** The layers the user turned off, kept on this device for every space. */
+const LAYERS_KEY = 'room-scanner.hiddenLayers';
+
+function hiddenLayers(): Set<ObjectLayer> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? '[]');
+    return new Set(OBJECT_LAYERS.filter((l) => Array.isArray(stored) && stored.includes(l)));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenLayers(hidden: ReadonlySet<ObjectLayer>) {
+  localStorage.setItem(LAYERS_KEY, JSON.stringify([...hidden]));
+}
+
+/**
+ * Asks what an object is. Resolves to the kind picked, null to let the app guess again, or
+ * undefined when the sheet is closed without a choice.
+ */
+function askKind(current: ObjectKind | undefined): Promise<ObjectKind | null | undefined> {
+  return new Promise((resolve) => {
+    let answer: ObjectKind | null | undefined;
+    const option = (value: string, label: string, on: boolean) =>
+      `<button class="card row-card" data-kind="${value}" aria-pressed="${on}"><span class="grow"><strong>${escapeHtml(label)}</strong></span>${on ? icons.check() : ''}</button>`;
+    const { sheet, close } = openSheet(
+      `<div class="sheet-form">
+        <h2>${t('viewer.kind.title')}</h2>
+        <div class="options">
+          ${OBJECT_KINDS.map((k) => option(k, kindLabel(k), k === current)).join('')}
+          ${option('', t('viewer.kind.auto'), !current)}
+        </div>
+        <div class="actions"><button type="button" class="ghost" data-act="cancel">${t('common.cancel')}</button></div>
+      </div>`,
+      t('viewer.kind.title'),
+      () => resolve(answer),
+    );
+    sheet.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((button) =>
+      button.addEventListener('click', () => {
+        answer = (button.dataset.kind as ObjectKind) || null;
+        close();
+      }),
+    );
+  });
 }
 
 function download(model: StoredModel) {

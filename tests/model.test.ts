@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxName, footprint, newBox, placeBox, replaceBox, rotateBox, sizeCm } from '../src/furniture';
+import { footprint, newBox, placeBox, replaceBox, rotateBox, sizeCm } from '../src/furniture';
 import { embedResources, placeModel, readGlb, writeGlb } from '../src/glb';
 import { EXTRAS_KEY, foreignResult, parseModelResult, resultFromGlbJson, type ModelBox } from '../src/model-format';
 
@@ -137,9 +137,7 @@ describe('furniture', () => {
     expect(second.id).toBe('user-2');
   });
 
-  it('names and sizes boxes for the list', () => {
-    expect(boxName(box(), 2, (n) => `Objeto ${n}`)).toBe('Objeto 3');
-    expect(boxName(box({ label: ' Cama ' }), 0, () => '')).toBe('Cama');
+  it('sizes boxes for the list', () => {
     expect(sizeCm(box())).toEqual({ x: 100, y: 80, z: 50 });
     expect(replaceBox([box(), box({ id: 'b2' })], box({ id: 'b2', x: 1 }))[1].x).toBe(1);
   });

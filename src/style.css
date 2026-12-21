@@ -1838,3 +1838,27 @@ progress {
   align-items: flex-end;
   gap: 2px;
 }
+
+/* The object layers over the object list: a switch per layer, lit while it is shown. */
+.layer-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.layer-toggles:empty {
+  display: none;
+}
+.layer-toggle {
+  background: none;
+  cursor: pointer;
+}
+.layer-toggle[aria-pressed='true'] {
+  background: #2a313c;
+  border-color: var(--accent);
+  color: var(--text);
+}
+.layer-toggle[aria-pressed='false'] {
+  color: var(--faint);
+  text-decoration: line-through;
+}
