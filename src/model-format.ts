@@ -25,6 +25,21 @@ export interface Dimension {
 }
 
 /** A large object (bed, table, wardrobe…) as an editable box standing on the floor. */
+/** What a box in a space is: the user's choice, or a guess from its size (see `object-kinds.ts`). */
+export const OBJECT_KINDS = [
+  'bed',
+  'sofa',
+  'table',
+  'coffeeTable',
+  'chair',
+  'wardrobe',
+  'cabinet',
+  'counter',
+  'fridge',
+  'other',
+] as const;
+export type ObjectKind = (typeof OBJECT_KINDS)[number];
+
 export interface ModelBox {
   id: string;
   /** Name given by the user; empty for detected boxes, which the UI numbers. */
@@ -43,6 +58,8 @@ export interface ModelBox {
   source: 'detected' | 'user';
   /** For a scanned object placed in the space: its id in the object library, to draw its model. */
   objectId?: string;
+  /** What the user said the box is. Unset, the app guesses from its size each time it shows it. */
+  kind?: ObjectKind;
 }
 
 /**
@@ -172,6 +189,7 @@ function readBox(v: unknown, index: number): ModelBox | null {
     status: isStatus(v.status) ? v.status : 'ESTIMATED',
     source: v.source === 'user' ? 'user' : 'detected',
     ...(typeof v.objectId === 'string' && v.objectId ? { objectId: v.objectId } : {}),
+    ...(OBJECT_KINDS.includes(v.kind as ObjectKind) ? { kind: v.kind as ObjectKind } : {}),
   };
 }
 

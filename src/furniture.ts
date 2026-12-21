@@ -100,11 +100,6 @@ export function boxFromObject(
   return placeBox(box, 0, 0, outline);
 }
 
-/** The name to show: the user's label, or "Object N" by position in the list. */
-export function boxName(box: ModelBox, index: number, numbered: (n: number) => string): string {
-  return box.label.trim() || numbered(index + 1);
-}
-
 /** Size in whole centimeters, for labels: X × Z footprint and Y height. */
 export function sizeCm(box: Pick<ModelBox, 'sx' | 'sy' | 'sz'>) {
   return { x: Math.round(box.sx * 100), y: Math.round(box.sy * 100), z: Math.round(box.sz * 100) };

@@ -2,11 +2,10 @@ import { arCamera, cameraCenter, type ArPlace } from './ar';
 import type { Feature } from './features';
 import { topUnder } from './floor-plan';
 import { texturedGlb, type TexturedPart } from './glb-textured';
-import type { Camera, Vec3 } from './hull';
+import type { Camera } from './hull';
 import {
   EXTRAS_KEY,
   MODEL_FORMAT_VERSION,
-  type ModelBox,
   type ModelFinish,
   type ModelOpening,
   type ModelResult,
@@ -19,16 +18,9 @@ import { directionToModel, findLayout, RoomLayoutError, toModel, type RoomLayout
 import { flatGeometry, heightOver, panelGeometry, wallGeometry, type PartGeometry, type WallHole } from './room-mesh';
 import { findOpenings, wallEvidence, type FoundOpening } from './room-openings';
 import { tracedRoom, type SessionTrace } from './room-trace';
+import { findObjects } from './room-objects';
 import { mergeCloud, triangulateWalk, type RoomCloud } from './room-points';
-import {
-  flatImage,
-  insidePolygon,
-  wallImage,
-  wallTopAt,
-  type SurfaceImage,
-  type TextureView,
-  type WallRect,
-} from './room-texture';
+import { flatImage, wallImage, wallTopAt, type SurfaceImage, type TextureView, type WallRect } from './room-texture';
 import {
   balanced,
   balancedPattern,
@@ -58,8 +50,9 @@ import { SURE } from './layout-list';
  *
  * Steps: points from the photos (`room-points.ts`) and from AR tracking's hits (`surface.ts`);
  * floor, ceiling and walls (`room-layout.ts`); a straight-on picture of every surface
- * (`room-texture.ts`); doors and windows on each wall (`room-openings.ts`); furniture tops from
- * the level surfaces AR tracking found; each part's color, from its straight-on picture; then the
+ * (`room-texture.ts`); doors and windows on each wall (`room-openings.ts`); furniture and other
+ * objects from the level surfaces AR tracking hit and the points between floor and ceiling
+ * (`room-objects.ts`); each part's color, from its straight-on picture; then the
  * model (`room-mesh.ts`, `glb-textured.ts`). The pictures themselves are not kept: they mix the
  * light of many photos and look worse than a clean color.
  *
@@ -83,13 +76,6 @@ export type RoomStep = 'triangulate' | 'walls' | 'texture' | 'openings' | 'analy
 
 /** Fewer placed photos cannot cover a room. */
 export const MIN_ROOM_PHOTOS = 20;
-/** Furniture tops are level surfaces between these heights (meters)… */
-const TOP_LOW = 0.25;
-const TOP_HIGH = 1.3;
-/** …at least this far from the walls, covering at least this much floor (m²). */
-const TOP_MARGIN = 0.1;
-const TOP_MIN_AREA = 0.12;
-const TOP_CELL = 0.05;
 /** Outlines with less of their length backed by points than this ask the user to check them. */
 const WALL_SUPPORT = 0.6;
 
@@ -156,91 +142,6 @@ function cloudToModel(layout: RoomLayout, cloud: RoomCloud): { points: Float32Ar
     origins.set(toModel(layout, [cloud.origins[i], cloud.origins[i + 1], cloud.origins[i + 2]]), i);
   }
   return { points, origins };
-}
-
-/**
- * Furniture as boxes from the level surfaces AR tracking hit above the floor (a table's top, a
- * bed): hits facing up, binned on a 5 cm grid inside the room; each patch big enough is a box from
- * the floor to its median height.
- */
-export function furnitureTops(hits: readonly { p: Vec3; n: Vec3 }[], outline: readonly [number, number][]): ModelBox[] {
-  const xs = outline.map((p) => p[0]);
-  const zs = outline.map((p) => p[1]);
-  const x0 = Math.min(...xs);
-  const z0 = Math.min(...zs);
-  const nx = Math.ceil((Math.max(...xs) - x0) / TOP_CELL);
-  const nz = Math.ceil((Math.max(...zs) - z0) / TOP_CELL);
-  if (nx <= 0 || nz <= 0) return [];
-  const heights: number[][] = Array.from({ length: nx * nz }, () => []);
-  const nearWall = (x: number, z: number) =>
-    !insidePolygon(x, z, outline) ||
-    [
-      [TOP_MARGIN, 0],
-      [-TOP_MARGIN, 0],
-      [0, TOP_MARGIN],
-      [0, -TOP_MARGIN],
-    ].some(([dx, dz]) => !insidePolygon(x + dx, z + dz, outline));
-  for (const { p, n } of hits) {
-    if (n[1] < 0.85 || p[1] < TOP_LOW || p[1] > TOP_HIGH || nearWall(p[0], p[2])) continue;
-    const i = Math.min(nx - 1, Math.floor((p[0] - x0) / TOP_CELL));
-    const j = Math.min(nz - 1, Math.floor((p[2] - z0) / TOP_CELL));
-    heights[j * nx + i].push(p[1]);
-  }
-  // Patches of neighbouring cells at about the same height (within 8 cm).
-  const label = new Int32Array(nx * nz).fill(-1);
-  const boxes: { box: ModelBox; area: number }[] = [];
-  const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
-  for (let start = 0; start < nx * nz; start++) {
-    if (!heights[start].length || label[start] >= 0) continue;
-    const level = median(heights[start]);
-    const cells: number[] = [];
-    const queue = [start];
-    label[start] = start;
-    while (queue.length) {
-      const c = queue.pop()!;
-      cells.push(c);
-      const i = c % nx;
-      const j = Math.floor(c / nx);
-      for (let dj = -2; dj <= 2; dj++) {
-        for (let di = -2; di <= 2; di++) {
-          const ni = i + di;
-          const nj = j + dj;
-          if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue;
-          const m = nj * nx + ni;
-          if (label[m] >= 0 || !heights[m].length || Math.abs(median(heights[m]) - level) > 0.08) continue;
-          label[m] = start;
-          queue.push(m);
-        }
-      }
-    }
-    const is = cells.map((c) => c % nx);
-    const js = cells.map((c) => Math.floor(c / nx));
-    const [i0, i1, j0, j1] = [Math.min(...is), Math.max(...is) + 1, Math.min(...js), Math.max(...js) + 1];
-    const sx = (i1 - i0) * TOP_CELL;
-    const sz = (j1 - j0) * TOP_CELL;
-    if (sx * sz < TOP_MIN_AREA) continue;
-    const height = median(cells.flatMap((c) => heights[c]));
-    const round = (v: number) => Math.round(v * 100) / 100;
-    boxes.push({
-      area: sx * sz,
-      box: {
-        id: '',
-        label: '',
-        x: round(x0 + ((i0 + i1) / 2) * TOP_CELL),
-        z: round(z0 + ((j0 + j1) / 2) * TOP_CELL),
-        sx: round(sx),
-        sy: round(height),
-        sz: round(sz),
-        yawDeg: 0,
-        status: 'ESTIMATED',
-        source: 'detected',
-      },
-    });
-  }
-  return boxes
-    .sort((a, b) => b.area - a.area)
-    .slice(0, 12)
-    .map(({ box }, i) => ({ ...box, id: `obj-${i + 1}` }));
 }
 
 /** A surface's picture as a PNG. */
@@ -381,7 +282,12 @@ export function buildRoomModel(
   const hitsInModel = shots.flatMap((s) =>
     s.surface.map((h) => ({ p: toModel(layout, h.p), n: directionToModel(layout, h.n) })),
   );
-  const objects = furnitureTops(hitsInModel, layout.outline);
+  const objects = findObjects({
+    tops: hitsInModel,
+    points: model.points,
+    outline: layout.outline,
+    heightM: layout.ceilingY - layout.floorY,
+  });
   const modelWalls: ModelWall[] = walls.map((w, k) => ({
     id: `wall-${k + 1}`,
     a: [round3(w.a[0]), round3(w.a[1])],
