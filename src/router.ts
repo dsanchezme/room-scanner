@@ -3,12 +3,14 @@
  *
  *   #/                        projects (home tab)
  *   #/project/<id>            spaces of a project, by floor
+ *   #/project/<id>/floor/<f>  the plan of floor f: its rooms traced in one walk; SVG and DXF
  *   #/space/<id>              the space's four steps
  *   #/space/<id>/measures/<n> tape measurements, one at a time (n = index, optional)
  *   #/space/<id>/process      where to process: this phone or a PC
  *   #/space/<id>/view         the processed 3D model (also for models of spaces not on this device)
  *   #/space/<id>/plan         the floor plan drawn with AR: walls, doors, windows; SVG and DXF
  *   #/draw-plan/<id>          drawing the floor plan with AR (full screen)
+ *   #/draw-floor/<id>/<f>     drawing floor f of project id room by room, in one AR walk (full screen)
  *   #/pc                      process captures on this PC (engine, Drive, models)
  *   #/ar-test                 test of the phone's AR tracking (from Settings)
  *   #/capture/<id>            guided capture (full screen)
@@ -20,6 +22,8 @@
 export type Route =
   | { name: 'projects' }
   | { name: 'project'; id: string }
+  | { name: 'floor'; id: string; floor: string }
+  | { name: 'drawFloor'; id: string; floor: string }
   | { name: 'space'; id: string }
   | { name: 'measures'; id: string; index: number }
   | { name: 'process'; id: string }
@@ -39,7 +43,11 @@ export function parseRoute(hash: string): Route {
   const [, view = '', id = '', sub = '', arg = ''] = hash.replace(/^#/, '').split('/').map(decodeURIComponent);
   switch (view) {
     case 'project':
+      if (id && sub === 'floor' && arg) return { name: 'floor', id, floor: arg };
       if (id) return { name: 'project', id };
+      break;
+    case 'draw-floor':
+      if (id && sub) return { name: 'drawFloor', id, floor: sub };
       break;
     case 'room':
     case 'space':
@@ -76,6 +84,10 @@ export function href(route: Route): string {
       return '#/';
     case 'project':
       return `#/project/${e(route.id)}`;
+    case 'floor':
+      return `#/project/${e(route.id)}/floor/${e(route.floor)}`;
+    case 'drawFloor':
+      return `#/draw-floor/${e(route.id)}/${e(route.floor)}`;
     case 'space':
       return `#/space/${e(route.id)}`;
     case 'measures':
@@ -102,6 +114,7 @@ export function tabOf(route: Route): Tab | null {
   switch (route.name) {
     case 'capture':
     case 'drawPlan':
+    case 'drawFloor':
       return null;
     case 'objects':
     case 'measure':

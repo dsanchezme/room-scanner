@@ -164,7 +164,8 @@ async function showDrawCard(card: HTMLElement, room: Room) {
     : `<p class="muted">${t('plan.needsAr')}</p>`;
 }
 
-function save(blob: Blob, name: string) {
+/** Saves a file the app made (a plan's SVG or DXF) to the device's downloads. */
+export function save(blob: Blob, name: string) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = name;

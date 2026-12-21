@@ -6,6 +6,10 @@ describe('router', () => {
     ['', { name: 'projects' }],
     ['#/', { name: 'projects' }],
     ['#/project/p1', { name: 'project', id: 'p1' }],
+    ['#/project/p1/floor/2', { name: 'floor', id: 'p1', floor: '2' }],
+    ['#/project/p1/floor', { name: 'project', id: 'p1' }],
+    ['#/draw-floor/p1/2', { name: 'drawFloor', id: 'p1', floor: '2' }],
+    ['#/draw-floor/p1', { name: 'projects' }],
     ['#/space/s1', { name: 'space', id: 's1' }],
     ['#/room/s1', { name: 'space', id: 's1' }],
     ['#/space/s1/measures/2', { name: 'measures', id: 's1', index: 2 }],
@@ -39,6 +43,8 @@ describe('router', () => {
       { name: 'view', id: 'file-1' },
       { name: 'plan', id: 'x' },
       { name: 'drawPlan', id: 'x y' },
+      { name: 'floor', id: 'p', floor: 'B/1 alto' },
+      { name: 'drawFloor', id: 'p', floor: 'B/1 alto' },
       { name: 'pc' },
       { name: 'arTest' },
       { name: 'settings' },
@@ -51,6 +57,8 @@ describe('router', () => {
     expect(tabOf({ name: 'settings' })).toBe('settings');
     expect(tabOf({ name: 'capture', id: 'x' })).toBeNull();
     expect(tabOf({ name: 'drawPlan', id: 'x' })).toBeNull();
+    expect(tabOf({ name: 'drawFloor', id: 'x', floor: '1' })).toBeNull();
+    expect(tabOf({ name: 'floor', id: 'x', floor: '1' })).toBe('projects');
     expect(tabOf({ name: 'plan', id: 'x' })).toBe('projects');
     expect(tabOf({ name: 'pc' })).toBe('settings');
     expect(tabOf({ name: 'arTest' })).toBe('settings');

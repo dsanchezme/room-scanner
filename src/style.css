@@ -242,6 +242,26 @@ input {
   color: #9aa4b2;
   font-weight: 600;
 }
+/* A section's label with a link at its end (a floor and its plan). */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.section-head .link-button {
+  min-height: 32px;
+}
+/* A field and its button on one line (adding a room while picking a floor's rooms). */
+.inline-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.inline-form .grow {
+  flex: 1;
+}
 .empty {
   color: var(--muted);
   line-height: 1.5;

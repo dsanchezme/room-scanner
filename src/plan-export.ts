@@ -4,9 +4,92 @@ import { openingEnds, signedArea, wallLengths, type FloorPlan, type Opening, typ
  * A floor plan as files for other tools: SVG (for the screen, a browser or a drawing program)
  * and DXF (for CAD programs such as LibreCAD, FreeCAD or AutoCAD). Both draw the walls with gaps
  * where the doors, windows and arches are, a door's swing, an arch as a dashed line across its
- * gap (it is over the cut, as plans draw what is above it), and each wall's length. Pure: the
- * caller gives any text in the user's language.
+ * gap (it is over the cut, as plans draw what is above it), and each wall's length. A floor's
+ * plan draws several rooms at once (`plansSvg`, `plansDxf`), each with its name, and each
+ * wall's length inside its own room so two rooms sharing a wall do not write over each other.
+ * Pure: the caller gives any text in the user's language.
  */
+
+/** A room in a drawing of several: its plan (already placed on the floor) and its name. */
+export interface PlanPart {
+  plan: FloorPlan;
+  label?: string;
+}
+
+/** Where to write a room's name: the middle of its outline, or its deepest inside point when the middle falls outside (an L or a U). */
+export function labelPoint(corners: readonly Vec2[]): Vec2 {
+  const area = signedArea(corners);
+  const mean: Vec2 = [
+    corners.reduce((s, p) => s + p[0], 0) / corners.length,
+    corners.reduce((s, p) => s + p[1], 0) / corners.length,
+  ];
+  if (Math.abs(area) < 1e-9) return mean;
+  let [cx, cy] = [0, 0];
+  corners.forEach((a, i) => {
+    const b = corners[(i + 1) % corners.length];
+    const f = a[0] * b[1] - b[0] * a[1];
+    cx += (a[0] + b[0]) * f;
+    cy += (a[1] + b[1]) * f;
+  });
+  const c: Vec2 = [cx / (6 * area), cy / (6 * area)];
+  return inPolygon(c, corners) ? c : (deepestPoint(corners) ?? mean);
+}
+
+/**
+ * The turn (degrees, clockwise on the plan, whose y runs down) that lays text along the wall
+ * a–b, never upside down: from −90° (an upright wall, read from the bottom up, as drawings do)
+ * up to 90°.
+ */
+export function readableAngle(a: Vec2, b: Vec2): number {
+  let deg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+  if (deg >= 90) deg -= 180;
+  else if (deg < -90) deg += 180;
+  return Math.round(deg * 100) / 100 || 0;
+}
+
+/** Even-odd test: whether a point lies inside a polygon. */
+function inPolygon([x, y]: Vec2, corners: readonly Vec2[]): boolean {
+  let hit = false;
+  for (let k = 0, m = corners.length - 1; k < corners.length; m = k++) {
+    const [xk, yk] = corners[k];
+    const [xm, ym] = corners[m];
+    if (yk > y !== ym > y && x < ((xm - xk) * (y - yk)) / (ym - yk) + xk) hit = !hit;
+  }
+  return hit;
+}
+
+/** Distance from a point to the segment a–b. */
+function segmentDistance([x, y]: Vec2, [ax, ay]: Vec2, [bx, by]: Vec2): number {
+  const [dx, dy] = [bx - ax, by - ay];
+  const len2 = dx * dx + dy * dy;
+  const s = len2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+  return Math.hypot(x - (ax + s * dx), y - (ay + s * dy));
+}
+
+/** Cells per side of the grid searched for the deepest point of an outline. */
+const LABEL_GRID = 32;
+
+/**
+ * The point of a grid over the outline that lies inside it and farthest from
+ * its walls: where a name fits in an L or a U, whose centroid falls outside.
+ */
+function deepestPoint(corners: readonly Vec2[]): Vec2 | undefined {
+  const xs = corners.map((p) => p[0]);
+  const ys = corners.map((p) => p[1]);
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  const [w, h] = [Math.max(...xs) - x0, Math.max(...ys) - y0];
+  let best: Vec2 | undefined;
+  let depth = -1;
+  for (let i = 0; i < LABEL_GRID; i++) {
+    for (let j = 0; j < LABEL_GRID; j++) {
+      const p: Vec2 = [x0 + ((i + 0.5) * w) / LABEL_GRID, y0 + ((j + 0.5) * h) / LABEL_GRID];
+      if (!inPolygon(p, corners)) continue;
+      const d = Math.min(...corners.map((a, k) => segmentDistance(p, a, corners[(k + 1) % corners.length])));
+      if (d > depth) [best, depth] = [p, d];
+    }
+  }
+  return best;
+}
 
 /** A piece of wall between two points of the plan (meters). */
 export type Segment = [Vec2, Vec2];
@@ -68,9 +151,15 @@ export interface SvgOptions {
 
 /** The plan as an SVG document, drawn in centimeters (1 unit = 1 cm), seen from above. */
 export function planSvg(plan: FloorPlan, options: SvgOptions): string {
+  return plansSvg([{ plan }], options);
+}
+
+/** Several rooms' plans (a floor) as one SVG document, each room named at its middle. */
+export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): string {
   const cm = (v: number) => Math.round(v * 1000) / 10;
-  const xs = plan.corners.map((c) => c[0]);
-  const ys = plan.corners.map((c) => c[1]);
+  const many = parts.length > 1;
+  const xs = parts.flatMap((part) => part.plan.corners.map((c) => c[0]));
+  const ys = parts.flatMap((part) => part.plan.corners.map((c) => c[1]));
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const size = Math.max(maxX - minX, maxY - minY, 1);
   // Text, strokes and margins grow with the room, so a hall and a cupboard both read well.
@@ -83,43 +172,71 @@ export function planSvg(plan: FloorPlan, options: SvgOptions): string {
   const height = cm(maxY - minY) + 2 * margin + caption.length * font * 1.4;
   const pt = (p: Vec2) => `${cm(p[0])} ${cm(p[1])}`;
 
-  const walls = wallPieces(plan)
-    .map(([a, b]) => `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`)
-    .join('');
-  const doors = plan.openings
-    .filter((o) => o.kind === 'door')
-    .map((door) => {
-      const { hinge, open, closed, radius } = doorSwing(plan, door);
-      // Sweep from the open leaf back to the closed position, the short way round.
-      const cross = (open[0] - hinge[0]) * (closed[1] - hinge[1]) - (open[1] - hinge[1]) * (closed[0] - hinge[0]);
-      return `<path d="M ${pt(hinge)} L ${pt(open)} A ${cm(radius)} ${cm(radius)} 0 0 ${cross > 0 ? 1 : 0} ${pt(closed)}"/>`;
-    })
-    .join('');
-  const windows = plan.openings
-    .filter((o) => o.kind === 'window')
-    .map((w) => {
-      const [a, b] = openingEnds(plan.corners, w);
-      return `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`;
-    })
-    .join('');
-  const arches = plan.openings
-    .filter((o) => o.kind === 'arch')
-    .map((arch) => {
-      const [a, b] = openingEnds(plan.corners, arch);
-      return `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`;
-    })
-    .join('');
-  const labels = wallLengths(plan.corners)
-    .map((length, wall) => {
-      const a = plan.corners[wall];
-      const b = plan.corners[(wall + 1) % plan.corners.length];
-      const n = inward(plan, wall);
-      const text = `${Math.round(length * 100)} ${options.unit}`;
-      // Outside the wall, at its middle, clear of it: half the text's height above a level wall,
-      // half its width beside an upright one (a character is about 0.6 of the font size wide).
-      const clear = font * 0.9 + (Math.abs(n[0]) * text.length * 0.6 * font) / 2;
-      const at: Vec2 = [(a[0] + b[0]) / 2 - (n[0] * clear) / 100, (a[1] + b[1]) / 2 - (n[1] * clear) / 100];
-      return `<text x="${cm(at[0])}" y="${cm(at[1])}">${escapeXml(text)}</text>`;
+  const each = (draw: (plan: FloorPlan) => string) => parts.map((part) => draw(part.plan)).join('');
+  const walls = each((plan) =>
+    wallPieces(plan)
+      .map(([a, b]) => `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`)
+      .join(''),
+  );
+  const doors = each((plan) =>
+    plan.openings
+      .filter((o) => o.kind === 'door')
+      .map((door) => {
+        const { hinge, open, closed, radius } = doorSwing(plan, door);
+        // Sweep from the open leaf back to the closed position, the short way round.
+        const cross = (open[0] - hinge[0]) * (closed[1] - hinge[1]) - (open[1] - hinge[1]) * (closed[0] - hinge[0]);
+        return `<path d="M ${pt(hinge)} L ${pt(open)} A ${cm(radius)} ${cm(radius)} 0 0 ${cross > 0 ? 1 : 0} ${pt(closed)}"/>`;
+      })
+      .join(''),
+  );
+  const windows = each((plan) =>
+    plan.openings
+      .filter((o) => o.kind === 'window')
+      .map((w) => {
+        const [a, b] = openingEnds(plan.corners, w);
+        return `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`;
+      })
+      .join(''),
+  );
+  const arches = each((plan) =>
+    plan.openings
+      .filter((o) => o.kind === 'arch')
+      .map((arch) => {
+        const [a, b] = openingEnds(plan.corners, arch);
+        return `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`;
+      })
+      .join(''),
+  );
+  // On a floor, rooms share walls and leave little room: each length is written smaller, inside
+  // its room and along its wall, and left out where it would not fit beside the wall clear of the
+  // lengths of the walls at its ends (each room's own plan still gives every length).
+  const lengthFont = many ? Math.round(font * 0.75) : font;
+  const labels = each((plan) =>
+    wallLengths(plan.corners)
+      .map((length, wall) => {
+        const a = plan.corners[wall];
+        const b = plan.corners[(wall + 1) % plan.corners.length];
+        const n = inward(plan, wall);
+        const text = `${Math.round(length * 100)} ${options.unit}`;
+        // A character is about 0.6 of the font size wide.
+        const textWidth = text.length * 0.6 * lengthFont;
+        if (many && textWidth + 2 * lengthFont * 1.8 > cm(length)) return '';
+        // Outside a lone room, at the wall's middle, clear of it: half the text's height above a
+        // level wall, half its width beside an upright one. Inside a room of a floor, turned
+        // along the wall, half the text's height from it.
+        const clear = many ? -lengthFont * 0.9 : lengthFont * 0.9 + (Math.abs(n[0]) * textWidth) / 2;
+        const at: Vec2 = [(a[0] + b[0]) / 2 - (n[0] * clear) / 100, (a[1] + b[1]) / 2 - (n[1] * clear) / 100];
+        const turn = many ? readableAngle(a, b) : 0;
+        const rotate = turn ? ` transform="rotate(${turn} ${cm(at[0])} ${cm(at[1])})"` : '';
+        return `<text x="${cm(at[0])}" y="${cm(at[1])}"${rotate}>${escapeXml(text)}</text>`;
+      })
+      .join(''),
+  );
+  const names = parts
+    .filter((part) => part.label)
+    .map((part) => {
+      const at = labelPoint(part.plan.corners);
+      return `<text x="${cm(at[0])}" y="${cm(at[1])}">${escapeXml(part.label!)}</text>`;
     })
     .join('');
   const lines = caption
@@ -132,12 +249,17 @@ export function planSvg(plan: FloorPlan, options: SvgOptions): string {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${top} ${width} ${height}" width="${Math.round(width)}" height="${Math.round(height)}" font-family="Inter, system-ui, sans-serif">`,
     `<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="#fff"/>`,
-    `<polygon points="${plan.corners.map(pt).join(' ')}" fill="#f2f4f7" stroke="none"/>`,
+    ...parts.map((part) => `<polygon points="${part.plan.corners.map(pt).join(' ')}" fill="#f2f4f7" stroke="none"/>`),
     `<g stroke="#1d2430" stroke-width="${wall}" stroke-linecap="square">${walls}</g>`,
     `<g stroke="#3b82f6" stroke-width="${wall / 3}" fill="none">${windows}</g>`,
     `<g stroke="#6b7280" stroke-width="${Math.max(1.5, wall / 5)}" fill="none">${doors}</g>`,
     `<g stroke="#6b7280" stroke-width="${Math.max(1.5, wall / 5)}" stroke-dasharray="${wall * 1.5} ${wall}" fill="none">${arches}</g>`,
-    `<g font-size="${font}" fill="#1d2430" text-anchor="middle" dominant-baseline="middle">${labels}</g>`,
+    `<g font-size="${lengthFont}" fill="#1d2430" text-anchor="middle" dominant-baseline="middle">${labels}</g>`,
+    ...(names
+      ? [
+          `<g font-size="${Math.round(font * 1.3)}" font-weight="600" fill="#1d2430" text-anchor="middle" dominant-baseline="middle">${names}</g>`,
+        ]
+      : []),
     `<g font-size="${font}" fill="#4b5563">${lines}</g>`,
     '</svg>',
   ].join('\n');
@@ -150,6 +272,16 @@ export function planSvg(plan: FloorPlan, options: SvgOptions): string {
  * centimeters).
  */
 export function planDxf(plan: FloorPlan): string {
+  return plansDxf([{ plan }]);
+}
+
+/**
+ * Several rooms' plans (a floor) as one DXF drawing: the same layers, each wall's length inside
+ * its room, and the rooms' names on a ROOMS layer.
+ */
+export function plansDxf(parts: readonly PlanPart[]): string {
+  const many = parts.length > 1;
+  const named = parts.filter((part) => part.label);
   const out: (string | number)[] = [];
   const put = (...pairs: (string | number)[]) => out.push(...pairs);
   const n = (v: number) => (Math.round(v * 10000) / 10000).toString();
@@ -166,6 +298,7 @@ export function planDxf(plan: FloorPlan): string {
     ['WINDOWS', 5, 'CONTINUOUS'],
     ['ARCHES', 8, 'DASHED'],
     ['DIMENSIONS', 3, 'CONTINUOUS'],
+    ...(named.length ? [['ROOMS', 2, 'CONTINUOUS'] as [string, number, string]] : []),
   ];
 
   put(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 6, 0, 'ENDSEC');
@@ -180,53 +313,99 @@ export function planDxf(plan: FloorPlan): string {
   put(0, 'ENDTAB', 0, 'ENDSEC');
 
   put(0, 'SECTION', 2, 'ENTITIES');
-  for (const [a, b] of wallPieces(plan)) line('WALLS', a, b);
-  for (const opening of plan.openings) {
-    if (opening.kind === 'window' || opening.kind === 'arch') {
-      const [a, b] = openingEnds(plan.corners, opening);
-      line(opening.kind === 'window' ? 'WINDOWS' : 'ARCHES', a, b);
-      continue;
-    }
-    const { hinge, open, closed, radius } = doorSwing(plan, opening);
-    line('DOORS', hinge, open);
-    // Angles in DXF's frame (y up), counter-clockwise from the start to the end angle.
-    const angle = (v: Vec2) => (Math.atan2(-(v[1] - hinge[1]), v[0] - hinge[0]) * 180) / Math.PI;
-    let [start, end] = [angle(open), angle(closed)];
-    if ((((end - start) % 360) + 360) % 360 > 180) [start, end] = [end, start];
-    const [hx, hy] = p(hinge);
-    put(
-      0,
-      'ARC',
-      8,
-      'DOORS',
-      10,
-      hx,
-      20,
-      hy,
-      30,
-      0,
-      40,
-      n(radius),
-      50,
-      n((start + 360) % 360),
-      51,
-      n((end + 360) % 360),
-    );
+  for (const { plan } of parts) drawPlan(plan);
+  for (const part of named) {
+    const [x, y] = p(labelPoint(part.plan.corners));
+    // Middle-centered (72 = 1, 73 = 2): the second point (11, 21) is then the one that counts.
+    put(0, 'TEXT', 8, 'ROOMS', 10, x, 20, y, 30, 0, 40, 0.2, 1, part.label!, 72, 1, 11, x, 21, y, 31, 0, 73, 2);
   }
-  const textHeight = 0.12;
-  wallLengths(plan.corners).forEach((length, wall) => {
-    const a = plan.corners[wall];
-    const b = plan.corners[(wall + 1) % plan.corners.length];
-    const inside = inward(plan, wall);
-    const at: Vec2 = [(a[0] + b[0]) / 2 - inside[0] * 0.25, (a[1] + b[1]) / 2 - inside[1] * 0.25];
-    const [x, y] = p(at);
-    put(0, 'TEXT', 8, 'DIMENSIONS', 10, x, 20, y, 30, 0, 40, textHeight, 1, `${Math.round(length * 100)} cm`);
-  });
   put(0, 'ENDSEC', 0, 'EOF');
 
   const lines: string[] = [];
   for (let i = 0; i < out.length; i += 2) lines.push(String(out[i]).padStart(3, ' '), String(out[i + 1]));
   return `${lines.join('\r\n')}\r\n`;
+
+  function drawPlan(plan: FloorPlan) {
+    for (const [a, b] of wallPieces(plan)) line('WALLS', a, b);
+    for (const opening of plan.openings) {
+      if (opening.kind === 'window' || opening.kind === 'arch') {
+        const [a, b] = openingEnds(plan.corners, opening);
+        line(opening.kind === 'window' ? 'WINDOWS' : 'ARCHES', a, b);
+        continue;
+      }
+      const { hinge, open, closed, radius } = doorSwing(plan, opening);
+      line('DOORS', hinge, open);
+      // Angles in DXF's frame (y up), counter-clockwise from the start to the end angle.
+      const angle = (v: Vec2) => (Math.atan2(-(v[1] - hinge[1]), v[0] - hinge[0]) * 180) / Math.PI;
+      let [start, end] = [angle(open), angle(closed)];
+      if ((((end - start) % 360) + 360) % 360 > 180) [start, end] = [end, start];
+      const [hx, hy] = p(hinge);
+      put(
+        0,
+        'ARC',
+        8,
+        'DOORS',
+        10,
+        hx,
+        20,
+        hy,
+        30,
+        0,
+        40,
+        n(radius),
+        50,
+        n((start + 360) % 360),
+        51,
+        n((end + 360) % 360),
+      );
+    }
+    const textHeight = 0.12;
+    wallLengths(plan.corners).forEach((length, wall) => {
+      const a = plan.corners[wall];
+      const b = plan.corners[(wall + 1) % plan.corners.length];
+      const inside = inward(plan, wall);
+      // Outside a lone room; inside each room of a floor, where the next room does not write too,
+      // turned along the wall and centred on its middle (72 = 1, 73 = 2, at 11, 21).
+      const off = many ? -0.15 : 0.25;
+      const at: Vec2 = [(a[0] + b[0]) / 2 - inside[0] * off, (a[1] + b[1]) / 2 - inside[1] * off];
+      const [x, y] = p(at);
+      const text = `${Math.round(length * 100)} cm`;
+      if (!many) {
+        put(0, 'TEXT', 8, 'DIMENSIONS', 10, x, 20, y, 30, 0, 40, textHeight, 1, text);
+        return;
+      }
+      // The plan's y runs down and DXF's up, so a turn on the plan is the opposite turn in DXF.
+      const turn = n((360 - readableAngle(a, b)) % 360);
+      put(
+        0,
+        'TEXT',
+        8,
+        'DIMENSIONS',
+        10,
+        x,
+        20,
+        y,
+        30,
+        0,
+        40,
+        textHeight,
+        1,
+        text,
+        50,
+        turn,
+        72,
+        1,
+        11,
+        x,
+        21,
+        y,
+        31,
+        0,
+        73,
+        2,
+      );
+    });
+  }
 }
 
 /** A name for the plan's files from the space's name: letters, digits, dashes and underscores. */
