@@ -76,6 +76,7 @@ Project layout:
 | `src/scale.ts`                   | Pure: model scale from tape values or tracking (app, engine) |
 | `src/phone-worker.ts`            | Worker that processes a capture on the phone                 |
 | `src/phone-object.ts`            | Pure: an object's model on the phone (visual hull)           |
+| `src/hull.ts`                    | Pure: visual hull, photos lined up with each other           |
 | `src/surface.ts`                 | Pure: AR surface hits kept with each photo                   |
 | `src/room-points.ts`             | Pure: points triangulated from a walk's known cameras        |
 | `src/room-model.ts`              | Pure: a walked room's model on the phone (walls, openings)   |
@@ -105,6 +106,8 @@ Project layout:
 - [x] Trace a room's corners and mark its doors and windows by tapping, as a floor plan of its own (SVG, DXF)
 - [x] Walked rooms on the phone use the room traced at the start of the walk: its corners for the walls, its doors and windows
 - [ ] More accurate walked rooms on the phone: cleaner textures, the trace in the PC engine (see [first real test](docs/room-phone-field-test.md))
+- [x] AR object scans survive tracking drift: photos lined up with each other before carving
+- [ ] More robust AR object scans: a real capture replayed, outlines that agree, hollows, textures (see [docs/roadmap.md](docs/roadmap.md#making-ar-object-scans-robust-in-progress))
 - [ ] Layers that can be hidden (furniture, decor) to see the room empty
 - [x] Object scanner: walk around an object (e.g. a table in a store), get its scaled model cut out of its surroundings, and place it in a scanned space to check whether it fits
 - [ ] Check the AR floor plan against the tape on a real phone

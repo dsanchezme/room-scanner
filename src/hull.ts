@@ -345,6 +345,130 @@ export function outlineCovers(mask: Mask, cam: Camera, voxels: Float32Array, ste
   return shareIn(drawHull(cam, mask.width, mask.height, voxels, step), mask.data);
 }
 
+/**
+ * Lining up the photos of an AR capture with each other (`alignViews`). AR tracking places each
+ * photo in meters but wanders by a centimeter or two over a capture [ESTIMATED], which at 30–40 cm
+ * from a small object is tens of pixels: a strict hull of those cameras is cut down by every photo
+ * that is a little off (a 12 cm block came out 9 cm with 1.5 cm of wander). Each round carves a
+ * tolerant hull, draws it into every photo, finds the shift that makes the drawing overlap the
+ * photo's outline best, and moves that photo's camera sideways by as much; the rounds go from
+ * small masks and a wide search to finer ones.
+ */
+export const ALIGN = {
+  rounds: [
+    { side: 128, reach: 0.1, keep: 0.6 },
+    { side: 128, reach: 0.04, keep: 0.75 },
+    { side: 256, reach: 0.02, keep: 0.85 },
+  ],
+  grid: 48,
+  /** Coarse search step while the reach is wider than this many pixels. */
+  coarseFrom: 4,
+} as const;
+
+export interface Alignment {
+  cams: Camera[];
+  /** How far each camera was moved, meters. */
+  moved: number[];
+  /** Overlap (intersection over union) of each outline with the last round's hull drawn into its photo, once moved. */
+  fit: number[];
+}
+
+/** Pixels set in a mask, as indices. */
+function setPixels(data: Uint8Array): Int32Array {
+  let count = 0;
+  for (let i = 0; i < data.length; i++) if (data[i]) count++;
+  const out = new Int32Array(count);
+  for (let i = 0, k = 0; i < data.length; i++) if (data[i]) out[k++] = i;
+  return out;
+}
+
+/** Intersection over union of a mask's pixels with a drawing shifted by (sx, sy) pixels. */
+function shiftedOverlap(
+  maskPixels: Int32Array,
+  drawn: Uint8Array,
+  drawnCount: number,
+  width: number,
+  height: number,
+  sx: number,
+  sy: number,
+): number {
+  let both = 0;
+  for (let k = 0; k < maskPixels.length; k++) {
+    const i = maskPixels[k];
+    const x = (i % width) - sx;
+    const y = ((i / width) | 0) - sy;
+    if (x >= 0 && y >= 0 && x < width && y < height && drawn[y * width + x]) both++;
+  }
+  const union = maskPixels.length + drawnCount - both;
+  return union ? both / union : 0;
+}
+
+/** The shift (pixels) of the drawing that overlaps the mask best, within `reach`, and that overlap. */
+function bestShift(mask: Mask, drawn: Uint8Array, reach: number): { sx: number; sy: number; fit: number } {
+  const pixels = setPixels(mask.data);
+  let drawnCount = 0;
+  for (let i = 0; i < drawn.length; i++) drawnCount += drawn[i];
+  const score = (sx: number, sy: number) => shiftedOverlap(pixels, drawn, drawnCount, mask.width, mask.height, sx, sy);
+  let best = { sx: 0, sy: 0, fit: score(0, 0) };
+  const look = (cx: number, cy: number, r: number, step: number) => {
+    for (let sy = cy - r; sy <= cy + r; sy += step) {
+      for (let sx = cx - r; sx <= cx + r; sx += step) {
+        const fit = score(sx, sy);
+        // Ties keep the smaller shift: no reason to move a camera that fits as well where it is.
+        if (fit > best.fit + 1e-9) best = { sx, sy, fit };
+      }
+    }
+  };
+  if (reach > ALIGN.coarseFrom) {
+    const step = 2;
+    look(0, 0, Math.ceil(reach / step) * step, step);
+    look(best.sx, best.sy, 1, 1);
+  } else look(0, 0, reach, 1);
+  return best;
+}
+
+/**
+ * Moves each camera sideways (along its own right and up axes) so its photo's outline lines up
+ * with the hull of all the photos (`ALIGN`). Cameras must look at an object near the origin,
+ * inside a cube of half size `half`. The moves' mean is taken out, so the object stays where the
+ * cameras put it (the surface found under it still lines up).
+ */
+export function alignViews(views: readonly Pick<HullView, 'mask'>[], cams: readonly Camera[], half: number): Alignment {
+  let current = cams.map((c) => ({ ...c, center: [...c.center] as Vec3 }));
+  const moved = cams.map((): Vec3 => [0, 0, 0]);
+  const fit = cams.map(() => 0);
+  for (const round of ALIGN.rounds) {
+    const small = views.map((v) => ({ mask: downsample(v.mask, round.side) }));
+    const scams = current.map((c, i) => resizeCamera(c, small[i].mask.width, small[i].mask.height));
+    const grid = { n: ALIGN.grid, half };
+    const voxels = keptVoxels(carve(small, scams, grid, 3, 1), grid, round.keep);
+    if (!voxels.length) break;
+    const step = voxelSize(grid);
+    const shifts = scams.map((cam, i) => {
+      const { mask } = small[i];
+      const drawn = drawHull(cam, mask.width, mask.height, voxels, step);
+      const reach = Math.max(1, Math.round(round.reach * Math.max(mask.width, mask.height)));
+      const best = bestShift(mask, drawn, reach);
+      fit[i] = best.fit;
+      // The object's distance along the camera's axis: pixels there to meters.
+      const depth = Math.max(1e-6, -dot(cam.center, cam.forward));
+      const toMeters = depth / cam.focal;
+      // A camera moved right sees the object move left, one moved up sees it move down (py grows).
+      const along = (axis: Vec3, by: number): Vec3 => [axis[0] * by, axis[1] * by, axis[2] * by];
+      const r = along(cam.right, -best.sx * toMeters);
+      const u = along(cam.up, best.sy * toMeters);
+      return [r[0] + u[0], r[1] + u[1], r[2] + u[2]] as Vec3;
+    });
+    const mean = [0, 1, 2].map((k) => shifts.reduce((sum, d) => sum + d[k], 0) / shifts.length);
+    current = current.map((c, i) => {
+      const d = shifts[i].map((v, k) => v - mean[k]) as Vec3;
+      for (let k = 0; k < 3; k++) moved[i][k] += d[k];
+      return { ...c, center: [c.center[0] + d[0], c.center[1] + d[1], c.center[2] + d[2]] as Vec3 };
+    });
+  }
+  return { cams: current, moved: moved.map((d) => Math.hypot(...d)), fit };
+}
+
 export interface Evaluation {
   /** Mean agreement over the views. */
   score: number;
