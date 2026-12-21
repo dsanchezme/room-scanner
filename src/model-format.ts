@@ -61,6 +61,19 @@ export interface ModelWall {
 
 export type OpeningKind = 'door' | 'window';
 
+/**
+ * The color of a part of a room's model (phone models: one solid color per part, `surface-color.ts`),
+ * and for a floor with a pattern its kind and sizes.
+ */
+export interface ModelFinish {
+  /** The part it colors: a wall's or an opening's id, `floor` or `ceiling`; the GLB material of that name. */
+  part: string;
+  /** `#rrggbb`. */
+  color: string;
+  /** Tiles (sizes along x and z) or planks (their width), ESTIMATED from the photos. */
+  pattern?: { kind: 'tiles' | 'planks'; sizes: Dimension[] };
+}
+
 /** A door or a window in a wall, as a rectangle on it. */
 export interface ModelOpening {
   id: string;
@@ -119,6 +132,8 @@ export interface ModelResult {
   walls: ModelWall[];
   /** Doors and windows in those walls. */
   openings: ModelOpening[];
+  /** Each part's color (phone models); absent from models that keep photo textures. */
+  finishes?: ModelFinish[];
   stats: { photos: number; registered: number; points: number };
   warnings: WarningCode[];
 }
@@ -180,6 +195,17 @@ function readOpening(v: unknown, index: number, walls: readonly ModelWall[]): Mo
   };
 }
 
+function readFinish(v: unknown): ModelFinish | null {
+  if (!isObject(v) || typeof v.part !== 'string' || !v.part) return null;
+  if (typeof v.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(v.color)) return null;
+  const p = isObject(v.pattern) ? v.pattern : null;
+  const pattern =
+    p && (p.kind === 'tiles' || p.kind === 'planks') && Array.isArray(p.sizes)
+      ? { kind: p.kind as 'tiles' | 'planks', sizes: p.sizes.map(readDimension) }
+      : undefined;
+  return { part: v.part, color: v.color.toLowerCase(), ...(pattern ? { pattern } : {}) };
+}
+
 /**
  * Reads a result from untrusted JSON (a GLB from Drive or from disk). Missing or malformed
  * parts become PENDING or empty, never made-up values. Returns null if it is not ours at all.
@@ -218,6 +244,9 @@ export function parseModelResult(v: unknown): ModelResult | null {
     openings: Array.isArray(v.openings)
       ? v.openings.map((o, i) => readOpening(o, i, walls)).filter((o): o is ModelOpening => o !== null)
       : [],
+    ...(Array.isArray(v.finishes)
+      ? { finishes: v.finishes.map(readFinish).filter((f): f is ModelFinish => f !== null) }
+      : {}),
     stats: {
       photos: isNum(stats.photos) ? stats.photos : 0,
       registered: isNum(stats.registered) ? stats.registered : 0,

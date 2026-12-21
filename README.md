@@ -13,7 +13,7 @@ Everything is free: the app is a static site with no server, photos stay on the 
 3. **Export.** A `.zip` with `photos/` and `manifest.json` (measurements, per-photo sensor data and, with augmented reality, each photo's camera pose and lens), shared to the PC.
 4. **Processing on the phone or a PC.** On the phone, with no PC: objects, and rooms walked with augmented reality, which come out with walls, floor, ceiling, doors and windows; when the walk began with a trace, the walls and openings are the traced ones (see [first real test](docs/room-phone-field-test.md)). On a PC, a free engine installed once with a double-click (COLMAP + OpenMVS; NVIDIA GPU when present, CPU otherwise). It reconstructs the space, scales it with the tape measurements and finds large furniture as boxes. With the app open on the PC it processes new captures from Google Drive on its own and puts the model back in Drive for the phone. See [docs/pc-engine.md](docs/pc-engine.md).
 5. **Floor plan traced with AR (phone only).** On an Android phone with ARCore, tap the corners of the floor going round the room, then the ceiling height and two opposite corners of each door and window: exact walls in any shape, and openings that curtains or pictures cannot fool. The app draws the plan with every wall's length, the area and the openings, and saves it as SVG or DXF (CAD). No photos, no tape, no PC; sizes are ESTIMATED. A corner hidden behind furniture is taken from two aims at its edge, doors and windows may reach a corner, and if the tracking loses itself the outline is realigned from two corners (an unclosed outline is kept to go on later). A room walked with AR gets it from the trace at the start of its walk. See [docs/architecture.md](docs/architecture.md#floor-plan-traced-with-ar-floor-plants).
-6. **Viewer** on phone and PC: the textured 3D model or a clean grey view, a plan view cut at 1.2 m with walls, doors and windows drawn, the list of walls and openings with their sizes, dimensions marked MEASURED / ESTIMATED / PENDING, and furniture boxes to move, turn, rename, add or remove. It also opens `.glb` files from other apps.
+6. **Viewer** on phone and PC: the 3D model (rooms made on the phone in solid colors, with tiled or planked floors drawn clean, and a color picker for every wall, floor, ceiling, door and window) or a clean grey view, a plan view cut at 1.2 m with walls, doors and windows drawn, the list of walls and openings with their sizes, dimensions marked MEASURED / ESTIMATED / PENDING, and furniture boxes to move, turn, rename, add or remove. It also opens `.glb` files from other apps.
 
 The UI is available in Spanish and English.
 
@@ -84,6 +84,7 @@ Project layout:
 | `src/room-openings.ts`           | Pure: doors and windows found in a room's walls                |
 | `src/room-trace.ts`              | Pure: a room traced at the start of its walk, for processing   |
 | `src/room-texture.ts`            | Pure: wall, floor and ceiling pictures from the photos         |
+| `src/surface-color.ts`           | Pure: solid colors and floor patterns of a walked room         |
 | `src/layout-list.ts`             | Pure: walls and openings as the viewer lists and draws them    |
 | `src/wall-coverage.ts`           | Pure: which walls, floor and ceiling a walk's photos have seen |
 | `src/floor-plan.ts`              | Pure: a room's plan traced with AR (corners, height, doors)    |
@@ -108,7 +109,8 @@ Project layout:
 - [x] Walked rooms on the phone use the room traced at the start of the walk: its corners for the walls, its doors and windows
 - [x] Tracing: corners behind furniture, doors and windows at a corner, a warning before turning too fast, realigning after the tracking is lost
 - [x] Coverage per wall while walking a traced room, on a small plan
-- [ ] Sloping ceilings, and solid colors instead of photo textures (see [roadmap](docs/roadmap.md#space-scanning-feedback-from-the-first-trace))
+- [x] Solid colors instead of photo textures, tiled and planked floors, a color picker in the viewer
+- [ ] Sloping ceilings (see [roadmap](docs/roadmap.md#space-scanning-feedback-from-the-first-trace))
 - [ ] More accurate walked rooms on the phone: the trace in the PC engine (see [first real test](docs/room-phone-field-test.md))
 - [x] AR object scans survive tracking drift: photos lined up with each other before carving
 - [ ] More robust AR object scans: a real capture replayed, outlines that agree, hollows, textures (see [docs/roadmap.md](docs/roadmap.md#making-ar-object-scans-robust-in-progress))

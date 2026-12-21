@@ -5,7 +5,7 @@ import type { Feature } from '../src/features';
 import { readGlb } from '../src/glb';
 import { texturedGlb } from '../src/glb-textured';
 import type { Vec3 } from '../src/hull';
-import { layoutRows, planSegments } from '../src/layout-list';
+import { finishRows, layoutRows, planSegments } from '../src/layout-list';
 import { parseModelResult } from '../src/model-format';
 import { decodeMaskPng, encodeRgbPng, PngError } from '../src/png';
 import {
@@ -18,7 +18,7 @@ import {
   traceOutline,
   wallAngle,
 } from '../src/room-layout';
-import { flatGeometry, triangulatePolygon, wallGeometry } from '../src/room-mesh';
+import { flatGeometry, panelGeometry, triangulatePolygon, wallGeometry } from '../src/room-mesh';
 import { findOpenings, throughPatches, wallEvidence, type WallEvidence } from '../src/room-openings';
 import { crossRays, mergeCloud, pixelRay, triangulatePair, type RoomCloud } from '../src/room-points';
 import { insidePolygon, segmentsCross, wallFrame, type SurfaceImage } from '../src/room-texture';
@@ -355,6 +355,19 @@ describe('room mesh', () => {
     expect(Array.from(g.normals.slice(0, 3)).map((v) => v + 0)).toEqual([0, 0, 1]);
   });
 
+  it('fills a hole with a panel set back from the wall, facing the room', () => {
+    const g = panelGeometry(wall, { offset: 1, width: 1, bottom: 0, top: 2 }, 0.05);
+    const corner = (i: number) =>
+      Array.from(g.positions.slice(i * 3, i * 3 + 3)).map((v) => Math.round(v * 1000) / 1000 + 0);
+    expect(corner(0)).toEqual([1, 0, -0.05]);
+    expect(corner(2)).toEqual([2, 2, -0.05]);
+    expect(Array.from(g.normals.slice(0, 3)).map((v) => v + 0)).toEqual([0, 0, 1]);
+    expect(g.indices).toHaveLength(6);
+    // Clipped to the wall; nothing for a hole outside it.
+    expect(panelGeometry(wall, { offset: 3.5, width: 1, bottom: 2, top: 3 }).positions[3]).toBe(4);
+    expect(panelGeometry(wall, { offset: 5, width: 1, bottom: 0, top: 2 }).indices).toHaveLength(0);
+  });
+
   it('triangulates an L and faces the floor up, the ceiling down', () => {
     const L: [number, number][] = [
       [0, 0],
@@ -575,5 +588,69 @@ describe('layout list and stored layouts', () => {
       { kind: 'window', a: [4, 1], b: [4, 2.2] },
       { kind: 'wall', a: [4, 2.2], b: [4, 3] },
     ]);
+  });
+
+  it('reads colors, dropping malformed ones', () => {
+    const read = parseModelResult({
+      app: 'room-scanner',
+      roomId: 'r',
+      finishes: [
+        { part: 'w1', color: '#AABBCC' },
+        {
+          part: 'floor',
+          color: '#c0b0a0',
+          pattern: { kind: 'tiles', sizes: [{ valueCm: 60, status: 'ESTIMATED' }, {}] },
+        },
+        { part: 'ceiling', color: 'white' },
+        { part: 'w2', color: '#123456', pattern: { kind: 'carpet', sizes: [] } },
+        { color: '#000000' },
+      ],
+    })!;
+    expect(read.finishes).toEqual([
+      { part: 'w1', color: '#aabbcc' },
+      {
+        part: 'floor',
+        color: '#c0b0a0',
+        pattern: {
+          kind: 'tiles',
+          sizes: [
+            { valueCm: 60, status: 'ESTIMATED' },
+            { valueCm: null, status: 'PENDING' },
+          ],
+        },
+      },
+      { part: 'w2', color: '#123456' },
+    ]);
+    expect(result.finishes).toBeUndefined();
+    expect(finishRows(result)).toEqual([]);
+  });
+
+  it("lists each part with its color, the user's own first, in the layout order", () => {
+    const colored = {
+      ...result,
+      finishes: [
+        { part: 'opening-1', color: '#b6ccdc' },
+        { part: 'opening-2', color: '#8a6a4a' },
+        { part: 'ceiling', color: '#f0f0f0' },
+        {
+          part: 'floor',
+          color: '#c0b0a0',
+          pattern: { kind: 'planks' as const, sizes: [{ valueCm: 18, status: 'ESTIMATED' as const }] },
+        },
+        { part: 'w2', color: '#dddddd' },
+        { part: 'w1', color: '#eeeeee' },
+      ],
+    };
+    const rows = finishRows(colored, { w2: '#ff0000' });
+    expect(rows.map((r) => [r.part, r.kind, r.n, r.color, r.edited])).toEqual([
+      ['w1', 'wall', 1, '#eeeeee', false],
+      ['w2', 'wall', 2, '#ff0000', true],
+      ['floor', 'floor', 0, '#c0b0a0', false],
+      ['ceiling', 'ceiling', 0, '#f0f0f0', false],
+      ['opening-2', 'door', 1, '#8a6a4a', false],
+      ['opening-1', 'window', 1, '#b6ccdc', false],
+    ]);
+    expect(rows[2].pattern).toEqual({ kind: 'planks', sizesCm: [18], status: 'ESTIMATED' });
+    expect(rows[0].pattern).toBeNull();
   });
 });

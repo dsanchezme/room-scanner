@@ -1595,6 +1595,28 @@ progress {
   flex-direction: column;
   gap: 2px;
 }
+/* A part's color in the colors list: a large, round swatch that opens the color picker. */
+.swatch {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+.swatch::-moz-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
 .furniture-actions {
   display: flex;
   flex-wrap: wrap;

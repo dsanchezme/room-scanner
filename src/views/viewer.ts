@@ -1,4 +1,14 @@
-import { deleteModel, getModel, getRoom, listModels, saveLayout, saveModel, type Room, type StoredModel } from '../db';
+import {
+  deleteModel,
+  getModel,
+  getRoom,
+  listModels,
+  saveColors,
+  saveLayout,
+  saveModel,
+  type Room,
+  type StoredModel,
+} from '../db';
 import { DriveClient } from '../drive';
 import { boxFromObject, boxName, newBox, placeBox, replaceBox, rotateBox, sizeCm } from '../furniture';
 import { readGlb } from '../glb';
@@ -22,7 +32,7 @@ import {
 } from '../ui';
 import type { ColorMode, RoomViewer, ViewMode } from '../viewer3d';
 import { isObjectScan } from '../objects';
-import { layoutRows, planSegments, type LayoutRow } from '../layout-list';
+import { finishRows, layoutRows, planSegments, type FinishRow, type LayoutRow } from '../layout-list';
 import type { Tab } from '../router';
 
 /**
@@ -88,7 +98,7 @@ export async function showViewer(app: HTMLElement, id: string) {
         }
       </div>
       <div class="viewer-canvas" data-role="canvas">${loadingLine(t('viewer.loading'), 'muted viewer-loading')}</div>
-      ${isObject ? placeSection(result) : `${layoutSection(result)}${furnitureSection(result)}`}
+      ${isObject ? placeSection(result) : `${layoutSection(result)}${finishSection(result, model.colors)}${furnitureSection(result)}`}
     </main>`,
   );
 
@@ -140,6 +150,76 @@ function layoutSection(result: ModelResult): string {
       <p class="muted small">${t('viewer.layout.hint')}</p>
       <ul class="furniture">${rows.map(item).join('')}</ul>
     </section>`;
+}
+
+/** What a part of the model is called in the colors list. */
+function finishName(row: FinishRow): string {
+  if (row.kind === 'wall') return t('viewer.wall', { n: row.n });
+  if (row.kind === 'floor') return t('viewer.floor');
+  if (row.kind === 'ceiling') return t('viewer.ceiling');
+  return `${t(row.kind === 'door' ? 'viewer.door' : 'viewer.window')} ${row.n}`;
+}
+
+/** The color of each part (phone models): picked from the photos, changed with a color input. */
+function finishSection(result: ModelResult, colors: Record<string, string> = {}): string {
+  const rows = finishRows(result, colors);
+  if (!rows.length) return '';
+  const item = (row: FinishRow) => {
+    const name = finishName(row);
+    const p = row.pattern;
+    const pattern = p
+      ? `<span class="muted small">${escapeHtml(
+          p.kind === 'tiles'
+            ? t('viewer.pattern.tiles', { a: p.sizesCm[0] ?? '—', b: p.sizesCm[1] ?? '—' })
+            : t('viewer.pattern.planks', { a: p.sizesCm[0] ?? '—' }),
+        )}</span>`
+      : '';
+    return `<li class="furniture-row"><div class="furniture-main"><span class="grow"><strong>${escapeHtml(name)}</strong>${pattern}</span>
+      ${p ? `<span class="chip ${p.status === 'MEASURED' ? 'chip-measured' : 'chip-estimated'}">${t(p.status === 'MEASURED' ? 'chip.measured' : 'chip.estimated')}</span>` : ''}
+      ${row.edited ? `<span class="chip">${t('viewer.finishes.edited')}</span>` : ''}
+      <input type="color" class="swatch" data-part="${escapeHtml(row.part)}" value="${row.color}" aria-label="${escapeHtml(t('viewer.pickColor', { name }))}"></div></li>`;
+  };
+  return `<section class="group" data-role="finishes">
+      <h2 class="section-label">${t('viewer.finishes')}</h2>
+      <p class="muted small">${t('viewer.finishes.hint')}</p>
+      <ul class="furniture">${rows.map(item).join('')}</ul>
+      ${rows.some((r) => r.edited) ? `<button class="text-button" data-act="reset-colors">${t('viewer.finishes.reset')}</button>` : ''}
+    </section>`;
+}
+
+/** The colors list's inputs: each change shows at once on the model and is kept on this device. */
+function bindFinishes(app: HTMLElement, id: string, model: StoredModel, viewer: RoomViewer) {
+  const section = app.querySelector<HTMLElement>('[data-role=finishes]');
+  if (!section) return;
+  let colors: Record<string, string> = { ...(model.colors ?? {}) };
+  const scanned = (part: string) => model.result.finishes?.find((f) => f.part === part)?.color ?? '#ffffff';
+  for (const [part, color] of Object.entries(colors)) viewer.setPartColor(part, color, scanned(part));
+  const redraw = () => {
+    section.outerHTML = finishSection(model.result, colors);
+    bindFinishes(app, id, { ...model, colors }, viewer);
+  };
+  section.addEventListener('input', (e) => {
+    const input = (e.target as HTMLElement).closest<HTMLInputElement>('input[data-part]');
+    if (input) viewer.setPartColor(input.dataset.part!, input.value, scanned(input.dataset.part!));
+  });
+  section.addEventListener('change', async (e) => {
+    const input = (e.target as HTMLElement).closest<HTMLInputElement>('input[data-part]');
+    if (!input) return;
+    const part = input.dataset.part!;
+    const picked = input.value.toLowerCase();
+    // Picking the scanned color again is the same as not having changed it.
+    colors = Object.fromEntries(
+      Object.entries({ ...colors, [part]: picked }).filter(([k, c]) => k !== part || c !== scanned(part)),
+    );
+    await saveColors(id, colors);
+    redraw();
+  });
+  section.querySelector('[data-act=reset-colors]')?.addEventListener('click', async () => {
+    for (const part of Object.keys(colors)) viewer.setPartColor(part, null, scanned(part));
+    colors = {};
+    await saveColors(id, colors);
+    redraw();
+  });
 }
 
 /** The furniture list of a space: boxes to move, turn, name and add. */
@@ -317,6 +397,7 @@ async function showSpaceModel(app: HTMLElement, canvas: HTMLElement, id: string,
     return;
   }
   viewer.setLayout(planSegments(result));
+  bindFinishes(app, id, model, viewer);
   refresh();
   await loadPlacedObjects(viewer, boxes);
   refresh();

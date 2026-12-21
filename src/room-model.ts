@@ -6,6 +6,7 @@ import {
   EXTRAS_KEY,
   MODEL_FORMAT_VERSION,
   type ModelBox,
+  type ModelFinish,
   type ModelOpening,
   type ModelResult,
   type ModelWall,
@@ -14,11 +15,33 @@ import {
 import { PhoneProcessError, type PhoneCapture, type PhoneModel, type RgbaImage } from './phone-object';
 import { encodeRgbPng } from './png';
 import { directionToModel, findLayout, RoomLayoutError, toModel, type RoomLayout } from './room-layout';
-import { flatGeometry, wallGeometry, type PartGeometry } from './room-mesh';
+import { flatGeometry, panelGeometry, wallGeometry, type PartGeometry, type WallHole } from './room-mesh';
 import { findOpenings, wallEvidence, type FoundOpening } from './room-openings';
 import { tracedRoom, type SessionTrace } from './room-trace';
 import { mergeCloud, triangulateWalk, type RoomCloud } from './room-points';
-import { flatImage, insidePolygon, wallImage, type TextureView, type WallRect } from './room-texture';
+import {
+  flatImage,
+  insidePolygon,
+  wallImage,
+  type SurfaceImage,
+  type TextureView,
+  type WallRect,
+} from './room-texture';
+import {
+  balanced,
+  balancedPattern,
+  FALLBACK,
+  floorPattern,
+  hex,
+  patternImage,
+  placePattern,
+  solidImage,
+  surfaceColor,
+  whiteBalance,
+  type FloorPattern,
+  type PixelRect,
+  type Rgb,
+} from './surface-color';
 import { AR_SCALE_KEY, dimension, scaleFromReference, type ScaleSample } from './scale';
 import type { SurfaceHit } from './surface';
 import { SURE } from './layout-list';
@@ -26,14 +49,17 @@ import { SURE } from './layout-list';
 /**
  * Processing a room walked with AR tracking on the phone (`walk` pattern), from the photos and
  * their poses to a GLB in the same format as the PC engine's (`model-format.ts`): walls, floor
- * and ceiling as textured surfaces with the doors and windows cut out, in meters, the floor at
+ * and ceiling in solid colors (`surface-color.ts`), the floor drawn as tiles or planks when it has them,
+ * with the doors and windows cut out and filled with a door's leaf or glass, in meters, the floor at
  * y = 0 and the longer side along X. Pure: `phone-worker.ts` decodes the photos and finds their
  * corners, then calls this.
  *
  * Steps: points from the photos (`room-points.ts`) and from AR tracking's hits (`surface.ts`);
  * floor, ceiling and walls (`room-layout.ts`); a straight-on picture of every surface
  * (`room-texture.ts`); doors and windows on each wall (`room-openings.ts`); furniture tops from
- * the level surfaces AR tracking found; then the model (`room-mesh.ts`, `glb-textured.ts`).
+ * the level surfaces AR tracking found; each part's color, from its straight-on picture; then the
+ * model (`room-mesh.ts`, `glb-textured.ts`). The pictures themselves are not kept: they mix the
+ * light of many photos and look worse than a clean color.
  *
  * Every size is ESTIMATED (AR tracking measures in meters); tape values are MEASURED and only
  * check the scale, except a taped height, which also sets the ceiling.
@@ -253,6 +279,8 @@ export function buildRoomModel(
   });
   const floorImage = flatImage(layout.outline, walls, 0, views);
   const ceilingImage = flatImage(layout.outline, walls, height, views);
+  // A finer look at the middle of the floor (up to 2 × 2 m), for its tiles or planks.
+  const floorDetail = flatImage(layout.outline, walls, 0, views, FLOOR_DETAIL_TEXEL, middleArea(layout.outline));
   report('texture', 1);
 
   // 4. Doors and windows.
@@ -267,8 +295,43 @@ export function buildRoomModel(
     });
   report('openings', 1);
 
-  // 5. Furniture, the result and the model.
+  // 5. Colors: each surface's own, white-balanced against the ceiling; doors' leaves; glass.
   report('analyze', 0);
+  const holes: WallHole[][] = found.map((list) =>
+    list.map((o) => ({ offset: o.offset, width: o.width, bottom: o.bottom, top: o.bottom + o.height })),
+  );
+  const ceilingSeen = surfaceColor(ceilingImage);
+  const gains = whiteBalance(ceilingSeen);
+  const colorOf = (seen: Rgb | null, fallback: Rgb) => (seen ? balanced(seen, gains) : fallback);
+  const wallColors = walls.map((w, k) =>
+    colorOf(
+      surfaceColor(wallImages[k], { exclude: holes[k].map((h) => holeRect(w, wallImages[k], h)) }),
+      FALLBACK.wall,
+    ),
+  );
+  const ceilingColor = colorOf(ceilingSeen, FALLBACK.ceiling);
+  const pattern: FloorPattern = placePattern(
+    balancedPattern(
+      floorDetail.seen > 0.3
+        ? floorPattern(floorDetail)
+        : { kind: 'plain', color: surfaceColor(floorImage) ?? FALLBACK.floor },
+      gains,
+    ),
+    floorDetail.x0,
+    floorDetail.z0,
+  );
+  const openingColors = found.map((list, k) =>
+    list.map((o, j) =>
+      o.kind === 'window'
+        ? FALLBACK.glass
+        : colorOf(
+            surfaceColor(wallImages[k], { area: holeRect(walls[k], wallImages[k], holes[k][j]), inset: 0.15 }),
+            FALLBACK.door,
+          ),
+    ),
+  );
+
+  // 6. Furniture, the result and the model.
   const hitsInModel = shots.flatMap((s) =>
     s.surface.map((h) => ({ p: toModel(layout, h.p), n: directionToModel(layout, h.n) })),
   );
@@ -293,6 +356,23 @@ export function buildRoomModel(
       confidence: o.confidence,
     })),
   );
+
+  // Which wall (k) and which of its openings (j) each opening is: `openings` lists them in that order.
+  const placed = found.flatMap((list, k) => list.map((_, j) => ({ k, j })));
+  const finishes: ModelFinish[] = [
+    ...modelWalls.map((w, k) => ({ part: w.id, color: hex(wallColors[k]) })),
+    {
+      part: 'floor',
+      color: hex(pattern.color),
+      ...(pattern.kind === 'tiles'
+        ? { pattern: { kind: 'tiles' as const, sizes: [estimated(pattern.sizeX), estimated(pattern.sizeZ)] } }
+        : pattern.kind === 'planks'
+          ? { pattern: { kind: 'planks' as const, sizes: [estimated(pattern.width)] } }
+          : {}),
+    },
+    { part: 'ceiling', color: hex(ceilingColor) },
+    ...openings.map((o, i) => ({ part: o.id, color: hex(openingColors[placed[i].k][placed[i].j]) })),
+  ];
 
   const xs = layout.outline.map((p) => p[0]);
   const zs = layout.outline.map((p) => p[1]);
@@ -332,6 +412,7 @@ export function buildRoomModel(
     objects,
     walls: modelWalls,
     openings,
+    finishes,
     stats: { photos: capture.photos, registered: shots.length, points: cloud.points.length / 3 },
     warnings,
   };
@@ -344,18 +425,13 @@ export function buildRoomModel(
   };
   const part = (name: string, g: PartGeometry, image: RgbaImage): TexturedPart => ({ name, ...g, png: png(image) });
   const parts: TexturedPart[] = [
-    part('floor', flatGeometry(layout.outline, 0, 'up', box), floorImage),
-    part('ceiling', flatGeometry(layout.outline, height, 'down', box), ceilingImage),
-    ...walls.map((w, k) =>
-      part(
-        modelWalls[k].id,
-        wallGeometry(
-          w,
-          found[k].map((o) => ({ offset: o.offset, width: o.width, bottom: o.bottom, top: o.bottom + o.height })),
-        ),
-        wallImages[k],
-      ),
-    ),
+    part('floor', flatGeometry(layout.outline, 0, 'up', box), patternImage(pattern, box)),
+    part('ceiling', flatGeometry(layout.outline, height, 'down', box), solidImage(ceilingColor)),
+    ...walls.map((w, k) => part(modelWalls[k].id, wallGeometry(w, holes[k]), solidImage(wallColors[k]))),
+    ...openings.map((o, i) => {
+      const { k, j } = placed[i];
+      return part(o.id, panelGeometry(walls[k], holes[k][j]), solidImage(openingColors[k][j]));
+    }),
   ];
   const glb = texturedGlb(parts, {
     name: 'room',
@@ -367,3 +443,34 @@ export function buildRoomModel(
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** The floor's finer picture for its pattern: meters a pixel. */
+const FLOOR_DETAIL_TEXEL = 0.0125;
+
+/** Up to 2 × 2 m round the middle of the outline's box, within the box. */
+function middleArea(outline: readonly [number, number][]): { x0: number; z0: number; x1: number; z1: number } {
+  const xs = outline.map((p) => p[0]);
+  const zs = outline.map((p) => p[1]);
+  const [cx, cz] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
+  return {
+    x0: Math.max(Math.min(...xs), cx - 1),
+    z0: Math.max(Math.min(...zs), cz - 1),
+    x1: Math.min(Math.max(...xs), cx + 1),
+    z1: Math.min(Math.max(...zs), cz + 1),
+  };
+}
+
+/** Where a hole is in its wall's picture (rows from the ceiling down), in pixels. */
+function holeRect(wall: WallRect, image: SurfaceImage, hole: WallHole): PixelRect {
+  const length = Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1]);
+  const [kx, ky] = [image.width / length, image.height / wall.height];
+  return {
+    x0: Math.floor(hole.offset * kx),
+    x1: Math.ceil((hole.offset + hole.width) * kx),
+    y0: Math.floor((wall.height - hole.top) * ky),
+    y1: Math.ceil((wall.height - hole.bottom) * ky),
+  };
+}
+
+/** A size from the photos, centimeters, ESTIMATED. */
+const estimated = (meters: number) => ({ valueCm: Math.round(meters * 1000) / 10, status: 'ESTIMATED' as const });

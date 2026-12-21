@@ -29,6 +29,8 @@ export interface SurfaceImage extends RgbaImage {
   texel: number;
   /** Share of the pixels some photo saw (0–1). */
   seen: number;
+  /** Which pixels some photo saw (1) and which were filled in (0), row by row. */
+  mask?: Uint8Array;
 }
 
 /** Wall pictures: meters per pixel. */
@@ -185,7 +187,7 @@ export function wallImage(
       if (picker.write(data, (j * width + i) * 4)) seen[j * width + i] = 1;
     }
   }
-  return { width, height, data, texel, seen: fillUnseen(data, seen) };
+  return { width, height, data, texel, seen: fillUnseen(data, seen), mask: seen };
 }
 
 /** Whether a point lies inside a polygon (x z). */
@@ -200,8 +202,9 @@ export function insidePolygon(x: number, z: number, poly: readonly (readonly [nu
 }
 
 /**
- * The floor's (y = 0) or the ceiling's picture over the outline's bounding box: pixel (i, j) is at
- * x = x0 + (i + 0.5) · texel, z = z0 + (j + 0.5) · texel.
+ * The floor's (y = 0) or the ceiling's picture over the outline's bounding box, or over `area`
+ * (x0, z0 to x1, z1) when given, for a finer look at part of it: pixel (i, j) is at
+ * x = x0 + (i + 0.5) · texel, z = z0 + (j + 0.5) · texel. Points outside the outline stay unseen.
  */
 export function flatImage(
   outline: readonly [number, number][],
@@ -209,13 +212,14 @@ export function flatImage(
   y: number,
   views: readonly TextureView[],
   texel = FLAT_TEXEL,
+  area?: { x0: number; z0: number; x1: number; z1: number },
 ): SurfaceImage & { x0: number; z0: number } {
   const xs = outline.map((p) => p[0]);
   const zs = outline.map((p) => p[1]);
-  const x0 = Math.min(...xs);
-  const z0 = Math.min(...zs);
-  const width = Math.max(1, Math.round((Math.max(...xs) - x0) / texel));
-  const height = Math.max(1, Math.round((Math.max(...zs) - z0) / texel));
+  const x0 = area?.x0 ?? Math.min(...xs);
+  const z0 = area?.z0 ?? Math.min(...zs);
+  const width = Math.max(1, Math.round(((area?.x1 ?? Math.max(...xs)) - x0) / texel));
+  const height = Math.max(1, Math.round(((area?.z1 ?? Math.max(...zs)) - z0) / texel));
   const data = new Uint8ClampedArray(width * height * 4);
   const seen = new Uint8Array(width * height);
   const up = y <= 0;
@@ -246,5 +250,5 @@ export function flatImage(
       if (picker.write(data, (j * width + i) * 4)) seen[j * width + i] = 1;
     }
   }
-  return { width, height, data, texel, seen: fillUnseen(data, seen), x0, z0 };
+  return { width, height, data, texel, seen: fillUnseen(data, seen), mask: seen, x0, z0 };
 }
