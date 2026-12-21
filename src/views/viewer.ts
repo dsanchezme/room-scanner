@@ -15,7 +15,7 @@ import { readGlb } from '../glb';
 import { getAccessToken, isGoogleConfigured } from '../google-auth';
 import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
-import { resultFromGlbJson, type ModelBox, type ModelResult } from '../model-format';
+import { resultFromGlbJson, type ModelBox, type ModelResult, type OpeningKind } from '../model-format';
 import { href } from '../router';
 import {
   askText,
@@ -124,7 +124,7 @@ export async function showViewer(app: HTMLElement, id: string) {
   return showSpaceModel(app, canvas, id, model);
 }
 
-/** A room's walls, doors and windows with their sizes, when the model has them (made on a phone). */
+/** A room's walls, doors, arches and windows with their sizes, when the model has them (made on a phone). */
 function layoutSection(result: ModelResult): string {
   const rows = layoutRows(result);
   if (!rows.length) return '';
@@ -139,8 +139,9 @@ function layoutSection(result: ModelResult): string {
       t('viewer.opening.size', { width: row.widthCm ?? '—', height: row.heightCm ?? '—' }),
       t('viewer.opening.on', { n: row.wall }),
       ...(row.bottomCm != null ? [t('viewer.opening.bottom', { height: `${row.bottomCm} cm` })] : []),
+      ...(row.round ? [t('viewer.opening.roundTop')] : []),
     ].join(' · ');
-    const name = `${t(row.kind === 'door' ? 'viewer.door' : 'viewer.window')} ${row.n}`;
+    const name = `${t(OPENING_NAME[row.kind])} ${row.n}`;
     return `<li class="furniture-row"><div class="furniture-main"><span class="grow"><strong>${escapeHtml(name)}</strong>
       <span class="muted small">${escapeHtml(details)}</span></span>
       ${row.unsure ? `<span class="chip chip-pending">${t('viewer.opening.unsure')}</span>` : chip(row)}</div></li>`;
@@ -157,8 +158,14 @@ function finishName(row: FinishRow): string {
   if (row.kind === 'wall') return t('viewer.wall', { n: row.n });
   if (row.kind === 'floor') return t('viewer.floor');
   if (row.kind === 'ceiling') return t('viewer.ceiling');
-  return `${t(row.kind === 'door' ? 'viewer.door' : 'viewer.window')} ${row.n}`;
+  return `${t(OPENING_NAME[row.kind])} ${row.n}`;
 }
+
+/** Each kind of opening's name in the lists. */
+const OPENING_NAME = { door: 'viewer.door', window: 'viewer.window', arch: 'viewer.arch' } as const satisfies Record<
+  OpeningKind,
+  MessageKey
+>;
 
 /** The color of each part (phone models): picked from the photos, changed with a color input. */
 function finishSection(result: ModelResult, colors: Record<string, string> = {}): string {

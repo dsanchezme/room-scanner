@@ -1,6 +1,6 @@
 import { getRoom, saveRoom, type Room } from '../db';
 import { ArSession } from '../ar-session';
-import { parsePlan, planFacts, type FloorPlan } from '../floor-plan';
+import { parsePlan, planFacts, type FloorPlan, type OpeningKind } from '../floor-plan';
 import { planDxf, planFileName, planSvg } from '../plan-export';
 import { getLocale, t, tn } from '../i18n';
 import { escapeHtml, $ } from '../html';
@@ -77,9 +77,13 @@ export async function showPlan(app: HTMLElement, id: string) {
         <div class="card"><dl class="plan-rows">${facts.wallsCm
           .map((cm, i) => {
             const on = openingsOn(i);
-            const doors = on.filter((o) => o.kind === 'door').length;
-            const windows = on.length - doors;
-            const note = [doors ? tn('plan.doorCount', doors) : '', windows ? tn('plan.windowCount', windows) : '']
+            const count = (kind: OpeningKind) => on.filter((o) => o.kind === kind).length;
+            const [doors, arches, windows] = [count('door'), count('arch'), count('window')];
+            const note = [
+              doors ? tn('plan.doorCount', doors) : '',
+              arches ? tn('plan.archCount', arches) : '',
+              windows ? tn('plan.windowCount', windows) : '',
+            ]
               .filter(Boolean)
               .join(' · ');
             return `<dt>${t('plan.wall', { n: i + 1 })}${note ? ` <span class="muted small">${note}</span>` : ''}</dt><dd>${estimated(`${cm} ${t('measures.unit')}`)}</dd>`;
@@ -130,19 +134,22 @@ export async function showPlan(app: HTMLElement, id: string) {
 }
 
 function openingsSection(plan: FloorPlan): string {
-  const counters = { door: 0, window: 0 };
+  const counters = { door: 0, window: 0, arch: 0 };
+  const names = { door: 'plan.doorN', window: 'plan.windowN', arch: 'plan.archN' } as const;
   return `<section class="group">
     <h2 class="section-label">${t('plan.openingsTitle')}</h2>
     <div class="card"><dl class="plan-rows">${plan.openings
       .map((o) => {
         const n = ++counters[o.kind];
-        const name = t(o.kind === 'door' ? 'plan.doorN' : 'plan.windowN', { n });
+        const name = t(names[o.kind], { n });
         const width = Math.round((o.toM - o.fromM) * 100);
         const height = Math.round((o.topM - o.bottomM) * 100);
         const where =
           o.kind === 'window'
             ? t('plan.onWallSill', { wall: o.wall + 1, sill: Math.round(o.bottomM * 100) })
-            : t('plan.onWall', { wall: o.wall + 1 });
+            : o.top === 'round'
+              ? t('plan.onWallRound', { wall: o.wall + 1 })
+              : t('plan.onWall', { wall: o.wall + 1 });
         return `<dt>${name} <span class="muted small">${where}</span></dt><dd><span class="chip chip-estimated">${t('chip.estimated')} · ${t('plan.readoutSize', { width, height })}</span></dd>`;
       })
       .join('')}</dl></div>

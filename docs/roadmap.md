@@ -4,7 +4,7 @@ The app becomes a general scanner with two modes. **Space** is the current focus
 
 ## 0. House floor plans (goal)
 
-The goal: a reasonably accurate plan of a house scanned with the phone, floor by floor, with walls, doors and windows.
+The goal: a reasonably accurate plan of a house scanned with the phone, floor by floor, with walls, doors, windows and arches.
 
 1. **Plan of a room drawn with AR (done, first version).** Corners tapped on the floor, the ceiling height, doors and windows marked on their walls; SVG and DXF export. Phone only, no PC, all `ESTIMATED`. See [architecture](architecture.md#floor-plan-traced-with-ar-floor-plants).
 2. **Check it on a real phone (next).** Draw a few rooms with a Galaxy A22 and compare each wall, the height and the openings with a tape; write the errors down here before promising any figure in the UI.
@@ -39,6 +39,12 @@ What a first try of tracing and walking a few rooms on a phone turned up, and wh
    - _Coverage per surface (done)_: see [architecture](architecture.md#a-room-walked-with-ar-tracking-walk-pattern). As planned: the walls, floor and ceiling are known from the trace before the first photo. Each photo's view (its pose and the AR surface hits it already has) marks which 25 cm cells of each wall, of the floor and of the ceiling it saw, and at what angle. A small plan in the corner shows each wall colored by how much of it is seen (by at least 3 photos at under 60°), and the arrow points to the least-seen wall. The walk ends when every wall is covered, instead of on a direction count. This replaces `WalkCoverage` when a trace exists; without one, the current guide stays.
    - _A live preview of the model (feasible now that point 5 is done)_: with solid colors, a surface's color is a running median that each photo updates in a few milliseconds, so the room's box (walls from the trace, doors and windows as marked) can be shown in its colors as it fills in, on the same small plan or as a 3D thumbnail.
    - _The full processing in real time (not planned)_: matching corners between photos, finding furniture tops and doors in the photos takes seconds per photo on a phone and would slow the camera; with the trace and colors there is little left for it to add while walking, so it stays after the walk.
+
+7. **Arches (done).** An archway between two rooms had to be marked as a door, and its curved top came out as a rectangle up to its highest point. Now an arch is an opening of its own, see [architecture](architecture.md#floor-plan-traced-with-ar-floor-plants):
+   - _Trace_: a third button next to door and window, and a "Round / Flat" choice for its top. A round arch takes the same two aims as a door (its foot, then the far side where the curve starts); its rise is a semicircle's, half its width, `ESTIMATED`, lowered to a segmental arch where the ceiling is lower. Chosen over a third aim at the crown to keep arches as quick as doors; that aim stays possible (the plan already stores `riseM`) if real segmental arches come out wrong.
+   - _Plan and export_: a gap in the wall with a dashed line across it, in SVG and in a DXF layer `ARCHES` with a `DASHED` line type; counted and listed on the plan screen.
+   - _Model_: a hole with no panel and no color, a round top cut along its curve (the wall cut at each point of the curve, so every piece stays convex); listed in the viewer and drawn dashed in its plan view.
+   - _Still open_: arches found in the photos (an open door and an archway leave the same evidence, so it is not tried); pointed or elliptical tops; round-topped windows and doors.
 
 ## 1. Space scanner
 

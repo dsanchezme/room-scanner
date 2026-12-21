@@ -3,8 +3,9 @@ import { openingEnds, signedArea, wallLengths, type FloorPlan, type Opening, typ
 /**
  * A floor plan as files for other tools: SVG (for the screen, a browser or a drawing program)
  * and DXF (for CAD programs such as LibreCAD, FreeCAD or AutoCAD). Both draw the walls with gaps
- * where the doors and windows are, a door's swing, and each wall's length. Pure: the caller gives
- * any text in the user's language.
+ * where the doors, windows and arches are, a door's swing, an arch as a dashed line across its
+ * gap (it is over the cut, as plans draw what is above it), and each wall's length. Pure: the
+ * caller gives any text in the user's language.
  */
 
 /** A piece of wall between two points of the plan (meters). */
@@ -101,6 +102,13 @@ export function planSvg(plan: FloorPlan, options: SvgOptions): string {
       return `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`;
     })
     .join('');
+  const arches = plan.openings
+    .filter((o) => o.kind === 'arch')
+    .map((arch) => {
+      const [a, b] = openingEnds(plan.corners, arch);
+      return `<line x1="${cm(a[0])}" y1="${cm(a[1])}" x2="${cm(b[0])}" y2="${cm(b[1])}"/>`;
+    })
+    .join('');
   const labels = wallLengths(plan.corners)
     .map((length, wall) => {
       const a = plan.corners[wall];
@@ -128,6 +136,7 @@ export function planSvg(plan: FloorPlan, options: SvgOptions): string {
     `<g stroke="#1d2430" stroke-width="${wall}" stroke-linecap="square">${walls}</g>`,
     `<g stroke="#3b82f6" stroke-width="${wall / 3}" fill="none">${windows}</g>`,
     `<g stroke="#6b7280" stroke-width="${Math.max(1.5, wall / 5)}" fill="none">${doors}</g>`,
+    `<g stroke="#6b7280" stroke-width="${Math.max(1.5, wall / 5)}" stroke-dasharray="${wall * 1.5} ${wall}" fill="none">${arches}</g>`,
     `<g font-size="${font}" fill="#1d2430" text-anchor="middle" dominant-baseline="middle">${labels}</g>`,
     `<g font-size="${font}" fill="#4b5563">${lines}</g>`,
     '</svg>',
@@ -136,8 +145,9 @@ export function planSvg(plan: FloorPlan, options: SvgOptions): string {
 
 /**
  * The plan as a DXF drawing (AutoCAD R12 text format, which every CAD program reads), in meters,
- * seen from above with y up: layers WALLS, DOORS (leaf and swing), WINDOWS and DIMENSIONS (each
- * wall's length in centimeters).
+ * seen from above with y up: layers WALLS, DOORS (leaf and swing), WINDOWS, ARCHES (a line across
+ * the gap, dashed by its layer's DASHED line type) and DIMENSIONS (each wall's length in
+ * centimeters).
  */
 export function planDxf(plan: FloorPlan): string {
   const out: (string | number)[] = [];
@@ -149,19 +159,32 @@ export function planDxf(plan: FloorPlan): string {
     const [[ax, ay], [bx, by]] = [p(a), p(b)];
     put(0, 'LINE', 8, layer, 10, ax, 20, ay, 30, 0, 11, bx, 21, by, 31, 0);
   };
-  const layers = ['WALLS', 'DOORS', 'WINDOWS', 'DIMENSIONS'];
+  // Name, color (AutoCAD's index) and line type of each layer.
+  const layers: [string, number, string][] = [
+    ['WALLS', 7, 'CONTINUOUS'],
+    ['DOORS', 8, 'CONTINUOUS'],
+    ['WINDOWS', 5, 'CONTINUOUS'],
+    ['ARCHES', 8, 'DASHED'],
+    ['DIMENSIONS', 3, 'CONTINUOUS'],
+  ];
 
   put(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 6, 0, 'ENDSEC');
-  put(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, layers.length);
-  layers.forEach((name, i) => put(0, 'LAYER', 2, name, 70, 0, 62, [7, 8, 5, 3][i], 6, 'CONTINUOUS'));
+  put(0, 'SECTION', 2, 'TABLES');
+  // Line types: solid, and dashed (15 cm dashes, 10 cm gaps, in the drawing's meters).
+  put(0, 'TABLE', 2, 'LTYPE', 70, 2);
+  put(0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, '0.0');
+  put(0, 'LTYPE', 2, 'DASHED', 70, 0, 3, 'Dashed __ __ __', 72, 65, 73, 2, 40, '0.25', 49, '0.15', 49, '-0.1');
+  put(0, 'ENDTAB');
+  put(0, 'TABLE', 2, 'LAYER', 70, layers.length);
+  for (const [name, color, type] of layers) put(0, 'LAYER', 2, name, 70, 0, 62, color, 6, type);
   put(0, 'ENDTAB', 0, 'ENDSEC');
 
   put(0, 'SECTION', 2, 'ENTITIES');
   for (const [a, b] of wallPieces(plan)) line('WALLS', a, b);
   for (const opening of plan.openings) {
-    if (opening.kind === 'window') {
+    if (opening.kind === 'window' || opening.kind === 'arch') {
       const [a, b] = openingEnds(plan.corners, opening);
-      line('WINDOWS', a, b);
+      line(opening.kind === 'window' ? 'WINDOWS' : 'ARCHES', a, b);
       continue;
     }
     const { hinge, open, closed, radius } = doorSwing(plan, opening);

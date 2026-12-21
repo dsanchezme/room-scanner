@@ -1,10 +1,11 @@
+import { archCurve, PLAN } from './floor-plan';
 import { wallFrame, wallTopAt, type WallRect } from './room-texture';
 
 /**
- * The geometry of a room made on the phone: each wall a rectangle with its doors and windows cut
- * out (a trapezoid under a sloping ceiling), and the floor and the ceiling as the outline (the
- * ceiling at each corner's height when it slopes). Faces show from inside the room only, as the
- * viewer expects (`viewer3d.ts`). Pure.
+ * The geometry of a room made on the phone: each wall a rectangle with its doors, windows and
+ * arches cut out (a trapezoid under a sloping ceiling; a round-topped arch cut along its curve),
+ * and the floor and the ceiling as the outline (the ceiling at each corner's height when it
+ * slopes). Faces show from inside the room only, as the viewer expects (`viewer3d.ts`). Pure.
  */
 
 export interface PartGeometry {
@@ -14,23 +15,27 @@ export interface PartGeometry {
   indices: Uint32Array;
 }
 
-/** A hole in a wall: from `offset` to `offset + width` along it, `bottom` to `top` above the floor (meters). */
+/**
+ * A hole in a wall: from `offset` to `offset + width` along it, `bottom` to `top` above the floor
+ * (meters). `rise`, for a round-topped arch: its top is the arc (`archCurve`) rising that much
+ * from the springing line (`top − rise`) to the crown (`top`).
+ */
 export interface WallHole {
   offset: number;
   width: number;
   bottom: number;
   top: number;
+  rise?: number;
 }
 
 /** A point on a wall: s meters along it, y meters above the floor. */
 type WallPoint = [number, number];
 
 /**
- * The part of a convex polygon on a wall that lies under the wall's top (Sutherland–Hodgman
- * against the line of a sloping top; a level top just cuts at its height).
+ * The part of a convex polygon on a wall where `over` is not positive (Sutherland–Hodgman
+ * against a line: `over` is linear over the polygon).
  */
-function underTop(poly: readonly WallPoint[], wall: WallRect): WallPoint[] {
-  const over = (p: WallPoint) => p[1] - wallTopAt(wall, p[0]);
+function clipTo(poly: readonly WallPoint[], over: (p: WallPoint) => number): WallPoint[] {
   const out: WallPoint[] = [];
   for (let k = 0; k < poly.length; k++) {
     const [p, q] = [poly[k], poly[(k + 1) % poly.length]];
@@ -44,24 +49,72 @@ function underTop(poly: readonly WallPoint[], wall: WallRect): WallPoint[] {
   return out.length >= 3 ? out : [];
 }
 
+/** The part of a convex polygon on a wall that lies under the wall's top (level or sloping). */
+const underTop = (poly: readonly WallPoint[], wall: WallRect) => clipTo(poly, (p) => p[1] - wallTopAt(wall, p[0]));
+
+/** A hole kept within its wall, with its top as a line from point to point along it (meters). */
+interface CleanHole {
+  s0: number;
+  s1: number;
+  y0: number;
+  /** The top from near side to far side: two points for a flat top, the arc's points for a round one. */
+  top: WallPoint[];
+}
+
+/** The holes within the wall (`length` long, `H` high), each top as points along it (`archCurve`). */
+function cleanHoles(holes: readonly WallHole[], length: number, H: number): CleanHole[] {
+  return holes.flatMap((h) => {
+    const [s0, s1] = [Math.max(0, h.offset), Math.min(length, h.offset + h.width)];
+    const y0 = Math.max(0, h.bottom);
+    const rise = h.rise ?? 0;
+    if (s1 <= s0 || Math.min(H, h.top) <= y0) return [];
+    if (rise < PLAN.minRiseM) {
+      const y1 = Math.min(H, h.top);
+      return [
+        {
+          s0,
+          s1,
+          y0,
+          top: [
+            [s0, y1],
+            [s1, y1],
+          ] as WallPoint[],
+        },
+      ];
+    }
+    // The arc over the whole opening, then kept within the wall's length; points above the wall
+    // need no cut, as the wall's own top cuts there.
+    const arc = archCurve(h.offset, h.offset + h.width, h.top - rise, rise).reverse();
+    const top = arc.filter(([s]) => s > s0 + 1e-9 && s < s1 - 1e-9);
+    const yAt = (s: number) => {
+      for (let k = 0; k + 1 < arc.length; k++) {
+        const [p, q] = [arc[k], arc[k + 1]];
+        if (s >= p[0] - 1e-9 && s <= q[0] + 1e-9)
+          return q[0] > p[0] ? p[1] + ((s - p[0]) * (q[1] - p[1])) / (q[0] - p[0]) : p[1];
+      }
+      return h.top - rise;
+    };
+    return [{ s0, s1, y0, top: [[s0, yAt(s0)], ...top, [s1, yAt(s1)]] as WallPoint[] }];
+  });
+}
+
 /**
- * A wall seen from the room: the rectangle cut into pieces along every hole's sides, keeping the
- * pieces outside the holes, each cut along a sloping top. Texture coordinates run along the wall
- * (u) and down from its highest point (v).
+ * A wall seen from the room: the rectangle cut into pieces along every hole's sides, bottom and
+ * top, keeping the pieces outside the holes, each cut along a sloping top. A round-topped hole
+ * also cuts the wall at each point of its arc, so between two of them its top is a straight
+ * line: the pieces over it are cut along that line and stay convex. Texture coordinates run
+ * along the wall (u) and down from its highest point (v).
  */
 export function wallGeometry(wall: WallRect, holes: readonly WallHole[]): PartGeometry {
   const { d, length, inward } = wallFrame(wall);
   const H = wall.height;
-  const clean = holes
-    .map((h) => ({
-      s0: Math.max(0, h.offset),
-      s1: Math.min(length, h.offset + h.width),
-      y0: Math.max(0, h.bottom),
-      y1: Math.min(H, h.top),
-    }))
-    .filter((h) => h.s1 > h.s0 && h.y1 > h.y0);
-  const ss = [...new Set([0, length, ...clean.flatMap((h) => [h.s0, h.s1])])].sort((a, b) => a - b);
-  const ys = [...new Set([0, H, ...clean.flatMap((h) => [h.y0, h.y1])])].sort((a, b) => a - b);
+  const clean = cleanHoles(holes, length, H);
+  const ss = [...new Set([0, length, ...clean.flatMap((h) => h.top.map((p) => p[0]))])].sort((a, b) => a - b);
+  // A hole's bottom splits the pieces below it from those beside it; its top's ends (a flat top,
+  // or a round one's springing line) keep plain walls in plain rectangles.
+  const ys = [
+    ...new Set([0, H, ...clean.flatMap((h) => [h.y0, Math.min(H, h.top[0][1]), Math.min(H, h.top.at(-1)![1])])]),
+  ].sort((a, b) => a - b);
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -74,17 +127,23 @@ export function wallGeometry(wall: WallRect, holes: readonly WallHole[]): PartGe
     for (let j = 0; j + 1 < ys.length; j++) {
       const [s0, s1, y0, y1] = [ss[i], ss[i + 1], ys[j], ys[j + 1]];
       const ms = (s0 + s1) / 2;
-      const my = (y0 + y1) / 2;
-      if (clean.some((h) => ms > h.s0 && ms < h.s1 && my > h.y0 && my < h.y1)) continue;
-      const piece = underTop(
-        [
-          [s0, y0],
-          [s1, y0],
-          [s1, y1],
-          [s0, y1],
-        ],
-        wall,
-      );
+      let piece: WallPoint[] = [
+        [s0, y0],
+        [s1, y0],
+        [s1, y1],
+        [s0, y1],
+      ];
+      // Each hole across this column, from its bottom up: only what lies above its top stays.
+      for (const h of clean) {
+        if (!piece.length || ms <= h.s0 || ms >= h.s1 || (y0 + y1) / 2 <= h.y0) continue;
+        const k = h.top.findIndex((p, n) => n + 1 < h.top.length && ms > p[0] && ms < h.top[n + 1][0]);
+        if (k < 0) continue;
+        const [p, q] = [h.top[k], h.top[k + 1]];
+        const topAt = (s: number) => p[1] + ((s - p[0]) * (q[1] - p[1])) / (q[0] - p[0]);
+        piece = clipTo(piece, (v) => topAt(v[0]) - v[1]);
+      }
+      if (!piece.length) continue;
+      piece = underTop(piece, wall);
       // Counter-clockwise on the wall (s right, y up): (b − a) × (c − a) points along d × up,
       // the inward normal, so the front faces the room. A fan, as the piece is convex.
       const ids = piece.map(([s, y]) => vertex(s, y));

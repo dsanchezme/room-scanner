@@ -1,12 +1,4 @@
-import {
-  OPENING_KINDS,
-  parseCornerHeights,
-  PLAN,
-  selfCrossing,
-  type Opening,
-  type OpeningKind,
-  type Vec2,
-} from './floor-plan';
+import { parseCornerHeights, parseOpening, PLAN, selfCrossing, topUnder, type Opening, type Vec2 } from './floor-plan';
 import type { Vec3 } from './hull';
 import { findCeiling, LAYOUT, polygonArea, type RoomLayout } from './room-layout';
 import type { FoundOpening } from './room-openings';
@@ -64,8 +56,9 @@ export function parseTrace(value: unknown): SessionTrace | null {
     corners.push([c[0], c[1], c[2]]);
   }
   const heightM = isNumber(v.heightM) && v.heightM > 0 ? v.heightM : null;
+  // A walk's trace is one room: no size in it reaches 100 m.
   const openings = (Array.isArray(v.openings) ? v.openings : []).flatMap((o) => {
-    const opening = parseOpening(o, corners.length);
+    const opening = parseOpening(o, corners.length, 100);
     return opening ? [opening] : [];
   });
   const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
@@ -77,18 +70,6 @@ export function parseTrace(value: unknown): SessionTrace | null {
     openings,
     openingsMarked: v.openingsMarked === true,
   };
-}
-
-function parseOpening(value: unknown, walls: number): Opening | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const o = value as Record<string, unknown>;
-  if (!OPENING_KINDS.includes(o.kind as OpeningKind)) return null;
-  if (!Number.isInteger(o.wall) || (o.wall as number) < 0 || (o.wall as number) >= walls) return null;
-  const sizes = [o.fromM, o.toM, o.bottomM, o.topM];
-  if (!sizes.every((s) => isNumber(s) && s >= 0 && s < 100)) return null;
-  const [fromM, toM, bottomM, topM] = sizes as number[];
-  if (toM < fromM || topM < bottomM) return null;
-  return { kind: o.kind as OpeningKind, wall: o.wall as number, fromM, toM, bottomM, topM };
 }
 
 /**
@@ -188,10 +169,21 @@ function openingsByWall(
     const to = Math.max(0, Math.min(length, reversed ? length - o.fromM : o.toM));
     const ceiling = Math.min(topAt(k, from), topAt(k, to));
     const bottom = Math.max(0, Math.min(ceiling, o.bottomM));
-    const top = Math.max(bottom, Math.min(ceiling, o.topM));
+    // A round top under a low ceiling loses rise, not its springing line (`topUnder`).
+    const fitted = topUnder(o.topM, o.top === 'round' ? o.riseM : undefined, ceiling);
+    const top = Math.max(bottom, fitted.top);
     if (to - from < PLAN.minOpeningM || top - bottom < PLAN.minOpeningM) continue;
+    const rise = fitted.rise != null && fitted.rise <= top - bottom ? { rise: fitted.rise } : {};
     // Marked by the user: as sure as an opening gets.
-    byWall[k].push({ kind: o.kind, offset: from, width: to - from, bottom, height: top - bottom, confidence: 1 });
+    byWall[k].push({
+      kind: o.kind,
+      offset: from,
+      width: to - from,
+      bottom,
+      height: top - bottom,
+      ...rise,
+      confidence: 1,
+    });
   }
   for (const list of byWall) list.sort((p, q) => p.offset - q.offset);
   return byWall;

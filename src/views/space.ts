@@ -190,6 +190,7 @@ async function showPlanCard(slot: HTMLElement, room: Room) {
       t('plan.areaValue', { value: facts.areaM2.toLocaleString(getLocale(), { maximumFractionDigits: 1 }) }),
       tn('plan.wallCount', facts.wallsCm.length),
       ...(facts.doors ? [tn('plan.doorCount', facts.doors)] : []),
+      ...(facts.arches ? [tn('plan.archCount', facts.arches)] : []),
       ...(facts.windows ? [tn('plan.windowCount', facts.windows)] : []),
     ];
     slot.innerHTML = `<a class="card row-card" href="${href({ name: 'plan', id: room.id })}">
