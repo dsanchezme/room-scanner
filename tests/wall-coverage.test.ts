@@ -182,6 +182,11 @@ describe('coverage of a traced room', () => {
     expect(outdoor.missing()).toBeNull();
   });
 
+  it('asks for no photos of a translucent roof', () => {
+    const patio = RoomCoverage.of({ ...RECT, ceiling: 'translucent' }, false)!;
+    expect(patio.targets().map((t) => t.kind)).toEqual(['wall', 'wall', 'wall', 'wall', 'floor']);
+  });
+
   it('is not made for fewer than three corners', () => {
     expect(
       RoomCoverage.of(

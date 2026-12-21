@@ -1,4 +1,16 @@
-import { parseCornerHeights, parseOpening, PLAN, selfCrossing, topUnder, type Opening, type Vec2 } from './floor-plan';
+import {
+  parseCeilingKind,
+  parseCornerHeights,
+  parseOpening,
+  PLAN,
+  selfCrossing,
+  toPlan,
+  topUnder,
+  type CeilingKind,
+  type FloorPlan,
+  type Opening,
+  type Vec2,
+} from './floor-plan';
 import type { Vec3 } from './hull';
 import { findCeiling, LAYOUT, polygonArea, type RoomLayout } from './room-layout';
 import type { FoundOpening } from './room-openings';
@@ -26,6 +38,8 @@ export interface SessionTrace {
   heightM: number | null;
   /** A sloping ceiling: its height above each corner (meters, same order as `corners`); missing when flat. */
   cornerHeightsM?: number[] | null;
+  /** A translucent roof (a covered patio); missing for an ordinary ceiling. */
+  ceiling?: CeilingKind;
   /** Doors and windows, along the traced walls (wall i from corner i to the next). */
   openings: Opening[];
   /**
@@ -62,14 +76,21 @@ export function parseTrace(value: unknown): SessionTrace | null {
     return opening ? [opening] : [];
   });
   const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
+  const ceiling = parseCeilingKind(v.ceiling);
   return {
     floorY: v.floorY,
     corners,
     heightM,
     ...(cornerHeightsM ? { cornerHeightsM } : {}),
+    ...(ceiling ? { ceiling } : {}),
     openings,
     openingsMarked: v.openingsMarked === true,
   };
+}
+
+/** The floor plan of a trace (`toPlan`): its corners, heights, ceiling and openings. */
+export function planOfTrace(trace: SessionTrace, now = Date.now()): FloorPlan {
+  return toPlan(trace.corners, trace.heightM, trace.openings, now, trace.cornerHeightsM, trace.ceiling ?? null);
 }
 
 /**

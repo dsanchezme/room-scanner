@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FloorPlan, Vec2 } from '../src/floor-plan';
-import { doorSwing, inward, planDxf, planFileName, planSvg, wallPieces } from '../src/plan-export';
+import { doorSwing, hatchLines, inward, planDxf, planFileName, planSvg, wallPieces } from '../src/plan-export';
 
 const corners: Vec2[] = [
   [0, 0],
@@ -149,6 +149,50 @@ describe('arches', () => {
     expect(ltype).toBeGreaterThan(0);
     const layer = pairs.findIndex((v, i) => v === 'ARCHES' && pairs[i - 2] === 'LAYER');
     expect(pairs.slice(layer, layer + 7)).toEqual(['ARCHES', ' 70', '0', ' 62', '8', '  6', 'DASHED']);
+  });
+});
+
+describe('a translucent roof', () => {
+  const covered: FloorPlan = { ...plan, ceiling: 'translucent' };
+
+  it('hatches the inside of the outline at 45°', () => {
+    const lines = hatchLines(corners, 0.3);
+    // A 4 × 3 m room is 7 × √½ m ≈ 4.95 m across the hatch: 16 or 17 lines 30 cm apart.
+    expect(lines.length).toBeGreaterThanOrEqual(16);
+    expect(lines.length).toBeLessThanOrEqual(17);
+    for (const [a, b] of lines) {
+      expect(Math.abs(b[0] - a[0] - (b[1] - a[1]))).toBeLessThan(1e-9);
+      for (const p of [a, b]) {
+        expect(p[0]).toBeGreaterThanOrEqual(-1e-9);
+        expect(p[0]).toBeLessThanOrEqual(4 + 1e-9);
+        expect(p[1]).toBeGreaterThanOrEqual(-1e-9);
+        expect(p[1]).toBeLessThanOrEqual(3 + 1e-9);
+      }
+    }
+  });
+
+  it('hatches an L-shaped room only inside it', () => {
+    const ell: Vec2[] = [
+      [0, 0],
+      [4, 0],
+      [4, 1],
+      [1, 1],
+      [1, 3],
+      [0, 3],
+    ];
+    for (const [a, b] of hatchLines(ell, 0.2)) {
+      const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      // The notch (x > 1, y > 1) is outside the room.
+      expect(mid[0] > 1 + 1e-6 && mid[1] > 1 + 1e-6).toBe(false);
+    }
+  });
+
+  it('is hatched in the SVG and on a ROOF layer in the DXF', () => {
+    expect(planSvg(plan, { unit: 'cm' })).not.toContain('#93c5fd');
+    expect(planSvg(covered, { unit: 'cm' })).toContain('stroke="#93c5fd"');
+    const pairs = planDxf(covered).trimEnd().split('\r\n');
+    expect(pairs.filter((v, i) => v === 'LINE' && pairs[i + 2] === 'ROOF').length).toBe(hatchLines(corners).length);
+    expect(planDxf(plan)).not.toContain('ROOF');
   });
 });
 

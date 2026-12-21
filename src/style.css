@@ -1792,6 +1792,18 @@ progress {
 .plan-draw .realign.attention {
   border-color: #ffb020;
 }
+/* A translucent roof: an on/off choice next to the ceiling's shape. */
+.plan-draw .roof-toggle {
+  align-self: center;
+  border: 2px solid transparent;
+  color: #fff;
+  cursor: pointer;
+}
+.plan-draw .roof-toggle[aria-pressed='true'] {
+  border-color: #ffb020;
+  background: rgba(255, 176, 32, 0.35);
+}
+.plan-draw .roof-toggle[hidden],
 .plan-draw .realign[hidden],
 .plan-draw .corner-toggle[hidden],
 .plan-draw .ceiling-toggle[hidden],

@@ -81,7 +81,8 @@ export function webglSupported(): boolean {
 
 /**
  * Reads a GLB for display. Photo textures already hold the light of the place, so they are shown
- * unlit, as photographed; faces are drawn from their front side only.
+ * unlit, as photographed; faces are drawn from their front side only, but for see-through parts
+ * (a translucent roof), drawn from both sides and blended.
  */
 async function parseModel(glb: Blob): Promise<Object3D> {
   const gltf = await new GLTFLoader().parseAsync(await glb.arrayBuffer(), '');
@@ -90,9 +91,16 @@ async function parseModel(glb: Blob): Promise<Object3D> {
     if (!obj.geometry.getAttribute('normal')) obj.geometry.computeVertexNormals();
     const materials = (Array.isArray(obj.material) ? obj.material : [obj.material]).map((m: Material) => {
       const map = (m as MeshStandardMaterial).map ?? null;
+      const see = m.transparent && m.opacity < 1;
+      const side = see ? DoubleSide : FrontSide;
       return map
-        ? new MeshBasicMaterial({ map, side: FrontSide, name: m.name })
-        : Object.assign(m, { side: FrontSide });
+        ? new MeshBasicMaterial({
+            map,
+            side,
+            name: m.name,
+            ...(see ? { transparent: true, opacity: m.opacity, depthWrite: false } : {}),
+          })
+        : Object.assign(m, { side });
     });
     obj.material = Array.isArray(obj.material) ? materials : materials[0];
   });

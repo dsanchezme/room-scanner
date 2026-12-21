@@ -1,6 +1,6 @@
 import { saveRoom, type Room } from '../db';
 import { ArSession } from '../ar-session';
-import { toPlan } from '../floor-plan';
+import { planOfTrace } from '../room-trace';
 import { kindOf } from '../kinds';
 import { t, type MessageKey } from '../i18n';
 import { escapeHtml, $ } from '../html';
@@ -43,7 +43,7 @@ export async function openPlanDraw(root: HTMLElement, room: Room, onExit: () => 
   ar.end();
   const trace = outcome.action === 'skip' ? null : outcome.trace;
   if (!trace) return onExit();
-  room.plan = toPlan(trace.corners, trace.heightM, trace.openings, Date.now(), trace.cornerHeightsM);
+  room.plan = planOfTrace(trace);
   await saveRoom(room);
   location.hash = href({ name: 'plan', id: room.id });
 }

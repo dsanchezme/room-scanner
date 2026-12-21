@@ -139,6 +139,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
           <button role="radio" aria-checked="false" data-corner="hidden">${t('plan.cornerHidden')}</button>
           <button role="radio" aria-checked="false" data-corner="walls">${t('plan.cornerWalls')}</button>
         </div>
+        <button class="cap-chip roof-toggle" data-act="roof" aria-pressed="false" hidden>${t('plan.roofTranslucent')}</button>
         <div class="segmented ceiling-toggle" role="radiogroup" aria-label="${t('plan.ceilingKind')}" hidden>
           <button role="radio" aria-checked="true" data-ceiling="flat">${t('plan.ceilingFlat')}</button>
           <button role="radio" aria-checked="false" data-ceiling="sloped">${t('plan.ceilingSloped')}</button>
@@ -171,6 +172,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const topToggle = $(layer, '.top-toggle');
   const cornerToggle = $(layer, '.corner-toggle');
   const ceilingToggle = $(layer, '.ceiling-toggle');
+  const roofToggle = $<HTMLButtonElement>(layer, '[data-act=roof]');
   const realignButton = $<HTMLButtonElement>(layer, '[data-act=realign]');
   const flash = $(layer, '.flash');
 
@@ -182,6 +184,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   // A sloping ceiling: its height over each corner, taken in the corners' order.
   let slopedCeiling = false;
   const cornerHeights: number[] = [];
+  // A translucent roof (a covered patio): its height is taken as any ceiling's.
+  let translucentRoof = false;
   const openings: Opening[] = [];
   let openingKind: OpeningKind = 'door';
   // An arch's top: round by default, the shape a rectangle could not give before arches.
@@ -238,6 +242,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     corners: corners.map((c): Vec3 => [c[0], c[1], c[2]]),
     heightM,
     ...(slopeTaken() ? { cornerHeightsM: [...cornerHeights] } : {}),
+    ...(translucentRoof ? { ceiling: 'translucent' as const } : {}),
     openings: [...openings],
     openingsMarked,
   });
@@ -401,6 +406,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     topToggle.hidden = kindToggle.hidden || openingKind !== 'arch';
     cornerToggle.hidden = phase !== 'corners' || !!realigning;
     ceilingToggle.hidden = phase !== 'height' || !!realigning;
+    roofToggle.hidden = ceilingToggle.hidden;
     realignButton.hidden = phase === 'floor' || !!realigning || corners.length < 2;
     realignButton.classList.toggle('attention', suspect);
     if (realigning) {
@@ -591,6 +597,11 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       b.setAttribute('aria-checked', String(b === button));
     }
     updateButtons();
+  });
+
+  roofToggle.addEventListener('click', () => {
+    translucentRoof = !translucentRoof;
+    roofToggle.setAttribute('aria-pressed', String(translucentRoof));
   });
 
   kindToggle.addEventListener('click', (e) => {

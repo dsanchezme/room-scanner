@@ -4,7 +4,7 @@ import { HitCollector } from '../surface';
 import { ArSession, type ArNow } from '../ar-session';
 import { analyzePixels, THUMB_H, THUMB_W } from '../quality';
 import { kindOf, WALK_PROFILE } from '../kinds';
-import { toPlan } from '../floor-plan';
+import { planOfTrace } from '../room-trace';
 import { decideWalk, lookOf, plainStreak, WalkCoverage, type WalkBand } from '../walk';
 import { RoomCoverage, type CoverTarget } from '../wall-coverage';
 import { t } from '../i18n';
@@ -94,7 +94,7 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
   const trace = traced.action === 'skip' ? null : traced.trace;
   if (trace) {
     room.walkTrace = trace;
-    room.plan = toPlan(trace.corners, trace.heightM, trace.openings, Date.now(), trace.cornerHeightsM);
+    room.plan = planOfTrace(trace);
   }
   if (traced.action === 'exit') {
     ar.end();

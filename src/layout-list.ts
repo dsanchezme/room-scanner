@@ -129,6 +129,8 @@ export interface FinishRow {
   edited: boolean;
   /** Floors: tiles or planks, with their sizes (centimeters) and status. */
   pattern: { kind: 'tiles' | 'planks'; sizesCm: (number | null)[]; status: ValueStatus } | null;
+  /** A ceiling that is a translucent roof. */
+  translucent: boolean;
 }
 
 /**
@@ -159,6 +161,7 @@ export function finishRows(
             status: p.sizes.every((s) => s.status === 'MEASURED') ? 'MEASURED' : 'ESTIMATED',
           }
         : null,
+      translucent: finish.translucent === true,
     };
   };
   // Openings in the layout list's order, numbered the same way (Door 1, Door 2…).

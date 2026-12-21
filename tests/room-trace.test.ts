@@ -3,7 +3,7 @@ import type { Opening } from '../src/floor-plan';
 import type { Vec3 } from '../src/hull';
 import { polygonArea, toModel } from '../src/room-layout';
 import type { RoomCloud } from '../src/room-points';
-import { parseTrace, tracedRoom, type SessionTrace } from '../src/room-trace';
+import { parseTrace, planOfTrace, tracedRoom, type SessionTrace } from '../src/room-trace';
 
 /**
  * A made-up 5 × 3 m room traced in a session space turned 30° from it, with its floor 1.4 m
@@ -252,6 +252,19 @@ describe('parseTrace', () => {
     const sloped = trace({ cornerHeightsM: [2.6, 2.6, 1.2, 1.2] });
     expect(parseTrace(JSON.parse(JSON.stringify(sloped)))).toEqual(sloped);
     expect(parseTrace({ ...sloped, cornerHeightsM: [2.6, 1.2] })!.cornerHeightsM).toBeUndefined();
+  });
+
+  it('reads a translucent roof back, and nothing else as one', () => {
+    const patio = trace({ ceiling: 'translucent' });
+    expect(parseTrace(JSON.parse(JSON.stringify(patio)))).toEqual(patio);
+    expect(parseTrace({ ...patio, ceiling: 'glass' })).not.toHaveProperty('ceiling');
+  });
+
+  it('gives its plan, with its heights and its roof', () => {
+    const patio = trace({ ceiling: 'translucent', cornerHeightsM: [2.6, 2.6, 2.2, 2.2] });
+    const plan = planOfTrace(patio, 7);
+    expect(plan).toMatchObject({ ceiling: 'translucent', cornerHeightsM: [2.6, 2.6, 2.2, 2.2], createdAt: 7 });
+    expect(planOfTrace(trace(), 7)).not.toHaveProperty('ceiling');
   });
 
   it('rejects what is not a trace', () => {

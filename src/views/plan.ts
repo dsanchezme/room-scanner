@@ -68,6 +68,7 @@ export async function showPlan(app: HTMLElement, id: string) {
               ? `<dt>${t('plan.ceilingSloped')}</dt><dd>${estimated(t('plan.heightRange', { low: facts.heightRangeCm[0], high: facts.heightRangeCm[1] }))}</dd>`
               : ''
           }
+          ${facts.translucentRoof ? `<dt>${t('plan.roof')}</dt><dd>${t('plan.roofTranslucent')}</dd>` : ''}
           <dt>${t('plan.area')}</dt><dd>${estimated(t('plan.areaValue', { value: area }))}</dd>
           <dt>${t('plan.perimeter')}</dt><dd>${estimated(`${facts.perimeterCm} ${t('measures.unit')}`)}</dd>
         </dl></div>

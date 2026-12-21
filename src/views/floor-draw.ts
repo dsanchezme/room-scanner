@@ -1,7 +1,7 @@
 import { ArSession } from '../ar-session';
 import { getProject, listRooms, newRoom, saveRoom, uid, type Room } from '../db';
 import { frameOf, placementIn, type SessionFrame } from '../floor-join';
-import { toPlan } from '../floor-plan';
+import { planOfTrace } from '../room-trace';
 import { kindOf } from '../kinds';
 import { t } from '../i18n';
 import { escapeHtml, $ } from '../html';
@@ -62,7 +62,7 @@ export async function openFloorDraw(root: HTMLElement, projectId: string, floor:
       const frame = frameOf(trace.corners);
       floorFrame ??= frame;
       room.plan = {
-        ...toPlan(trace.corners, trace.heightM, trace.openings, Date.now(), trace.cornerHeightsM),
+        ...planOfTrace(trace),
         placement: placementIn(floorFrame, frame, walk),
       };
       await saveRoom(room);

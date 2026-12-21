@@ -566,6 +566,36 @@ describe('texturedGlb', () => {
     expect(Array.from(bin!.subarray(view.byteOffset, view.byteOffset + 4))).toEqual([137, 80, 78, 71]);
     expect(() => texturedGlb([], { name: 'x', generator: 'x', extras: {} })).toThrow();
   });
+
+  it('blends a see-through part, drawn from both sides', () => {
+    const g = flatGeometry(
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+      2.4,
+      'down',
+      { x0: 0, z0: 0, sizeX: 1, sizeZ: 1 },
+    );
+    const png = encodeRgbPng(2, 2, new Uint8Array(16).fill(230));
+    const { json } = readGlb(
+      texturedGlb(
+        [
+          { name: 'floor', ...g, png },
+          { name: 'ceiling', ...g, png, opacity: 0.3 },
+        ],
+        { name: 'room', generator: 'test', extras: {} },
+      ),
+    );
+    const [floor, roof] = json.materials as Record<string, unknown>[];
+    expect(floor.alphaMode).toBeUndefined();
+    expect(roof).toMatchObject({
+      alphaMode: 'BLEND',
+      doubleSided: true,
+      pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 0.3] },
+    });
+  });
 });
 
 describe('findOpenings', () => {

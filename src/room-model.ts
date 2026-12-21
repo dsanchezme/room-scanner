@@ -247,7 +247,10 @@ export function buildRoomModel(
       ...(o.rise != null ? { rise: o.rise } : {}),
     })),
   );
-  const ceilingSeen = surfaceColor(ceilingImage);
+  // A translucent roof is the sky's light through it: no color of its own, and no white to
+  // balance the others against.
+  const translucent = !!traced && options.trace?.ceiling === 'translucent';
+  const ceilingSeen = translucent ? null : surfaceColor(ceilingImage);
   const gains = whiteBalance(ceilingSeen);
   const colorOf = (seen: Rgb | null, fallback: Rgb) => (seen ? balanced(seen, gains) : fallback);
   const wallColors = walls.map((w, k) =>
@@ -256,7 +259,7 @@ export function buildRoomModel(
       FALLBACK.wall,
     ),
   );
-  const ceilingColor = colorOf(ceilingSeen, FALLBACK.ceiling);
+  const ceilingColor = translucent ? FALLBACK.roof : colorOf(ceilingSeen, FALLBACK.ceiling);
   const pattern: FloorPattern = placePattern(
     balancedPattern(
       floorDetail.seen > 0.3
@@ -340,7 +343,7 @@ export function buildRoomModel(
           ? { pattern: { kind: 'planks' as const, sizes: [estimated(pattern.width)] } }
           : {}),
     },
-    { part: 'ceiling', color: hex(ceilingColor) },
+    { part: 'ceiling', color: hex(ceilingColor), ...(translucent ? { translucent: true as const } : {}) },
     ...openings.flatMap((o, i) => {
       const color = openingColors[placed[i].k][placed[i].j];
       return color ? [{ part: o.id, color: hex(color) }] : [];
@@ -399,7 +402,10 @@ export function buildRoomModel(
   const part = (name: string, g: PartGeometry, image: RgbaImage): TexturedPart => ({ name, ...g, png: png(image) });
   const parts: TexturedPart[] = [
     part('floor', flatGeometry(layout.outline, 0, 'up', box), patternImage(pattern, box)),
-    part('ceiling', flatGeometry(layout.outline, sloped ?? height, 'down', box), solidImage(ceilingColor)),
+    {
+      ...part('ceiling', flatGeometry(layout.outline, sloped ?? height, 'down', box), solidImage(ceilingColor)),
+      ...(translucent ? { opacity: ROOF_OPACITY } : {}),
+    },
     ...walls.map((w, k) => part(modelWalls[k].id, wallGeometry(w, holes[k]), solidImage(wallColors[k]))),
     // A door's leaf and a window's glass; an arch is left open, with no panel.
     ...openings.flatMap((o, i) => {
@@ -418,6 +424,9 @@ export function buildRoomModel(
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** How opaque a translucent roof is drawn: enough to see it is there, and the room through it. */
+const ROOF_OPACITY = 0.3;
 
 /** The floor's finer picture for its pattern: meters a pixel. */
 const FLOOR_DETAIL_TEXEL = 0.0125;
