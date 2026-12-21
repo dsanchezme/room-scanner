@@ -15,7 +15,7 @@ describe('phoneProgress', () => {
   });
 
   it('runs from 0 to 1 through the steps of a room in order', () => {
-    const steps = ['features', 'triangulate', 'walls', 'texture', 'openings', 'analyze'] as const;
+    const steps = ['features', 'detect', 'triangulate', 'walls', 'texture', 'openings', 'analyze'] as const;
     expect(phoneProgress(steps[0], 0, true)).toBe(0);
     for (let k = 1; k < steps.length; k++) {
       expect(phoneProgress(steps[k - 1], 1, true)).toBe(phoneProgress(steps[k], 0, true));

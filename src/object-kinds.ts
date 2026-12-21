@@ -46,9 +46,17 @@ export function guessKind(box: Pick<ModelBox, 'sx' | 'sy' | 'sz'>): ObjectKind {
   return fit?.kind ?? 'other';
 }
 
-/** A box's kind, and whether it is the app's guess (the user has not said). */
-export function kindOf(box: ModelBox): { kind: ObjectKind; guessed: boolean } {
-  return box.kind ? { kind: box.kind, guessed: false } : { kind: guessKind(box), guessed: true };
+/** Where a box's kind comes from: the user, the walk's photos, or its size. */
+export type KindSource = 'user' | 'photos' | 'size';
+
+/**
+ * A box's kind and where it comes from: what the user said wins, then what the walk's photos agree
+ * on (with how many photos), then the guess from its size.
+ */
+export function kindOf(box: ModelBox): { kind: ObjectKind; from: KindSource; photos?: number } {
+  if (box.kind) return { kind: box.kind, from: 'user' };
+  if (box.seen) return { kind: box.seen.kind, from: 'photos', photos: box.seen.photos };
+  return { kind: guessKind(box), from: 'size' };
 }
 
 /** The box with the kind the user picked; null forgets it, so the app guesses again. */
@@ -82,7 +90,9 @@ export function visibleBoxes(boxes: readonly ModelBox[], hidden: ReadonlySet<Obj
 /** What a list row calls a box: its kind, and a number when the space has more than one of it. */
 export interface KindName {
   kind: ObjectKind;
-  guessed: boolean;
+  from: KindSource;
+  /** Photos that named it, when it comes from the photos. */
+  photos?: number;
   /** 1, 2… among the boxes of the same kind; null when the box is the only one. */
   n: number | null;
 }
@@ -94,10 +104,10 @@ export function kindNames(boxes: readonly ModelBox[]): Map<string, KindName> {
   for (const [, { kind }] of kinds) totals.set(kind, (totals.get(kind) ?? 0) + 1);
   const seen = new Map<ObjectKind, number>();
   return new Map(
-    kinds.map(([id, { kind, guessed }]) => {
-      const n = (seen.get(kind) ?? 0) + 1;
-      seen.set(kind, n);
-      return [id, { kind, guessed, n: totals.get(kind)! > 1 ? n : null }];
+    kinds.map(([id, about]) => {
+      const n = (seen.get(about.kind) ?? 0) + 1;
+      seen.set(about.kind, n);
+      return [id, { ...about, n: totals.get(about.kind)! > 1 ? n : null }];
     }),
   );
 }

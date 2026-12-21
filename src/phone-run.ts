@@ -8,7 +8,7 @@ import type { RoomStep } from './room-model';
  * phase is `process` and the step (`phase.<step>` in i18n) says what the phone is doing. Pure.
  */
 
-export type PhoneRunStep = PhoneStep | RoomStep | 'segment' | 'features';
+export type PhoneRunStep = PhoneStep | RoomStep | 'segment' | 'features' | 'detect';
 
 /**
  * Share of the whole run each step takes [ESTIMATED]: cutting the object out runs the model on
@@ -26,11 +26,12 @@ const OBJECT_SPANS: Partial<Record<PhoneRunStep, [number, number]>> = {
 
 /**
  * The same for a room [ESTIMATED]: reading the photos and finding their corners, then crossing
- * them, are the slow steps; the walls' pictures come next.
+ * them, are the slow steps; recognizing the furniture and the walls' pictures come next.
  */
 const ROOM_SPANS: Partial<Record<PhoneRunStep, [number, number]>> = {
-  features: [0, 0.35],
-  triangulate: [0.35, 0.6],
+  features: [0, 0.3],
+  detect: [0.3, 0.4],
+  triangulate: [0.4, 0.6],
   walls: [0.6, 0.65],
   texture: [0.65, 0.88],
   openings: [0.88, 0.96],

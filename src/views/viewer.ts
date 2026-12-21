@@ -480,10 +480,14 @@ function furnitureRow(box: ModelBox, name: KindName, selected: boolean): string 
   const size = sizeCm(box);
   const kind = kindLabel(name.kind);
   const title = box.label.trim() || (name.n ? t('viewer.kind.numbered', { kind, n: name.n }) : kind);
-  // A row named by the user says its kind too; a guessed kind says it is a guess.
-  const about = [box.label.trim() ? kind : '', name.guessed ? t('viewer.kind.guess') : '', t('viewer.size', size)]
-    .filter(Boolean)
-    .join(' · ');
+  // A row named by the user says its kind too; a kind the app found says where from.
+  const from =
+    name.from === 'photos'
+      ? t('viewer.kind.seen', { n: name.photos ?? 0 })
+      : name.from === 'size'
+        ? t('viewer.kind.guess')
+        : '';
+  const about = [box.label.trim() ? kind : '', from, t('viewer.size', size)].filter(Boolean).join(' · ');
   return `<li class="furniture-row${selected ? ' selected' : ''}" data-box="${escapeHtml(box.id)}">
     <button class="furniture-main" aria-expanded="${selected}">
       <span class="grow"><strong>${escapeHtml(title)}</strong>

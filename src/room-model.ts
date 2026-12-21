@@ -14,7 +14,8 @@ import {
 } from './model-format';
 import { PhoneProcessError, type PhoneCapture, type PhoneModel, type RgbaImage } from './phone-object';
 import { encodeRgbPng } from './png';
-import { directionToModel, findLayout, RoomLayoutError, toModel, type RoomLayout } from './room-layout';
+import { directionToModel, findLayout, fromModel, RoomLayoutError, toModel, type RoomLayout } from './room-layout';
+import { kindsFromPhotos, type PhotoDetection } from './photo-kinds';
 import { flatGeometry, heightOver, panelGeometry, wallGeometry, type PartGeometry, type WallHole } from './room-mesh';
 import { findOpenings, wallEvidence, type FoundOpening } from './room-openings';
 import { tracedRoom, type SessionTrace } from './room-trace';
@@ -70,6 +71,8 @@ export interface RoomShot {
   featureSize: { width: number; height: number };
   /** Surfaces AR tracking hit with the photo (`surface.ts`); empty in older captures. */
   surface: readonly SurfaceHit[];
+  /** What the object detector named in the photo (`photo-kinds.ts`); missing when it did not run. */
+  detections?: readonly PhotoDetection[];
 }
 
 export type RoomStep = 'triangulate' | 'walls' | 'texture' | 'openings' | 'analyze';
@@ -282,11 +285,21 @@ export function buildRoomModel(
   const hitsInModel = shots.flatMap((s) =>
     s.surface.map((h) => ({ p: toModel(layout, h.p), n: directionToModel(layout, h.n) })),
   );
-  const objects = findObjects({
+  const boxes = findObjects({
     tops: hitsInModel,
     points: model.points,
     outline: layout.outline,
     heightM: layout.ceilingY - layout.floorY,
+  });
+  // What the photos agree each box is; a box they do not agree on keeps the guess from its size.
+  const seen = kindsFromPhotos(
+    boxes,
+    shots.filter((s) => s.detections?.length).map((s) => ({ place: s.place, detections: s.detections! })),
+    (p) => fromModel(layout, p),
+  );
+  const objects = boxes.map((box) => {
+    const kind = seen.get(box.id);
+    return kind ? { ...box, seen: { kind: kind.kind, photos: kind.photos } } : box;
   });
   const modelWalls: ModelWall[] = walls.map((w, k) => ({
     id: `wall-${k + 1}`,

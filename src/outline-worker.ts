@@ -1,9 +1,8 @@
 /// <reference lib="webworker" />
 import { HandLandmarker, InteractiveSegmenter, ObjectDetector } from '@mediapipe/tasks-vision';
-import wasmLoaderUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.js?url';
-import wasmBinaryUrl from '@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url';
 import { handRegion, withoutHand } from './hand-cut';
 import type { Mask } from './hull';
+import { mediapipeFileset as fileset } from './mediapipe-fileset';
 import { outlineFromCategories, type DetectedBox } from './outline';
 import type { NormPoint, Size } from './selection';
 
@@ -37,8 +36,6 @@ export type OutlineResponse =
 /** Detector boxes below this score are not shown. */
 const MIN_DETECTION_SCORE = 0.35;
 
-type WasmFileset = Parameters<typeof InteractiveSegmenter.createFromOptions>[0];
-
 const post = (message: OutlineResponse, transfer: Transferable[] = []) =>
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(message, transfer);
 
@@ -57,17 +54,6 @@ async function loadHands(): Promise<HandLandmarker> {
     numHands: 2,
     runningMode: 'IMAGE',
   });
-}
-
-/**
- * MediaPipe's module build registers its loader as `globalThis.ModuleFactory` when imported, and
- * takes it away once a task is made; the second task needs it set again.
- */
-async function fileset(): Promise<WasmFileset> {
-  const loader = new URL(wasmLoaderUrl, self.location.href).href;
-  const module = (await import(/* @vite-ignore */ loader)) as { default: unknown };
-  (globalThis as { ModuleFactory?: unknown }).ModuleFactory = module.default;
-  return { wasmLoaderPath: loader, wasmBinaryPath: new URL(wasmBinaryUrl, self.location.href).href };
 }
 
 async function load(request: Extract<OutlineRequest, { type: 'load' }>): Promise<Models> {

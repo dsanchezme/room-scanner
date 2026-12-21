@@ -3,6 +3,7 @@ import { detectFeatures, toGrey } from '../src/features';
 import { readGlb } from '../src/glb';
 import { parseModelResult, type ModelResult } from '../src/model-format';
 import { PhoneProcessError } from '../src/phone-object';
+import { boxInPhoto } from '../src/photo-kinds';
 import { buildRoomModel, MIN_ROOM_PHOTOS, type RoomShot } from '../src/room-model';
 import { chroma, FALLBACK, fromHex, hex } from '../src/surface-color';
 import {
@@ -14,8 +15,8 @@ import {
   random,
   render,
   ROOM,
-  toSession,
   TABLE,
+  toSession,
   walkHits,
   walkPoses,
   WINDOW,
@@ -106,6 +107,27 @@ describe('buildRoomModel', () => {
   const shots = shoot();
   let made: ReturnType<typeof run> | null = null;
   const sample = () => (made ??= run(shots));
+
+  it('names the table from the photos when the detector agrees on it, and keeps the size guess otherwise', () => {
+    // The detector's answer in each photo the table shows in: "dining table", a little off; and a
+    // stray "bed" in a few photos, as a real detector gives now and then.
+    const corners = [TABLE.x0, TABLE.x1].flatMap((x) =>
+      [TABLE.z0, TABLE.z1].flatMap((z) => [toSession([x, 0, z]), toSession([x, TABLE.top, z])]),
+    );
+    const detected = shots.map((shot, i) => {
+      const rect = boxInPhoto(corners, shot.place);
+      if (!rect) return shot;
+      const label = i % 9 === 0 ? 'bed' : 'dining table';
+      return { ...shot, detections: [{ label, score: 0.7, ...rect, w: rect.w * 0.9 }] };
+    });
+    expect(detected.filter((s) => s.detections).length).toBeGreaterThan(5);
+    const { result } = run(detected);
+    expect(result.objects).toHaveLength(1);
+    expect(result.objects[0].seen?.kind).toBe('table');
+    expect(result.objects[0].seen!.photos).toBeGreaterThanOrEqual(3);
+    // Without detections: no kind from the photos.
+    expect(sample().result.objects[0].seen).toBeUndefined();
+  }, 120_000);
 
   it('finds the walls, the door and the window of a rendered room, and its table', () => {
     const { result } = sample();

@@ -60,6 +60,8 @@ export interface PhoneJob {
   pattern: CapturePattern;
   /** URL of the segmentation model (`public/models/`). */
   modelUrl: string;
+  /** Rooms walked with AR: URL of the object detector that names furniture in the photos (`public/models/`). */
+  detectorModelUrl?: string;
   generator: string;
   engineVersion: string;
   /** AR captures: where the object is in the session's space. */
@@ -69,7 +71,7 @@ export interface PhoneJob {
 }
 
 export type PhoneWorkerMessage =
-  | { type: 'progress'; step: PhoneStep | RoomStep | 'segment' | 'features'; fraction: number }
+  | { type: 'progress'; step: PhoneStep | RoomStep | 'segment' | 'features' | 'detect'; fraction: number }
   | { type: 'done'; glb: Uint8Array; result: ModelResult }
   | { type: 'error'; code: string; message: string };
 
@@ -193,6 +195,7 @@ async function runRoom(job: PhoneJob, capture: PhoneCapture) {
     });
     post({ type: 'progress', step: 'features', fraction: (index + 1) / placed.length });
   }
+  if (job.detectorModelUrl) await detectFurniture(job.detectorModelUrl, shots);
   const { glb, result } = buildRoomModel(capture, shots, {
     generator: job.generator,
     engineVersion: job.engineVersion,
@@ -200,6 +203,35 @@ async function runRoom(job: PhoneJob, capture: PhoneCapture) {
     trace: job.trace ?? null,
   });
   post({ type: 'done', glb, result }, [glb.buffer]);
+}
+
+/** At most this many photos of a walk go through the object detector, spread over the walk. */
+const MAX_DETECT_PHOTOS = 80;
+
+/**
+ * Names the furniture in the photos (`furniture-detector.ts`), for `photo-kinds.ts` to vote on.
+ * If the detector cannot run, the room is still made: its boxes keep the guess from their size.
+ */
+async function detectFurniture(modelUrl: string, shots: RoomShot[]) {
+  post({ type: 'progress', step: 'detect', fraction: 0 });
+  const step = Math.max(1, shots.length / MAX_DETECT_PHOTOS);
+  const picked = [
+    ...new Set(Array.from({ length: Math.min(shots.length, MAX_DETECT_PHOTOS) }, (_, i) => Math.floor(i * step))),
+  ];
+  try {
+    const { loadFurnitureDetector } = await import('./furniture-detector');
+    const detector = await loadFurnitureDetector(modelUrl);
+    try {
+      for (const [n, index] of picked.entries()) {
+        shots[index] = { ...shots[index], detections: detector.detect(shots[index].image) };
+        post({ type: 'progress', step: 'detect', fraction: (n + 1) / picked.length });
+      }
+    } finally {
+      detector.close();
+    }
+  } catch (error) {
+    console.warn('Could not recognize the furniture in the photos', error);
+  }
 }
 
 async function run(job: PhoneJob) {

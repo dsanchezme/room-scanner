@@ -5,6 +5,7 @@ import { phoneProgress, phoneRuns } from '../phone-run';
 import type { PhoneJob, PhoneWorkerMessage } from '../phone-worker';
 import { parseTrace } from '../room-trace';
 import { SEGMENT_MODEL_PATH } from '../segment';
+import { DETECTOR_MODEL_PATH } from '../selector';
 import { toast } from '../ui';
 
 /**
@@ -53,6 +54,7 @@ async function run(room: Room): Promise<void> {
     trace: parseTrace(room.walkTrace),
     pattern: profileOf(room).pattern,
     modelUrl: new URL(SEGMENT_MODEL_PATH, location.href).href,
+    detectorModelUrl: new URL(DETECTOR_MODEL_PATH, location.href).href,
     generator: `Room Scanner ${__APP_VERSION__} (phone)`,
     engineVersion: `phone-${__APP_VERSION__}`,
   };
