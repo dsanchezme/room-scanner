@@ -1,9 +1,10 @@
-import { wallFrame, type WallRect } from './room-texture';
+import { wallFrame, wallTopAt, type WallRect } from './room-texture';
 
 /**
  * The geometry of a room made on the phone: each wall a rectangle with its doors and windows cut
- * out, and the floor and the ceiling as the outline. Faces show from inside the room only, as
- * the viewer expects (`viewer3d.ts`). Pure.
+ * out (a trapezoid under a sloping ceiling), and the floor and the ceiling as the outline (the
+ * ceiling at each corner's height when it slopes). Faces show from inside the room only, as the
+ * viewer expects (`viewer3d.ts`). Pure.
  */
 
 export interface PartGeometry {
@@ -21,9 +22,32 @@ export interface WallHole {
   top: number;
 }
 
+/** A point on a wall: s meters along it, y meters above the floor. */
+type WallPoint = [number, number];
+
+/**
+ * The part of a convex polygon on a wall that lies under the wall's top (Sutherland–Hodgman
+ * against the line of a sloping top; a level top just cuts at its height).
+ */
+function underTop(poly: readonly WallPoint[], wall: WallRect): WallPoint[] {
+  const over = (p: WallPoint) => p[1] - wallTopAt(wall, p[0]);
+  const out: WallPoint[] = [];
+  for (let k = 0; k < poly.length; k++) {
+    const [p, q] = [poly[k], poly[(k + 1) % poly.length]];
+    const [fp, fq] = [over(p), over(q)];
+    if (fp <= 1e-9) out.push(p);
+    if ((fp < -1e-9 && fq > 1e-9) || (fp > 1e-9 && fq < -1e-9)) {
+      const t = fp / (fp - fq);
+      out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+    }
+  }
+  return out.length >= 3 ? out : [];
+}
+
 /**
  * A wall seen from the room: the rectangle cut into pieces along every hole's sides, keeping the
- * pieces outside the holes. Texture coordinates run along the wall (u) and down from its top (v).
+ * pieces outside the holes, each cut along a sloping top. Texture coordinates run along the wall
+ * (u) and down from its highest point (v).
  */
 export function wallGeometry(wall: WallRect, holes: readonly WallHole[]): PartGeometry {
   const { d, length, inward } = wallFrame(wall);
@@ -52,12 +76,19 @@ export function wallGeometry(wall: WallRect, holes: readonly WallHole[]): PartGe
       const ms = (s0 + s1) / 2;
       const my = (y0 + y1) / 2;
       if (clean.some((h) => ms > h.s0 && ms < h.s1 && my > h.y0 && my < h.y1)) continue;
-      const a = vertex(s0, y0);
-      const b = vertex(s1, y0);
-      const c = vertex(s1, y1);
-      const e = vertex(s0, y1);
-      // (b − a) × (c − a) points along d × up, which is the inward normal: front faces the room.
-      indices.push(a, b, c, a, c, e);
+      const piece = underTop(
+        [
+          [s0, y0],
+          [s1, y0],
+          [s1, y1],
+          [s0, y1],
+        ],
+        wall,
+      );
+      // Counter-clockwise on the wall (s right, y up): (b − a) × (c − a) points along d × up,
+      // the inward normal, so the front faces the room. A fan, as the piece is convex.
+      const ids = piece.map(([s, y]) => vertex(s, y));
+      for (let k = 1; k + 1 < ids.length; k++) indices.push(ids[0], ids[k], ids[k + 1]);
     }
   }
   const count = positions.length / 3;
@@ -73,7 +104,8 @@ export function wallGeometry(wall: WallRect, holes: readonly WallHole[]): PartGe
 
 /**
  * What fills a hole in a wall (a door's leaf, a window's glass): a rectangle facing the room,
- * `recess` meters back from the wall's face, so it reads as set in the opening.
+ * `recess` meters back from the wall's face, so it reads as set in the opening; cut along a
+ * sloping wall's top.
  */
 export function panelGeometry(wall: WallRect, hole: WallHole, recess = 0.03): PartGeometry {
   const { d, length, inward } = wallFrame(wall);
@@ -87,17 +119,26 @@ export function panelGeometry(wall: WallRect, hole: WallHole, recess = 0.03): Pa
       indices: new Uint32Array(),
     };
   }
-  const at = (s: number, y: number) => [
+  const piece = underTop(
+    [
+      [s0, y0],
+      [s1, y0],
+      [s1, y1],
+      [s0, y1],
+    ],
+    wall,
+  );
+  const at = ([s, y]: WallPoint) => [
     wall.a[0] + d[0] * s - inward[0] * recess,
     y,
     wall.a[1] + d[1] * s - inward[1] * recess,
   ];
   return {
-    positions: Float32Array.from([...at(s0, y0), ...at(s1, y0), ...at(s1, y1), ...at(s0, y1)]),
-    normals: Float32Array.from([0, 1, 2, 3].flatMap(() => [inward[0], 0, inward[1]])),
-    uvs: Float32Array.from([0, 1, 1, 1, 1, 0, 0, 0]),
+    positions: Float32Array.from(piece.flatMap(at)),
+    normals: Float32Array.from(piece.flatMap(() => [inward[0], 0, inward[1]])),
+    uvs: Float32Array.from(piece.flatMap(([s, y]) => [(s - s0) / (s1 - s0), (y1 - y) / (y1 - y0)])),
     // As the wall's pieces: front faces the room.
-    indices: Uint32Array.from([0, 1, 2, 0, 2, 3]),
+    indices: Uint32Array.from(piece.slice(2).flatMap((_, k) => [0, k + 1, k + 2])),
   };
 }
 
@@ -134,28 +175,86 @@ export function triangulatePolygon(poly: readonly (readonly [number, number])[])
 
 /**
  * The floor (`facing` up, at y) or the ceiling (facing down) over a counter-clockwise outline.
- * The picture covers the outline's bounding box from (x0, z0), `sizeX × sizeZ` meters, its rows
- * running along +Z.
+ * `y` is one height, or one per point of the outline for a sloping ceiling: then each triangle
+ * of the outline is flat between its corners' heights. The picture covers the outline's bounding
+ * box from (x0, z0), `sizeX × sizeZ` meters, its rows running along +Z.
  */
 export function flatGeometry(
   outline: readonly [number, number][],
-  y: number,
+  y: number | readonly number[],
   facing: 'up' | 'down',
   box: { x0: number; z0: number; sizeX: number; sizeZ: number },
 ): PartGeometry {
   const triangles = triangulatePolygon(outline);
+  const yAt = (k: number) => (typeof y === 'number' ? y : y[k]);
   const positions = new Float32Array(outline.length * 3);
   const uvs = new Float32Array(outline.length * 2);
-  const normals = new Float32Array(outline.length * 3);
   outline.forEach(([x, z], k) => {
-    positions.set([x, y, z], k * 3);
+    positions.set([x, yAt(k), z], k * 3);
     uvs.set([(x - box.x0) / box.sizeX, (z - box.z0) / box.sizeZ], k * 2);
-    normals.set([0, facing === 'up' ? 1 : -1, 0], k * 3);
   });
   // Counter-clockwise in x z faces down (−Y); the floor is seen from above, so its turn is reversed.
   const indices = Uint32Array.from(triangles);
   if (facing === 'up') {
     for (let k = 0; k < indices.length; k += 3) [indices[k + 1], indices[k + 2]] = [indices[k + 2], indices[k + 1]];
   }
-  return { positions, normals, uvs, indices };
+  return { positions, normals: vertexNormals(positions, indices), uvs, indices };
+}
+
+/** Each vertex's normal: the area-weighted mean of its triangles' (front-facing) normals. */
+function vertexNormals(positions: Float32Array, indices: Uint32Array): Float32Array {
+  const normals = new Float32Array(positions.length);
+  const p = (i: number) => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+  for (let k = 0; k < indices.length; k += 3) {
+    const [ia, ib, ic] = [indices[k], indices[k + 1], indices[k + 2]];
+    const [a, b, c] = [p(ia), p(ib), p(ic)];
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    for (const i of [ia, ib, ic]) for (let e = 0; e < 3; e++) normals[i * 3 + e] += n[e];
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const length = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    for (let e = 0; e < 3; e++) normals[i + e] = normals[i + e] / length + 0;
+  }
+  return normals;
+}
+
+/**
+ * A sloping ceiling's height at any point inside the outline: the heights at the corners
+ * (`heights`, one per outline point) spread across the triangles of the outline, as
+ * `flatGeometry` draws it. Outside every triangle (on an edge, by rounding), the nearest corner's.
+ * The outline may run either way round.
+ */
+export function heightOver(
+  outline: readonly [number, number][],
+  heights: readonly number[],
+): (x: number, z: number) => number {
+  let area = 0;
+  outline.forEach((p, k) => {
+    const q = outline[(k + 1) % outline.length];
+    area += p[0] * q[1] - q[0] * p[1];
+  });
+  // Ear clipping wants counter-clockwise; the triangles index the outline as given.
+  const n = outline.length;
+  const triangles =
+    area >= 0 ? triangulatePolygon(outline) : triangulatePolygon([...outline].reverse()).map((i) => n - 1 - i);
+  return (x, z) => {
+    for (let k = 0; k < triangles.length; k += 3) {
+      const [a, b, c] = [triangles[k], triangles[k + 1], triangles[k + 2]];
+      const [pa, pb, pc] = [outline[a], outline[b], outline[c]];
+      const det = (pb[1] - pc[1]) * (pa[0] - pc[0]) + (pc[0] - pb[0]) * (pa[1] - pc[1]);
+      if (Math.abs(det) < 1e-12) continue;
+      const wa = ((pb[1] - pc[1]) * (x - pc[0]) + (pc[0] - pb[0]) * (z - pc[1])) / det;
+      const wb = ((pc[1] - pa[1]) * (x - pc[0]) + (pa[0] - pc[0]) * (z - pc[1])) / det;
+      const wc = 1 - wa - wb;
+      if (wa >= -1e-9 && wb >= -1e-9 && wc >= -1e-9) return wa * heights[a] + wb * heights[b] + wc * heights[c];
+    }
+    let nearest = 0;
+    outline.forEach((p, k) => {
+      const q = outline[nearest];
+      if (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(q[0] - x, q[1] - z)) nearest = k;
+    });
+    return heights[nearest];
+  };
 }

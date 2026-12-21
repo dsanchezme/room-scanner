@@ -1,4 +1,12 @@
-import { OPENING_KINDS, PLAN, selfCrossing, type Opening, type OpeningKind, type Vec2 } from './floor-plan';
+import {
+  OPENING_KINDS,
+  parseCornerHeights,
+  PLAN,
+  selfCrossing,
+  type Opening,
+  type OpeningKind,
+  type Vec2,
+} from './floor-plan';
 import type { Vec3 } from './hull';
 import { findCeiling, LAYOUT, polygonArea, type RoomLayout } from './room-layout';
 import type { FoundOpening } from './room-openings';
@@ -22,8 +30,10 @@ export interface SessionTrace {
   floorY: number;
   /** Corners on the floor, in the order they were tapped round the room. */
   corners: Vec3[];
-  /** Floor to ceiling (meters), or null when it was skipped. */
+  /** Floor to ceiling (meters), or null when it was skipped. Under a sloping ceiling, its highest point. */
   heightM: number | null;
+  /** A sloping ceiling: its height above each corner (meters, same order as `corners`); missing when flat. */
+  cornerHeightsM?: number[] | null;
   /** Doors and windows, along the traced walls (wall i from corner i to the next). */
   openings: Opening[];
   /**
@@ -58,7 +68,15 @@ export function parseTrace(value: unknown): SessionTrace | null {
     const opening = parseOpening(o, corners.length);
     return opening ? [opening] : [];
   });
-  return { floorY: v.floorY, corners, heightM, openings, openingsMarked: v.openingsMarked === true };
+  const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
+  return {
+    floorY: v.floorY,
+    corners,
+    heightM,
+    ...(cornerHeightsM ? { cornerHeightsM } : {}),
+    openings,
+    openingsMarked: v.openingsMarked === true,
+  };
 }
 
 function parseOpening(value: unknown, walls: number): Opening | null {
@@ -77,7 +95,9 @@ function parseOpening(value: unknown, walls: number): Opening | null {
  * The room's layout from a trace: the floor where the user found it, the outline through the
  * tapped corners (counter-clockwise, turned so its longest wall runs along X and then the longer
  * side along X, centered, as `findLayout` gives it), and the height from the tape, the trace or,
- * failing both, the ceiling found in the points. Null when the trace cannot be a room (walls
+ * failing both, the ceiling found in the points. A sloping ceiling traced corner by corner keeps
+ * its corners' heights (a taped height, one number, cannot say how it slopes: it stays the
+ * room's height, MEASURED, and the slope's shape is the trace's). Null when the trace cannot be a room (walls
  * that cross, too small), so the processing falls back to finding the walls in the photos.
  */
 export function tracedRoom(
@@ -113,10 +133,16 @@ export function tracedRoom(
   // Counter-clockwise, as the rest of the processing expects; the walls then run the other way.
   const reversed = polygonArea(outline) < 0;
   if (reversed) outline.reverse();
+  const sloped = trace.cornerHeightsM?.length === flat.length ? [...trace.cornerHeightsM] : null;
+  if (sloped && reversed) sloped.reverse();
 
   const heightTaped = tapeHeightM != null && tapeHeightM > 0;
-  const ceiling = heightTaped || trace.heightM != null ? null : findCeiling(cloud, cameraYs, trace.floorY);
-  const height = heightTaped ? tapeHeightM : (trace.heightM ?? ceiling!.y - trace.floorY);
+  const ceiling = heightTaped || trace.heightM != null || sloped ? null : findCeiling(cloud, cameraYs, trace.floorY);
+  const height = sloped
+    ? Math.max(...sloped)
+    : heightTaped
+      ? tapeHeightM
+      : (trace.heightM ?? ceiling!.y - trace.floorY);
 
   const layout: RoomLayout = {
     floorY: trace.floorY,
@@ -129,20 +155,28 @@ export function tracedRoom(
     angle,
     center,
     outline,
+    ...(sloped ? { cornerHeights: sloped } : {}),
   };
-  return { layout, openings: trace.openingsMarked ? openingsByWall(trace, outline, reversed, height) : null };
+  const topAt = (k: number, s: number) => {
+    if (!sloped) return height;
+    const [a, b] = [outline[k], outline[(k + 1) % outline.length]];
+    const share = Math.max(0, Math.min(1, s / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)));
+    return sloped[k] + share * (sloped[(k + 1) % sloped.length] - sloped[k]);
+  };
+  return { layout, openings: trace.openingsMarked ? openingsByWall(trace, outline, reversed, topAt) : null };
 }
 
 /**
  * The marked openings on the outline's walls. When the outline was reversed to run
  * counter-clockwise, traced wall j (corner j to j + 1) is outline wall n − 2 − j, run the other
- * way, so its places along the wall are measured from the other end.
+ * way, so its places along the wall are measured from the other end. An opening ends at the
+ * ceiling over it (`topAt`: the ceiling's height over wall k, s meters along it).
  */
 function openingsByWall(
   trace: SessionTrace,
   outline: readonly Vec2[],
   reversed: boolean,
-  height: number,
+  topAt: (k: number, s: number) => number,
 ): FoundOpening[][] {
   const n = outline.length;
   const byWall: FoundOpening[][] = outline.map(() => []);
@@ -152,8 +186,9 @@ function openingsByWall(
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const from = Math.max(0, Math.min(length, reversed ? length - o.toM : o.fromM));
     const to = Math.max(0, Math.min(length, reversed ? length - o.fromM : o.toM));
-    const bottom = Math.max(0, Math.min(height, o.bottomM));
-    const top = Math.max(bottom, Math.min(height, o.topM));
+    const ceiling = Math.min(topAt(k, from), topAt(k, to));
+    const bottom = Math.max(0, Math.min(ceiling, o.bottomM));
+    const top = Math.max(bottom, Math.min(ceiling, o.topM));
     if (to - from < PLAN.minOpeningM || top - bottom < PLAN.minOpeningM) continue;
     // Marked by the user: as sure as an opening gets.
     byWall[k].push({ kind: o.kind, offset: from, width: to - from, bottom, height: top - bottom, confidence: 1 });

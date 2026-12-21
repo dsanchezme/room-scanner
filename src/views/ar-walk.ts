@@ -94,7 +94,7 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
   const trace = traced.action === 'skip' ? null : traced.trace;
   if (trace) {
     room.walkTrace = trace;
-    room.plan = toPlan(trace.corners, trace.heightM, trace.openings);
+    room.plan = toPlan(trace.corners, trace.heightM, trace.openings, Date.now(), trace.cornerHeightsM);
   }
   if (traced.action === 'exit') {
     ar.end();

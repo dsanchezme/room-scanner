@@ -54,8 +54,10 @@ export interface ModelWall {
   id: string;
   a: [number, number];
   b: [number, number];
-  /** Height, meters. */
+  /** Height, meters: under a sloping ceiling, its highest point. */
   height: number;
+  /** Under a sloping ceiling: its height at `a` and at `b` (meters), its top straight between them. */
+  heights?: [number, number];
   length: Dimension;
 }
 
@@ -175,6 +177,9 @@ function readWall(v: unknown, index: number): ModelWall | null {
     a: [v.a[0], v.a[1]],
     b: [v.b[0], v.b[1]],
     height: v.height,
+    ...(Array.isArray(v.heights) && v.heights.length === 2 && v.heights.every((h) => isNum(h) && h > 0)
+      ? { heights: [v.heights[0] as number, v.heights[1] as number] as [number, number] }
+      : {}),
     length: readDimension(v.length),
   };
 }

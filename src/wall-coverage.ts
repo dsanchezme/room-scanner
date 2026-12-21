@@ -1,6 +1,7 @@
 import { cameraCenter, type ArPlace } from './ar';
 import type { Vec3 } from './hull';
 import { screenPoint } from './floor-plan';
+import { heightOver } from './room-mesh';
 import type { SessionTrace } from './room-trace';
 
 /**
@@ -82,6 +83,10 @@ export class RoomCoverage {
     const n = corners.length;
     const floorY = trace.floorY;
     const height = trace.heightM ?? cfg.assumedHeightM;
+    // A sloping ceiling: each wall as high as the ceiling over its two ends.
+    const sloped = trace.cornerHeightsM?.length === n ? trace.cornerHeightsM : null;
+    const topOf = (i: number, share: number) =>
+      sloped ? sloped[i] + share * (sloped[(i + 1) % n] - sloped[i]) : height;
     // Counter-clockwise seen from above (positive area in x, z): the room is on the left of each wall.
     let area = 0;
     for (let i = 0; i < n; i++) {
@@ -102,7 +107,8 @@ export class RoomCoverage {
       // A centimeter into the room, so the wall itself is never "in between".
       const [ix, iz] = [normal[0] * 0.01, normal[2] * 0.01];
       for (const s of steps(length, cfg.wallCellM)) {
-        for (const h of steps(height, cfg.wallCellM)) {
+        const top = topOf(i, s / length);
+        for (const h of steps(top, cfg.wallCellM)) {
           cells.push([a[0] + ux * s + ix, floorY + h, a[2] + uz * s + iz]);
         }
       }
@@ -118,10 +124,16 @@ export class RoomCoverage {
       flatCos,
     );
     if (!outdoor) {
+      const ceilingAt = sloped
+        ? heightOver(
+            corners.map((c): [number, number] => [c[0], c[2]]),
+            sloped,
+          )
+        : () => height;
       this.addSurface(
         { kind: 'ceiling' },
         [0, -1, 0],
-        inside.map(([x, z]): Vec3 => [x, floorY + height, z]),
+        inside.map(([x, z]): Vec3 => [x, floorY + ceilingAt(x, z), z]),
         cfg.flatViews,
         cfg.ceilingNeed,
         flatCos,

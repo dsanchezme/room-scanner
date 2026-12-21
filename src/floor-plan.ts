@@ -19,7 +19,9 @@ import type { MessageKey } from './i18n';
  * When a corner cannot be aimed at on the floor (furniture stands in it), it comes from two
  * sights of its vertical edge from two places (`cornerFromSights`). A door or window may start or
  * end right at a corner of the room (`onOneWall`). When the tracking loses itself, the outline is
- * moved back onto the room from the last two corners aimed at again (`realignment`).
+ * moved back onto the room from the last two corners aimed at again (`realignment`). A room under
+ * a sloping roof gets a height at each corner: the user aims at the top of each corner's vertical
+ * edge (`aimAtCornerTop`).
  *
  * Every size from a plan is ESTIMATED: tape values (MEASURED) always win.
  *
@@ -53,8 +55,16 @@ export interface Opening {
 export interface FloorPlan {
   /** Corners in the order they were taken, round the room; the outline closes back to the first. */
   corners: Vec2[];
-  /** Floor to ceiling, meters, or null when it was not taken (or does not apply, outdoors). */
+  /**
+   * Floor to ceiling, meters, or null when it was not taken (or does not apply, outdoors). Under
+   * a sloping ceiling, its highest point.
+   */
   heightM: number | null;
+  /**
+   * A sloping ceiling: its height above each corner (meters, same order as `corners`). Missing
+   * for a flat ceiling, and on plans drawn before sloping ceilings existed.
+   */
+  cornerHeightsM?: number[];
   /** Doors and windows, in the order they were taken. */
   openings: Opening[];
   /** When it was drawn (epoch ms). */
@@ -83,6 +93,13 @@ export const PLAN = {
   /** A ceiling height outside this range (meters) is a wrong aim, not a room. */
   minHeightM: 1.5,
   maxHeightM: 6,
+  /** Under a sloping roof a corner may be much lower than a room (a knee wall), but not on the floor. */
+  minCornerHeightM: 0.3,
+  /**
+   * Aiming at the top of a corner's vertical edge: the aim must pass this close to that edge,
+   * seen from above (meters), or it is pointing at another corner or at a wall.
+   */
+  cornerTopMissM: 0.3,
   /** The point on a wall may lie this far past its ends (meters): corners are aimed at by hand. */
   wallMarginM: 0.3,
   /** An opening narrower or lower than this (meters) is two taps on one spot, not a door or window. */
@@ -368,6 +385,51 @@ export function openingFrom(a: WallAim, b: WallAim, kind: OpeningKind): Opening 
   };
 }
 
+/** Where the aim passes a corner's vertical edge: the height there, and how far off it passes. */
+export interface CornerTop {
+  /** Height above the floor where the aim comes closest to the edge (meters). */
+  heightM: number;
+  /** How far from the edge the aim passes there, seen from above (meters). */
+  missM: number;
+  /** Close enough to the edge, and a plausible height for a corner of a sloping ceiling. */
+  usable: boolean;
+}
+
+/**
+ * The height of a sloping ceiling over a corner, from an aim at the top of the corner's vertical
+ * edge: the point of the ray closest to the vertical line through the corner, seen from above
+ * (the same step as `cornerFromSights`, with the edge known). Null when the aim points away from
+ * the corner or straight up or down.
+ */
+export function aimAtCornerTop(ray: ArRay, corner: Vec3, floorY: number, cfg = PLAN): CornerTop | null {
+  const { origin: o, direction: d } = ray;
+  const flat = d[0] * d[0] + d[2] * d[2];
+  if (flat < 1e-9) return null;
+  const t = ((corner[0] - o[0]) * d[0] + (corner[2] - o[2]) * d[2]) / flat;
+  if (t <= 0) return null;
+  const missM = Math.hypot(o[0] + t * d[0] - corner[0], o[2] + t * d[2] - corner[2]);
+  const heightM = o[1] + t * d[1] - floorY;
+  const usable = missM <= cfg.cornerTopMissM && heightM >= cfg.minCornerHeightM && heightM <= cfg.maxHeightM;
+  return { heightM, missM, usable };
+}
+
+/**
+ * The ceiling's height above a point of a wall (meters): under a sloping ceiling, straight
+ * between the heights over the wall's two corners; else the room's height.
+ */
+export function heightAlongWall(
+  plan: Pick<FloorPlan, 'corners' | 'heightM' | 'cornerHeightsM'>,
+  wall: number,
+  alongM: number,
+) {
+  const heights = plan.cornerHeightsM;
+  if (!heights) return plan.heightM;
+  const n = plan.corners.length;
+  const length = wallLengths(plan.corners)[wall] || 1;
+  const k = Math.max(0, Math.min(1, alongM / length));
+  return heights[wall] + k * (heights[(wall + 1) % n] - heights[wall]);
+}
+
 /** Whether a ceiling height is plausible for a room. */
 export const heightUsable = (heightM: number, cfg = PLAN) => heightM >= cfg.minHeightM && heightM <= cfg.maxHeightM;
 
@@ -383,6 +445,7 @@ export function toPlan(
   heightM: number | null,
   openings: readonly Opening[] = [],
   now = Date.now(),
+  cornerHeightsM: readonly number[] | null = null,
 ): FloorPlan {
   if (corners.length < PLAN.minCorners) throw new Error('A plan needs at least three corners');
   const [x0, , z0] = corners[0];
@@ -394,6 +457,9 @@ export function toPlan(
       return [round3(dx * c - dz * s), round3(dx * s + dz * c)] as Vec2;
     }),
     heightM: heightM == null ? null : round3(heightM),
+    ...(cornerHeightsM && cornerHeightsM.length === corners.length
+      ? { cornerHeightsM: cornerHeightsM.map(round3) }
+      : {}),
     // Openings are kept along their walls, which turning the plan does not change.
     openings: openings.map((o) => ({ ...o })),
     createdAt: now,
@@ -472,6 +538,8 @@ export interface PlanFacts {
   lengthCm: number;
   widthCm: number;
   heightCm: number | null;
+  /** A sloping ceiling: its lowest and highest corner (centimeters); null for a flat one. */
+  heightRangeCm: [number, number] | null;
   /** Walls that cross each other: the outline was not taken in order round the room. */
   crossed: boolean;
   doors: number;
@@ -488,6 +556,9 @@ export function planFacts(plan: FloorPlan): PlanFacts {
     lengthCm: Math.round(extent.lengthM * 100),
     widthCm: Math.round(extent.widthM * 100),
     heightCm: plan.heightM == null ? null : Math.round(plan.heightM * 100),
+    heightRangeCm: plan.cornerHeightsM
+      ? [Math.round(Math.min(...plan.cornerHeightsM) * 100), Math.round(Math.max(...plan.cornerHeightsM) * 100)]
+      : null,
     crossed: selfCrossing(plan.corners),
     doors: plan.openings.filter((o) => o.kind === 'door').length,
     windows: plan.openings.filter((o) => o.kind === 'window').length,
@@ -528,6 +599,7 @@ export function parsePlan(value: unknown): FloorPlan | null {
     corners.push([c[0], c[1]]);
   }
   const heightM = isNumber(v.heightM) && v.heightM > 0 ? v.heightM : null;
+  const cornerHeightsM = parseCornerHeights(v.cornerHeightsM, corners.length);
   if (!isNumber(v.createdAt) || v.source !== 'arTracking') return null;
   // Plans drawn before openings existed have none; a damaged opening is dropped, not the plan.
   const openings = (Array.isArray(v.openings) ? v.openings : []).flatMap((o) => {
@@ -537,10 +609,20 @@ export function parsePlan(value: unknown): FloorPlan | null {
   return {
     corners,
     heightM,
+    ...(cornerHeightsM ? { cornerHeightsM } : {}),
     openings: openings.slice(0, PLAN.maxOpenings),
     createdAt: v.createdAt,
     source: 'arTracking',
   };
+}
+
+/**
+ * A sloping ceiling's corner heights read back: one plausible height per corner, or null (a flat
+ * ceiling) when missing or damaged. Shared with the walk's trace (`room-trace.ts`).
+ */
+export function parseCornerHeights(value: unknown, corners: number): number[] | null {
+  if (!Array.isArray(value) || value.length !== corners) return null;
+  return value.every((h) => isNumber(h) && h > 0 && h <= PLAN.maxHeightM) ? (value as number[]) : null;
 }
 
 function parseOpening(value: unknown, walls: number): Opening | null {
@@ -613,6 +695,11 @@ export interface PlanGuideInput {
   action: CornerAction | null;
   /** Height: the height the aim gives on a wall, or null when it meets none. */
   heightM: number | null;
+  /**
+   * Height of a sloping ceiling: the top of a corner being aimed at, and where the aim passes it
+   * (null when it points away). Missing for a flat ceiling.
+   */
+  cornerTop?: { aim: CornerTop | null } | null;
   /** Openings: what a tap would do with the aim on a wall, or null when it meets none. */
   opening: OpeningAction | null;
   /** How fast the phone is turning (degrees per second); unknown is 0. */
@@ -651,6 +738,11 @@ export function planGuide(input: PlanGuideInput): PlanGuide {
       message: input.realign === 0 ? 'plan.guide.realignLast' : 'plan.guide.realignBefore',
       canTap: true,
     };
+  }
+  if (input.phase === 'height' && input.cornerTop) {
+    return input.cornerTop.aim?.usable
+      ? { ...none, message: 'plan.guide.slopeMark', canTap: true }
+      : { ...none, message: 'plan.guide.slopeAim' };
   }
   if (input.phase === 'height') {
     if (input.heightM == null) return { ...none, message: 'plan.guide.noWall' };

@@ -21,7 +21,18 @@ export interface TextureView {
 export interface WallRect {
   a: [number, number];
   b: [number, number];
+  /** Its highest point above the floor (meters). */
   height: number;
+  /** Under a sloping ceiling: the wall's height at `a` and at `b` (meters); its top runs straight between them. */
+  top?: [number, number];
+}
+
+/** How high a wall reaches `s` meters along it from `a` (its top, straight between its ends when it slopes). */
+export function wallTopAt(wall: WallRect, s: number): number {
+  if (!wall.top) return wall.height;
+  const length = Math.hypot(wall.b[0] - wall.a[0], wall.b[1] - wall.a[1]) || 1;
+  const k = Math.max(0, Math.min(1, s / length));
+  return wall.top[0] + k * (wall.top[1] - wall.top[0]);
 }
 
 /** A surface's picture: `texel` meters per pixel. Pixels no photo saw are filled with the mean color. */
@@ -169,8 +180,11 @@ export function wallImage(
     // Slightly into the room, so the wall's own ends do not count as hiding it.
     const foot: [number, number] = [x + inward[0] * 0.01, z + inward[1] * 0.01];
     const usable = facing.filter(({ cam }) => !hidden([cam.center[0], cam.center[2]], foot, walls, index));
+    // Above a sloping wall's top is the ceiling, not the wall: left unseen.
+    const top = wallTopAt(wall, s);
     for (let j = 0; j < height; j++) {
       const y = wall.height * (1 - (j + 0.5) / height);
+      if (y > top) continue;
       picker.reset();
       for (const view of usable) {
         const c = view.cam.center;
@@ -205,11 +219,12 @@ export function insidePolygon(x: number, z: number, poly: readonly (readonly [nu
  * The floor's (y = 0) or the ceiling's picture over the outline's bounding box, or over `area`
  * (x0, z0 to x1, z1) when given, for a finer look at part of it: pixel (i, j) is at
  * x = x0 + (i + 0.5) · texel, z = z0 + (j + 0.5) · texel. Points outside the outline stay unseen.
+ * `y` is the surface's height, or for a sloping ceiling its height at each point (x, z).
  */
 export function flatImage(
   outline: readonly [number, number][],
   walls: readonly WallRect[],
-  y: number,
+  y: number | ((x: number, z: number) => number),
   views: readonly TextureView[],
   texel = FLAT_TEXEL,
   area?: { x0: number; z0: number; x1: number; z1: number },
@@ -222,13 +237,16 @@ export function flatImage(
   const height = Math.max(1, Math.round(((area?.z1 ?? Math.max(...zs)) - z0) / texel));
   const data = new Uint8ClampedArray(width * height * 4);
   const seen = new Uint8Array(width * height);
-  const up = y <= 0;
+  const yAt = typeof y === 'number' ? () => y : y;
+  // Only the floor is seen from above; a sloping surface is always a ceiling.
+  const up = typeof y === 'number' && y <= 0;
   const picker = new TexelPicker();
   for (let j = 0; j < height; j++) {
     const z = z0 + (j + 0.5) * texel;
     for (let i = 0; i < width; i++) {
       const x = x0 + (i + 0.5) * texel;
       if (!insidePolygon(x, z, outline)) continue;
+      const y = yAt(x, z);
       picker.reset();
       for (const view of views) {
         const c = view.cam.center;

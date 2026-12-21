@@ -18,7 +18,14 @@ import {
   traceOutline,
   wallAngle,
 } from '../src/room-layout';
-import { flatGeometry, panelGeometry, triangulatePolygon, wallGeometry } from '../src/room-mesh';
+import {
+  flatGeometry,
+  heightOver,
+  panelGeometry,
+  triangulatePolygon,
+  wallGeometry,
+  type PartGeometry,
+} from '../src/room-mesh';
 import { findOpenings, throughPatches, wallEvidence, type WallEvidence } from '../src/room-openings';
 import { crossRays, mergeCloud, pixelRay, triangulatePair, type RoomCloud } from '../src/room-points';
 import { insidePolygon, segmentsCross, wallFrame, type SurfaceImage } from '../src/room-texture';
@@ -366,6 +373,76 @@ describe('room mesh', () => {
     // Clipped to the wall; nothing for a hole outside it.
     expect(panelGeometry(wall, { offset: 3.5, width: 1, bottom: 2, top: 3 }).positions[3]).toBe(4);
     expect(panelGeometry(wall, { offset: 5, width: 1, bottom: 0, top: 2 }).indices).toHaveLength(0);
+  });
+
+  /** Total area of a part's triangles, and whether every one faces along `facing` (its normal's sign). */
+  const areaOf = (g: PartGeometry, axis: number, sign: number) => {
+    let area = 0;
+    for (let k = 0; k < g.indices.length; k += 3) {
+      const [a, b, c] = [g.indices[k], g.indices[k + 1], g.indices[k + 2]].map((i) => [
+        g.positions[i * 3],
+        g.positions[i * 3 + 1],
+        g.positions[i * 3 + 2],
+      ]);
+      const u = b.map((v, i) => v - a[i]);
+      const v = c.map((x, i) => x - a[i]);
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      expect(Math.sign(n[axis])).toBe(sign);
+      area += Math.hypot(...n) / 2;
+    }
+    return area;
+  };
+
+  it('cuts a wall under a sloping ceiling along its top, holes and all', () => {
+    // 4 m long, 2.5 m high at one end and 1.0 m at the other: 7 m², less a 1 × 0.8 m window.
+    const sloped = { ...wall, top: [2.5, 1] as [number, number] };
+    const plain = wallGeometry(sloped, []);
+    expect(areaOf(plain, 2, 1)).toBeCloseTo(7, 6);
+    const highest = Math.max(...Array.from(plain.positions).filter((_, i) => i % 3 === 1));
+    expect(highest).toBeCloseTo(2.5, 6);
+    // Every vertex is under the top line.
+    for (let i = 0; i < plain.positions.length; i += 3) {
+      expect(plain.positions[i + 1]).toBeLessThanOrEqual(2.5 - (1.5 * plain.positions[i]) / 4 + 1e-6);
+    }
+    const holed = wallGeometry(sloped, [{ offset: 0.5, width: 1, bottom: 1, top: 1.8 }]);
+    expect(areaOf(holed, 2, 1)).toBeCloseTo(7 - 0.8, 6);
+    // A hole reaching above the top cuts only what is under it.
+    const high = wallGeometry(sloped, [{ offset: 3, width: 1, bottom: 0, top: 2 }]);
+    // Under the top from 3 to 4 m: (1.375 + 1) / 2 m², all of it in the hole.
+    expect(areaOf(high, 2, 1)).toBeCloseTo(7 - (1.375 + 1) / 2, 6);
+  });
+
+  it('cuts a panel at a sloping top', () => {
+    const sloped = { ...wall, top: [2.5, 1] as [number, number] };
+    const g = panelGeometry(sloped, { offset: 3, width: 1, bottom: 0, top: 2 });
+    expect(areaOf(g, 2, 1)).toBeCloseTo((1.375 + 1) / 2, 6);
+  });
+
+  it('slopes a ceiling between its corners, facing down', () => {
+    const square: [number, number][] = [
+      [0, 0],
+      [4, 0],
+      [4, 3],
+      [0, 3],
+    ];
+    const heights = [2.5, 2.5, 1, 1];
+    const box = { x0: 0, z0: 0, sizeX: 4, sizeZ: 3 };
+    const g = flatGeometry(square, heights, 'down', box);
+    expect(Array.from(g.positions.slice(6, 9))).toEqual([4, 1, 3]);
+    // A plane rising 1.5 m over 3 m: sqrt(3² + 1.5²) × 4 m.
+    expect(areaOf(g, 1, -1)).toBeCloseTo(Math.hypot(3, 1.5) * 4, 5);
+    const n = Array.from(g.normals.slice(0, 3));
+    expect(n[1]).toBeLessThan(-0.85);
+    // It comes down towards +Z, so it faces the open side, towards −Z.
+    expect(n[2]).toBeCloseTo(-1 / Math.hypot(2, 1), 5);
+    // The floor still faces up.
+    expect(Array.from(flatGeometry(square, 0, 'up', box).normals.slice(0, 3)).map((v) => v + 0)).toEqual([0, 1, 0]);
+    // Anywhere over it, the height of the sloping plane; either way round.
+    for (const outline of [square, [...square].reverse()]) {
+      const at = heightOver(outline, outline === square ? heights : [...heights].reverse());
+      expect(at(2, 1.5)).toBeCloseTo(1.75, 6);
+      expect(at(1, 0.6)).toBeCloseTo(2.2, 6);
+    }
   });
 
   it('triangulates an L and faces the floor up, the ceiling down', () => {
