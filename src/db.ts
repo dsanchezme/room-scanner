@@ -137,6 +137,8 @@ export interface StoredModel {
   result: ModelResult;
   /** The user's furniture layout; starts as the detected boxes. */
   objects: ModelBox[];
+  /** Colors the user picked for parts of the model (`#rrggbb` by part), over the scanned ones. Kept on this device. */
+  colors?: Record<string, string>;
   receivedAt: number;
   /** Where it came from: this PC's engine, Google Drive, a file the user opened, or this phone. */
   source: 'engine' | 'drive' | 'file' | 'phone';
@@ -457,6 +459,15 @@ export async function saveLayout(roomId: string, objects: ModelBox[]) {
   const model = await getModel(roomId);
   if (!model) return;
   model.objects = objects;
+  await saveModel(model);
+}
+
+/** Keeps the colors the user picked for a model's parts; an empty set goes back to the scanned ones. */
+export async function saveColors(roomId: string, colors: Record<string, string>) {
+  const model = await getModel(roomId);
+  if (!model) return;
+  if (Object.keys(colors).length) model.colors = colors;
+  else delete model.colors;
   await saveModel(model);
 }
 

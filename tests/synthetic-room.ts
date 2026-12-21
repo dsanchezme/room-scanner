@@ -42,6 +42,8 @@ interface Rect {
   paint?: { a0: number; a1: number; b0: number; b1: number; color: Rgb }[];
   /** Chance an AR hit test finds it. */
   hitChance: number;
+  /** Tiles: square, `size` meters, with dark joints `joint` meters wide. */
+  tiles?: { size: number; joint: number; color: Rgb };
 }
 
 const { length: L, width: W, height: H } = ROOM;
@@ -53,15 +55,34 @@ export interface SceneOptions {
   wallContrast?: number;
   /** Whether AR tracking finds the walls at all (it often does not on plain walls). */
   wallHits?: boolean;
+  /** A tiled floor: tiles this size (meters) with 5 mm dark joints, instead of a plain one. */
+  floorTiles?: number;
 }
 
 export type Scene = Rect[];
 
-export function makeScene({ closedDoor = false, wallContrast = 30, wallHits = true }: SceneOptions = {}): Scene {
+export function makeScene({
+  closedDoor = false,
+  wallContrast = 30,
+  wallHits = true,
+  floorTiles,
+}: SceneOptions = {}): Scene {
   const wallChance = wallHits ? 0.5 : 0;
   const door = { a0: DOOR.x0, a1: DOOR.x1, b0: 0, b1: DOOR.top };
   const walls: Scene = [
-    { axis: 1, at: 0, a0: 0, a1: L, b0: 0, b1: W, color: [150, 110, 80], contrast: 40, seed: 1, hitChance: 0.9 },
+    {
+      axis: 1,
+      at: 0,
+      a0: 0,
+      a1: L,
+      b0: 0,
+      b1: W,
+      color: floorTiles ? [205, 200, 190] : [150, 110, 80],
+      contrast: floorTiles ? 6 : 40,
+      seed: 1,
+      hitChance: 0.9,
+      ...(floorTiles ? { tiles: { size: floorTiles, joint: 0.005, color: [90, 85, 80] as Rgb } } : {}),
+    },
     { axis: 1, at: H, a0: 0, a1: L, b0: 0, b1: W, color: [225, 225, 215], contrast: 22, seed: 2, hitChance: 0.2 },
     {
       axis: 2,
@@ -208,6 +229,9 @@ const others = (axis: 0 | 1 | 2, p: Vec3): [number, number] =>
 
 function colorAt(rect: Rect, a: number, b: number): Rgb {
   const paint = rect.paint?.find((q) => a >= q.a0 && a <= q.a1 && b >= q.b0 && b <= q.b1);
+  const t = rect.tiles;
+  const onJoint = (v: number) => t && ((v % t.size) + t.size) % t.size < t.joint;
+  if (t && (onJoint(a) || onJoint(b))) return t.color;
   const base = paint?.color ?? rect.color;
   // Squares of 4 cm, and 12 cm, so there are details at two sizes.
   const n = hash(Math.floor(a / 0.04), Math.floor(b / 0.04), rect.seed) - 0.5;

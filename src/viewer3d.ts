@@ -85,7 +85,9 @@ async function parseModel(glb: Blob): Promise<Object3D> {
     if (!obj.geometry.getAttribute('normal')) obj.geometry.computeVertexNormals();
     const materials = (Array.isArray(obj.material) ? obj.material : [obj.material]).map((m: Material) => {
       const map = (m as MeshStandardMaterial).map ?? null;
-      return map ? new MeshBasicMaterial({ map, side: FrontSide }) : Object.assign(m, { side: FrontSide });
+      return map
+        ? new MeshBasicMaterial({ map, side: FrontSide, name: m.name })
+        : Object.assign(m, { side: FrontSide });
     });
     obj.material = Array.isArray(obj.material) ? materials : materials[0];
   });
@@ -153,6 +155,30 @@ export class RoomViewer {
     grid.position.y = this.bounds.min.y - 0.002;
     this.scene.add(grid);
     this.frameModel();
+  }
+
+  /**
+   * Shows a part of the model (by its material's name) in `color` (`#rrggbb`) instead of the
+   * scanned `scanned` one, or as scanned with null. The part's picture is tinted, so a tiled
+   * floor keeps its joints in the new color.
+   */
+  setPartColor(part: string, color: string | null, scanned: string) {
+    for (const material of this.original.values()) {
+      for (const m of Array.isArray(material) ? material : [material]) {
+        if (m.name !== part || !(m instanceof MeshBasicMaterial)) continue;
+        if (!color) m.color.setRGB(1, 1, 1);
+        else {
+          // In linear light, as the picture is multiplied by it.
+          const [want, was] = [new Color(color), new Color(scanned)];
+          m.color.setRGB(
+            want.r / Math.max(was.r, 1e-3),
+            want.g / Math.max(was.g, 1e-3),
+            want.b / Math.max(was.b, 1e-3),
+          );
+        }
+      }
+    }
+    this.render();
   }
 
   setColorMode(mode: ColorMode) {

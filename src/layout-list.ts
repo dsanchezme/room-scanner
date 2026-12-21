@@ -26,6 +26,17 @@ export type LayoutRow =
 /** Openings less sure than this are marked to check (as `openingsUnsure` in `room-model.ts`). */
 export const SURE = 0.6;
 
+/** Doors first, then windows, each in the order of the walls and along them. */
+function sortedOpenings(result: Pick<ModelResult, 'walls' | 'openings'>) {
+  const wallNumber = new Map(result.walls.map((w, k) => [w.id, k]));
+  return [...result.openings].sort(
+    (a, b) =>
+      (a.kind === b.kind ? 0 : a.kind === 'door' ? -1 : 1) ||
+      (wallNumber.get(a.wallId) ?? 0) - (wallNumber.get(b.wallId) ?? 0) ||
+      a.offset - b.offset,
+  );
+}
+
 export function layoutRows(result: Pick<ModelResult, 'walls' | 'openings'>): LayoutRow[] {
   const wallNumber = new Map(result.walls.map((w, k) => [w.id, k + 1]));
   const rows: LayoutRow[] = result.walls.map((w, k) => ({
@@ -35,14 +46,7 @@ export function layoutRows(result: Pick<ModelResult, 'walls' | 'openings'>): Lay
     status: w.length.status,
   }));
   const counts: Record<OpeningKind, number> = { door: 0, window: 0 };
-  // Doors first, then windows, each in the order of the walls.
-  const openings = [...result.openings].sort(
-    (a, b) =>
-      (a.kind === b.kind ? 0 : a.kind === 'door' ? -1 : 1) ||
-      (wallNumber.get(a.wallId) ?? 0) - (wallNumber.get(b.wallId) ?? 0) ||
-      a.offset - b.offset,
-  );
-  for (const o of openings) {
+  for (const o of sortedOpenings(result)) {
     rows.push({
       kind: o.kind,
       n: ++counts[o.kind],
@@ -94,4 +98,59 @@ export function planSegments(result: Pick<ModelResult, 'walls' | 'openings'>): P
     if (start < length) segments.push({ kind: 'wall', a: at(start), b: at(length) });
   }
   return segments;
+}
+
+/** A row of the viewer's colors: which part, its name's parts, its color, and how a floor is laid. */
+export interface FinishRow {
+  /** The part (GLB material name). */
+  part: string;
+  kind: 'wall' | 'floor' | 'ceiling' | OpeningKind;
+  /** Walls, doors and windows: their number, as in the layout list; 0 otherwise. */
+  n: number;
+  /** `#rrggbb`: the user's own when they changed it, else the scan's. */
+  color: string;
+  /** Whether the user changed it. */
+  edited: boolean;
+  /** Floors: tiles or planks, with their sizes (centimeters) and status. */
+  pattern: { kind: 'tiles' | 'planks'; sizesCm: (number | null)[]; status: ValueStatus } | null;
+}
+
+/**
+ * The colors of a room's parts (phone models), in the order of the layout list: walls, floor,
+ * ceiling, doors, windows. `edited` holds the colors the user picked, by part. Empty for
+ * models without colors (the PC engine's keep photo textures).
+ */
+export function finishRows(
+  result: Pick<ModelResult, 'walls' | 'openings' | 'finishes'>,
+  edited: Readonly<Record<string, string>> = {},
+): FinishRow[] {
+  const finishes = result.finishes ?? [];
+  if (!finishes.length) return [];
+  const row = (part: string, kind: FinishRow['kind'], n: number): FinishRow | null => {
+    const finish = finishes.find((f) => f.part === part);
+    if (!finish) return null;
+    const p = finish.pattern;
+    return {
+      part,
+      kind,
+      n,
+      color: edited[part] ?? finish.color,
+      edited: part in edited,
+      pattern: p
+        ? {
+            kind: p.kind,
+            sizesCm: p.sizes.map((s) => s.valueCm),
+            status: p.sizes.every((s) => s.status === 'MEASURED') ? 'MEASURED' : 'ESTIMATED',
+          }
+        : null,
+    };
+  };
+  // Openings in the layout list's order, numbered the same way (Door 1, Door 2…).
+  const counts: Record<OpeningKind, number> = { door: 0, window: 0 };
+  return [
+    ...result.walls.map((w, k) => row(w.id, 'wall', k + 1)),
+    row('floor', 'floor', 0),
+    row('ceiling', 'ceiling', 0),
+    ...sortedOpenings(result).map((o) => row(o.id, o.kind, ++counts[o.kind])),
+  ].filter((r): r is FinishRow => r !== null);
 }

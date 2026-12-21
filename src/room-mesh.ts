@@ -71,6 +71,36 @@ export function wallGeometry(wall: WallRect, holes: readonly WallHole[]): PartGe
   };
 }
 
+/**
+ * What fills a hole in a wall (a door's leaf, a window's glass): a rectangle facing the room,
+ * `recess` meters back from the wall's face, so it reads as set in the opening.
+ */
+export function panelGeometry(wall: WallRect, hole: WallHole, recess = 0.03): PartGeometry {
+  const { d, length, inward } = wallFrame(wall);
+  const [s0, s1] = [Math.max(0, hole.offset), Math.min(length, hole.offset + hole.width)];
+  const [y0, y1] = [Math.max(0, hole.bottom), Math.min(wall.height, hole.top)];
+  if (s1 <= s0 || y1 <= y0) {
+    return {
+      positions: new Float32Array(),
+      normals: new Float32Array(),
+      uvs: new Float32Array(),
+      indices: new Uint32Array(),
+    };
+  }
+  const at = (s: number, y: number) => [
+    wall.a[0] + d[0] * s - inward[0] * recess,
+    y,
+    wall.a[1] + d[1] * s - inward[1] * recess,
+  ];
+  return {
+    positions: Float32Array.from([...at(s0, y0), ...at(s1, y0), ...at(s1, y1), ...at(s0, y1)]),
+    normals: Float32Array.from([0, 1, 2, 3].flatMap(() => [inward[0], 0, inward[1]])),
+    uvs: Float32Array.from([0, 1, 1, 1, 1, 0, 0, 0]),
+    // As the wall's pieces: front faces the room.
+    indices: Uint32Array.from([0, 1, 2, 0, 2, 3]),
+  };
+}
+
 /** Triangles of a simple counter-clockwise polygon (x z) by ear clipping, as index triples. */
 export function triangulatePolygon(poly: readonly (readonly [number, number])[]): number[] {
   const n = poly.length;

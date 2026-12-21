@@ -4,6 +4,7 @@ import { readGlb } from '../src/glb';
 import { parseModelResult, type ModelResult } from '../src/model-format';
 import { PhoneProcessError } from '../src/phone-object';
 import { buildRoomModel, MIN_ROOM_PHOTOS, type RoomShot } from '../src/room-model';
+import { chroma, FALLBACK, fromHex, hex } from '../src/surface-color';
 import {
   DOOR,
   makeScene,
@@ -127,13 +128,52 @@ describe('buildRoomModel', () => {
     result.walls.forEach((w, k) => expect(w.a).toEqual(result.outline[k]));
   }, 120_000);
 
-  it('writes a textured GLB whose result reads back', () => {
+  it('writes a GLB whose result reads back', () => {
     const { glb, result } = sample();
     const { json } = readGlb(glb);
-    // Floor, ceiling and four walls, each with its own picture.
-    expect(json.materials).toHaveLength(6);
-    expect(json.images).toHaveLength(6);
+    // Floor, ceiling, four walls, the door's leaf and the window's glass, each its own material.
+    expect(json.materials).toHaveLength(8);
+    expect(json.images).toHaveLength(8);
+    expect((json.materials as { name: string }[]).map((m) => m.name).sort()).toEqual(
+      ['ceiling', 'door-1', 'floor', 'wall-1', 'wall-2', 'wall-3', 'wall-4', 'window-1'].sort(),
+    );
     expect(parseModelResult(json.extras?.roomScanner)).toEqual(result);
+  }, 120_000);
+
+  it('finds the tiles of a tiled floor, and their size', () => {
+    const { result } = run(shoot({ floorTiles: 0.5 }));
+    const floor = result.finishes!.find((f) => f.part === 'floor')!;
+    expect(floor.pattern?.kind).toBe('tiles');
+    for (const size of floor.pattern!.sizes) {
+      near(size.valueCm, 50, 3);
+      expect(size.status).toBe('ESTIMATED');
+    }
+    // The tiles' own color, not darkened by the joints.
+    const [r, g, b] = fromHex(floor.color)!;
+    expect(Math.hypot(r - 205, g - 200, b - 190)).toBeLessThan(20);
+  }, 120_000);
+
+  it('gives each wall, the floor and the ceiling its own solid color', () => {
+    const { result } = sample();
+    const finishes = result.finishes!;
+    const color = (part: string) => fromHex(finishes.find((f) => f.part === part)!.color)!;
+    const distance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // The rendered room's walls: each found among the model's, within the pattern painted on them.
+    const walls = result.walls.map((w) => color(w.id));
+    for (const painted of [
+      [190, 170, 140],
+      [160, 180, 190],
+      [200, 160, 160],
+      [170, 190, 150],
+    ]) {
+      expect(Math.min(...walls.map((c) => distance(c, painted)))).toBeLessThan(30);
+    }
+    expect(distance(color('floor'), [150, 110, 80])).toBeLessThan(30);
+    // Its squares of random tones are no tiles.
+    expect(finishes.find((f) => f.part === 'floor')?.pattern).toBeUndefined();
+    // The ceiling is nearly white: it sets the white balance.
+    expect(chroma(color('ceiling'))).toBeLessThan(0.03);
+    expect(finishes.find((f) => f.part === 'window-1')?.color).toBe(hex(FALLBACK.glass));
   }, 120_000);
 
   it('uses the traced corners and the marked door and window when the walk began with a trace', () => {
