@@ -1,10 +1,13 @@
 import { ArSession } from '../ar-session';
-import { getProject, getRoom, listRooms, saveRoom, uid } from '../db';
+import { getProject, getRoom, listRooms, saveProject, saveRoom, uid } from '../db';
 import {
   doorsAgree,
   doorwaysOf,
   floorFacts,
   joinFloor,
+  MAX_OUTER_WALL_M,
+  outerThickness,
+  outerWalls,
   placeByDoor,
   placedPlan,
   startFloor,
@@ -18,7 +21,7 @@ import { planFileName, plansDxf, plansSvg } from '../plan-export';
 import { getLocale, t } from '../i18n';
 import { escapeHtml, $ } from '../html';
 import { href } from '../router';
-import { frame, icons, openSheet, toast, topBar, withBusy } from '../ui';
+import { askText, frame, icons, openSheet, toast, topBar, withBusy } from '../ui';
 import { projectName } from './common';
 import { save } from './plan';
 
@@ -44,7 +47,9 @@ export async function showFloor(app: HTMLElement, projectId: string, floor: stri
   const area = facts.areaM2.toLocaleString(getLocale(), { maximumFractionDigits: 2 });
   const parts = joined.rooms.map((room) => ({ plan: room.plan, label: room.name }));
   const walls = wallsBetween(joined.rooms);
-  const solid = walls.flatMap((wall) => wall.pieces);
+  const outerM = outerThickness(project.outerWallM, floor);
+  const outer = outerM ? outerWalls(joined.rooms, outerM) : null;
+  const solid = [...walls.flatMap((wall) => wall.pieces), ...(outer?.pieces ?? [])];
   const redraw = () => showFloor(app, projectId, floor);
 
   const plan = joined.rooms.length
@@ -86,6 +91,19 @@ export async function showFloor(app: HTMLElement, projectId: string, floor: stri
       </section>`
           : ''
       }
+      <section class="group">
+        <h2 class="section-label">${t('floor.outerWalls')}</h2>
+        <p class="muted small">${t('floor.outerWallsHint')}</p>
+        <div class="card"><dl class="plan-rows">
+          <dt>${t('floor.outerThickness')}</dt><dd>${
+            outer
+              ? `<span class="chip chip-measured">${t('chip.measured')} · ${t('floor.thicknessValue', { cm: Math.round(outer.thicknessM * 100) })}</span>`
+              : `<span class="chip chip-pending">${t('chip.pending')} · ${t('floor.wallThickness')}</span>`
+          }</dd>
+          ${outer ? `<dt>${t('floor.outerLength')}</dt><dd>${estimated(t('floor.metersValue', { m: outer.lengthM.toLocaleString(getLocale(), { maximumFractionDigits: 1 }) }))}</dd>` : ''}
+        </dl></div>
+        <button class="chip-button" data-act="outer">${t(outer ? 'floor.outerChange' : 'floor.outerTape')}</button>
+      </section>
       <div class="actions-row">
         <button class="primary" data-act="svg">${icons.download()} ${t('plan.downloadSvg')}</button>
         <button class="secondary" data-act="dxf">${icons.download()} ${t('plan.downloadDxf')}</button>
@@ -130,6 +148,26 @@ export async function showFloor(app: HTMLElement, projectId: string, floor: stri
     save(new Blob([plansDxf(parts, solid)], { type: 'application/dxf' }), fileName('dxf'));
   });
 
+  app.querySelector<HTMLButtonElement>('[data-act=outer]')?.addEventListener('click', async (e) => {
+    const button = e.currentTarget as HTMLButtonElement;
+    const raw = await askText(
+      t('floor.outerAsk'),
+      t('floor.outerAskLabel'),
+      outerM ? String(Math.round(outerM * 1000) / 10) : '',
+    );
+    if (raw === null) return;
+    const cm = raw ? Number(raw.replace(',', '.')) : null;
+    if (cm !== null && !(cm >= 1 && cm <= MAX_OUTER_WALL_M * 100)) {
+      toast(t('join.badThickness'));
+      return;
+    }
+    const others = Object.entries(project.outerWallM ?? {}).filter(([name]) => name !== floor.trim());
+    const outerWallM = Object.fromEntries(
+      cm === null ? others : [...others, [floor.trim(), Math.round(cm * 10) / 1000]],
+    );
+    await withBusy(button, t('common.saving'), () => saveProject({ ...project, outerWallM }));
+    void redraw();
+  });
   app.querySelectorAll<HTMLButtonElement>('[data-take-out]').forEach((button) =>
     button.addEventListener('click', async () => {
       const room = joined.rooms.find((r) => r.id === button.dataset.takeOut)!;

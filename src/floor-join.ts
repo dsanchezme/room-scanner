@@ -390,3 +390,140 @@ export function floorFacts(rooms: readonly PlacedRoom[], cfg = FLOOR): FloorFact
     overlapping,
   };
 }
+
+/** An outer wall's thickness may be taped from 1 cm up to this (meters), as a wall between rooms. */
+export const MAX_OUTER_WALL_M = 0.8;
+
+/** An outer wall's thickness as stored for a floor, if it is one: else none (never a guess). */
+export function outerThickness(stored: Record<string, number> | undefined, floor: string): number | null {
+  const v = stored?.[floor.trim()];
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0.01 && v <= MAX_OUTER_WALL_M ? v : null;
+}
+
+/** A stretch of a room's wall that another room's wall covers, and how thick the wall between is. */
+interface Cover {
+  from: number;
+  to: number;
+  gapM: number;
+}
+
+/**
+ * The stretches of room `i`'s wall `wall` that another room's wall runs along, facing it, up to
+ * a wall's thickness away (rooms traced touching, or a few centimeters into each other, count).
+ */
+function coversOf(rooms: readonly PlacedRoom[], i: number, wall: number, cfg: typeof FLOOR): Cover[] {
+  const cosFacing = Math.cos((cfg.wallAngleDeg * Math.PI) / 180);
+  const ra = rooms[i];
+  const ca = ra.plan.corners;
+  const a0 = ca[wall];
+  const a1 = ca[(wall + 1) % ca.length];
+  const length = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]);
+  if (length < 1e-6) return [];
+  const along: Vec2 = [(a1[0] - a0[0]) / length, (a1[1] - a0[1]) / length];
+  const nA = inward(ra.plan, wall);
+  const covers: Cover[] = [];
+  rooms.forEach((rb, j) => {
+    if (j === i) return;
+    const cb = rb.plan.corners;
+    for (let wb = 0; wb < cb.length; wb++) {
+      if (dot(nA, inward(rb.plan, wb)) > -cosFacing) continue;
+      const [b0, b1] = [cb[wb], cb[(wb + 1) % cb.length]];
+      const out = (p: Vec2) => -dot([p[0] - a0[0], p[1] - a0[1]], nA);
+      const at = (p: Vec2) => dot([p[0] - a0[0], p[1] - a0[1]], along);
+      const [s0, s1] = [out(b0), out(b1)];
+      if (Math.min(s0, s1) < -cfg.minWallM || Math.max(s0, s1) > cfg.maxWallM) continue;
+      const [t0, t1] = [Math.max(0, Math.min(at(b0), at(b1))), Math.min(length, Math.max(at(b0), at(b1)))];
+      if (t1 - t0 < cfg.minWallOverlapM) continue;
+      covers.push({ from: t0, to: t1, gapM: Math.max(0, (s0 + s1) / 2) });
+    }
+  });
+  return covers;
+}
+
+/** The outer walls of a floor, filled outwards at the thickness the user taped. */
+export interface OuterWalls {
+  /** Taped (MEASURED), meters. */
+  thicknessM: number;
+  /** Length of outer wall, along the rooms' faces (meters), doors and windows included. */
+  lengthM: number;
+  /** The solid wall as quadrilaterals (floor coordinates, meters): stretches, corners and joints. */
+  pieces: Vec2[][];
+}
+
+/**
+ * The walls of a floor's rooms that face outside: every stretch of a room's wall that no other
+ * room's wall runs along (`coversOf`), filled outwards from the room's face at `thicknessM`, with
+ * doors, windows and arches left open. Where two outer stretches meet at a corner that turns
+ * round the house, the corner is filled up to where their outer faces meet (a miter). Where an
+ * outer stretch reaches a wall between two rooms, it runs on across that wall's thickness, so the
+ * front of two rooms side by side is one solid wall. A corner that turns into the house (an L's
+ * inside) needs nothing: the two stretches overlap there.
+ */
+export function outerWalls(rooms: readonly PlacedRoom[], thicknessM: number, cfg = FLOOR): OuterWalls {
+  const pieces: Vec2[][] = [];
+  let lengthM = 0;
+  const T = thicknessM;
+  rooms.forEach((room, i) => {
+    const c = room.plan.corners;
+    const n = c.length;
+    if (n < 3) return;
+    const walls = c.map((a, w) => {
+      const b = c[(w + 1) % n];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const along: Vec2 = length > 1e-6 ? [(b[0] - a[0]) / length, (b[1] - a[1]) / length] : [1, 0];
+      const covers = coversOf(rooms, i, w, cfg);
+      const openings = room.plan.openings.filter((o) => o.wall === w).map((o): [number, number] => [o.fromM, o.toM]);
+      const stretches = without(
+        0,
+        length,
+        covers.map((cv): [number, number] => [cv.from, cv.to]),
+      );
+      lengthM += stretches.reduce((sum, [u0, u1]) => sum + u1 - u0, 0);
+      return { a, length, along, out: inward(room.plan, w).map((v) => -v) as Vec2, covers, openings, stretches };
+    });
+    const near = (x: number, y: number) => Math.abs(x - y) < 0.005;
+    const strip = (a: Vec2, along: Vec2, out: Vec2, u0: number, u1: number): Vec2[] => {
+      const p0: Vec2 = [a[0] + along[0] * u0, a[1] + along[1] * u0];
+      const p1: Vec2 = [a[0] + along[0] * u1, a[1] + along[1] * u1];
+      return [p0, p1, [p1[0] + out[0] * T, p1[1] + out[1] * T], [p0[0] + out[0] * T, p0[1] + out[1] * T]];
+    };
+    for (const w of walls) {
+      for (const [u0, u1] of w.stretches) {
+        for (const [v0, v1] of without(u0, u1, w.openings)) pieces.push(strip(w.a, w.along, w.out, v0, v1));
+      }
+    }
+    // Each corner: wall p ends there, wall k starts there.
+    for (let k = 0; k < n; k++) {
+      const p = walls[(k - 1 + n) % n];
+      const q = walls[k];
+      const corner = c[k];
+      // Convex seen from outside: the next wall turns towards the room.
+      if (dot(q.along, p.out) >= -1e-6) continue;
+      const endsOuter =
+        p.stretches.some(([, u1]) => near(u1, p.length)) &&
+        !p.openings.some(([, o1]) => near(o1, p.length) || o1 > p.length);
+      const startsOuter = q.stretches.some(([u0]) => near(u0, 0)) && !q.openings.some(([o0]) => o0 <= 0.005);
+      if (endsOuter && startsOuter) {
+        const d = 1 + dot(p.out, q.out);
+        const tip: Vec2 =
+          d > 0.3
+            ? [corner[0] + (T * (p.out[0] + q.out[0])) / d, corner[1] + (T * (p.out[1] + q.out[1])) / d]
+            : [corner[0] + T * (p.out[0] + q.out[0]), corner[1] + T * (p.out[1] + q.out[1])];
+        pieces.push([
+          corner,
+          [corner[0] + p.out[0] * T, corner[1] + p.out[1] * T],
+          tip,
+          [corner[0] + q.out[0] * T, corner[1] + q.out[1] * T],
+        ]);
+      } else if (endsOuter) {
+        // Wall k is a wall between rooms from this corner: run on across its thickness (beyond its face).
+        const cover = q.covers.find((cv) => cv.from <= 0.005);
+        if (cover && cover.gapM > 0) pieces.push(strip(corner, q.out, p.out, 0, cover.gapM));
+      } else if (startsOuter) {
+        const cover = p.covers.find((cv) => near(cv.to, p.length));
+        if (cover && cover.gapM > 0) pieces.push(strip(corner, p.out, q.out, 0, cover.gapM));
+      }
+    }
+  });
+  return { thicknessM, lengthM: round(lengthM, 2), pieces };
+}

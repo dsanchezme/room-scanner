@@ -160,8 +160,10 @@ export function planSvg(plan: FloorPlan, options: SvgOptions): string {
 export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): string {
   const cm = (v: number) => Math.round(v * 1000) / 10;
   const many = parts.length > 1;
-  const xs = parts.flatMap((part) => part.plan.corners.map((c) => c[0]));
-  const ys = parts.flatMap((part) => part.plan.corners.map((c) => c[1]));
+  // Outer walls are drawn outside the rooms: the drawing reaches to them.
+  const points = [...parts.flatMap((part) => part.plan.corners), ...(options.solid ?? []).flat()];
+  const xs = points.map((c) => c[0]);
+  const ys = points.map((c) => c[1]);
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const size = Math.max(maxX - minX, maxY - minY, 1);
   // Text, strokes and margins grow with the room, so a hall and a cupboard both read well.
@@ -254,7 +256,7 @@ export function plansSvg(parts: readonly PlanPart[], options: SvgOptions): strin
     ...parts.map((part) => `<polygon points="${part.plan.corners.map(pt).join(' ')}" fill="#f2f4f7" stroke="none"/>`),
     ...(options.solid?.length
       ? [
-          `<g fill="#1d2430" stroke="none">${options.solid.map((piece) => `<polygon points="${piece.map(pt).join(' ')}"/>`).join('')}</g>`,
+          `<g fill="#1d2430" stroke="#1d2430" stroke-width="0.6" stroke-linejoin="round">${options.solid.map((piece) => `<polygon points="${piece.map(pt).join(' ')}"/>`).join('')}</g>`,
         ]
       : []),
     `<g stroke="#1d2430" stroke-width="${wall}" stroke-linecap="square">${walls}</g>`,
