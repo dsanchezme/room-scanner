@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  doorsAgree,
+  doorwaysOf,
   floorFacts,
   frameOf,
   joinFloor,
   overlapArea,
   placedCorners,
   placedPlan,
+  placeByDoor,
   placementIn,
+  startFloor,
   type FloorSpace,
 } from '../src/floor-join';
-import { parsePlan, toPlan, type FloorPlan, type Vec2 } from '../src/floor-plan';
+import { parsePlan, toPlan, type FloorPlan, type Opening, type Vec2 } from '../src/floor-plan';
 import type { Vec3 } from '../src/hull';
 import { labelPoint, plansDxf, plansSvg, readableAngle } from '../src/plan-export';
 
@@ -96,6 +100,91 @@ describe('placing the rooms of one walk on their floor', () => {
       expect(read).not.toBeNull();
       expect(read!.placement).toBeUndefined();
     }
+  });
+});
+
+/** A made-up door 80 cm wide, 1 to 1.8 m along a wall. */
+const door = (wall: number, fromM = 1, toM = 1.8): Opening => ({ kind: 'door', wall, fromM, toM, bottomM: 0, topM: 2 });
+
+/** Another day's AR session: turned 110° and shifted, nothing like the walk's. */
+const otherDay = ([x, y]: Vec2): Vec3 => {
+  const turn = (110 * Math.PI) / 180;
+  return [Math.cos(turn) * x - Math.sin(turn) * y - 5, 0.2, Math.sin(turn) * x + Math.cos(turn) * y + 8];
+};
+
+describe('placing a room traced on its own by a door it shares', () => {
+  // The living room's wall 1 runs up x = 4 from y = 0; its door is at y = 1–1.8. The kitchen,
+  // traced alone another day from its corner (7, 3), has the same wall as its wall 2, from y = 0.
+  const living = { id: 'l', plan: placedPlan({ ...walk().living, openings: [door(1)] }) };
+  const kitchen = toPlan(
+    KITCHEN.map(otherDay),
+    2.5,
+    [{ kind: 'window', wall: 0, fromM: 1, toM: 2, bottomM: 1, topM: 2 }, door(2)],
+    20,
+  );
+
+  it('lists the doors and arches of a plan, not its windows', () => {
+    const doorways = doorwaysOf(kitchen);
+    expect(doorways).toHaveLength(1);
+    expect(doorways[0]).toMatchObject({ index: 1, kind: 'door', wall: 2 });
+    expect(doorways[0].widthM).toBeCloseTo(0.8, 6);
+  });
+
+  it('turns and moves the room so the two doors meet, on either side of the wall', () => {
+    const placement = placeByDoor(living, 0, kitchen, 1, 'walk-1');
+    expect(placement).toMatchObject({ walk: 'walk-1', byDoor: { room: 'l' } });
+    near(placedCorners({ ...kitchen, placement: placement! }), KITCHEN);
+  });
+
+  it('leaves the wall’s taped thickness between the two rooms', () => {
+    const placement = placeByDoor(living, 0, kitchen, 1, 'walk-1', 0.15);
+    expect(placement!.byDoor).toEqual({ room: 'l', thicknessM: 0.15 });
+    near(
+      placedCorners({ ...kitchen, placement: placement! }),
+      KITCHEN.map(([x, y]): Vec2 => [x + 0.15, y]),
+    );
+  });
+
+  it('matches doors off-centre on their walls, and refuses an opening that is no doorway', () => {
+    // The same door seen from the kitchen is 1–1.8 m up from y = 0 whichever way its wall runs:
+    // traced the other way round, the kitchen's wall would run down, and its door is then 1.2–2 m.
+    const reversed = toPlan([...KITCHEN].reverse().map(otherDay), 2.5, [door(0, 1.2, 2)], 20);
+    const placement = placeByDoor(living, 0, reversed, 0, 'walk-1');
+    near(placedCorners({ ...reversed, placement: placement! }), [...KITCHEN].reverse());
+    expect(placeByDoor(living, 0, kitchen, 0, 'walk-1')).toBeNull();
+    expect(placeByDoor(living, 3, kitchen, 1, 'walk-1')).toBeNull();
+  });
+
+  it('warns when the two doors are not about as wide', () => {
+    const [here] = doorwaysOf(kitchen);
+    expect(doorsAgree(here, { ...here, widthM: 0.88 })).toBe(true);
+    expect(doorsAgree(here, { ...here, widthM: 0.95 })).toBe(false);
+  });
+
+  it('starts a floor from a room traced on its own, and joins the rooms placed from it', () => {
+    const alone = toPlan(LIVING.map(otherDay), 2.5, [door(1)], 5);
+    const first = { ...alone, placement: startFloor('floor-a') };
+    const placed = { id: 'l', plan: placedPlan(first) };
+    near(placed.plan.corners, LIVING);
+    const second = { ...kitchen, placement: placeByDoor(placed, 0, kitchen, 1, 'floor-a', 0.1)! };
+    const joined = joinFloor([
+      { id: 'l', name: 'Living room', plan: first },
+      { id: 'k', name: 'Kitchen', plan: second },
+    ]);
+    expect(joined.walk).toBe('floor-a');
+    expect(joined.rooms.map((r) => r.byDoor)).toEqual([undefined, { room: 'l', thicknessM: 0.1 }]);
+    expect(joined.rooms.map((r) => r.start)).toEqual([true, undefined]);
+    expect(parsePlan(JSON.parse(JSON.stringify(first)))!.placement).toEqual(first.placement);
+    expect(floorFacts(joined.rooms).overlapping).toEqual([]);
+  });
+
+  it('keeps how a room was placed, and reads a damaged record as no record', () => {
+    const plan = { ...kitchen, placement: placeByDoor(living, 0, kitchen, 1, 'walk-1', 0.15)! };
+    expect(parsePlan(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
+    const thick = { ...plan, placement: { ...plan.placement, byDoor: { room: 'l', thicknessM: 3 } } };
+    expect(parsePlan(thick)!.placement!.byDoor).toEqual({ room: 'l' });
+    const broken = { ...plan, placement: { ...plan.placement, byDoor: { room: '' } } };
+    expect(parsePlan(broken)!.placement).toEqual({ ...plan.placement, byDoor: undefined });
   });
 });
 
