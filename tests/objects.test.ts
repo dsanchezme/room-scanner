@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { closeDb, listObjects, listRooms, newObject, newProject, newRoom, saveProject, saveRoom } from '../src/db';
 import { boxFromObject } from '../src/furniture';
 import { parseModelResult, type Dimension } from '../src/model-format';
-import { isObjectScan, OBJECT_LIBRARY_ID } from '../src/objects';
+import { isObjectScan, OBJECT_LIBRARY_ID, objectModesOffered } from '../src/objects';
 
 const dims = (length: Dimension, width: Dimension, height: Dimension) => ({ dimensions: { length, width, height } });
 const measured = (valueCm: number): Dimension => ({ valueCm, status: 'MEASURED' });
@@ -83,5 +83,24 @@ describe('boxFromObject', () => {
     const result = parseModelResult({ app: 'room-scanner', roomId: 'r', objects: [box, { ...box, objectId: 7 }] });
     expect(result?.objects[0].objectId).toBe('obj-9');
     expect(result?.objects[1]).not.toHaveProperty('objectId');
+  });
+});
+
+describe('objectModesOffered', () => {
+  it('offers AR first and the mat for small objects where AR tracking works', () => {
+    expect(objectModesOffered(true, false)).toEqual({ shown: ['ar', 'mat'], folded: [], chosen: 'ar' });
+  });
+
+  it('offers the mat and walking round without AR', () => {
+    expect(objectModesOffered(false, false)).toEqual({ shown: ['mat', 'orbit'], folded: [], chosen: 'mat' });
+  });
+
+  it('keeps turning it in the hand for developers only', () => {
+    expect(objectModesOffered(true, true)).toEqual({ shown: ['ar', 'mat'], folded: ['orbit', 'hand'], chosen: 'ar' });
+    expect(objectModesOffered(false, true).folded).toEqual(['hand']);
+    for (const ar of [true, false]) {
+      const { shown, folded } = objectModesOffered(ar, false);
+      expect([...shown, ...folded]).not.toContain('hand');
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { GUIDANCE, type Arrow, type GuidanceDecision } from './guidance';
 import type { MessageKey } from './i18n';
 import type { OrbitRing } from './kinds';
-import { signedTurn } from './sensors';
+import { angleDiff, signedTurn } from './sensors';
 
 /**
  * Guidance for the orbit pattern (scanning one object). The inverse of the photosphere: instead
@@ -164,6 +164,40 @@ export interface MatFix {
   pitchDeg: number;
   /** Where round the mat the camera is, as a heading. */
   headingDeg: number;
+  /**
+   * How fast that place changes, degrees per second (`matTurnRate`): the mat turned on a plate in
+   * front of a still phone, or the phone walked round it. The phone's own sensors do not see the
+   * mat turning, so this is what tells a turn too fast for sharp photos. Null when not known.
+   */
+  turnDps?: number | null;
+}
+
+/**
+ * The turn speed is measured over at least `MIN_MS` (a degree of noise between two fixes a fifth
+ * of a second apart would read as a fast turn), from fixes at most `MAX_MS` old.
+ */
+export const MAT_RATE = { MIN_MS: 450, MAX_MS: 1200 } as const;
+
+/** A fix of the camera's place round the mat, `at` in milliseconds. */
+export interface MatHeading {
+  headingDeg: number;
+  at: number;
+}
+
+/**
+ * How fast the camera's place round the mat changes, degrees per second, from recent fixes
+ * (oldest first) and the latest one; null until fixes span enough time to tell. Returns the
+ * fixes to keep for next time as well.
+ */
+export function matTurnRate(
+  recent: readonly MatHeading[],
+  latest: MatHeading,
+): { turnDps: number | null; recent: MatHeading[] } {
+  const kept = [...recent, latest].filter((f) => latest.at - f.at <= MAT_RATE.MAX_MS);
+  // The newest fix old enough to measure over: the speed now, not a second ago.
+  const from = kept.filter((f) => latest.at - f.at >= MAT_RATE.MIN_MS).at(-1);
+  const turnDps = from ? (angleDiff(latest.headingDeg, from.headingDeg) * 1000) / (latest.at - from.at) : null;
+  return { turnDps, recent: kept };
 }
 
 export interface MatInput extends Omit<OrbitInput, 'sensorsAvailable' | 'pitchDeg'> {
@@ -174,11 +208,13 @@ export interface MatInput extends Omit<OrbitInput, 'sensorsAvailable' | 'pitchDe
 /**
  * Guidance on the scan mat: the orbit's rules, with the camera's place and height read from
  * the mat's markers in the preview instead of the compass and the tilt sensor. The mat can be
- * walked round or turned in front of a still phone, so the user is told both.
+ * walked round or turned in front of a still phone, so the user is told both; a turn faster than
+ * the phone may turn (`maxRotationDps`) blurs the photos, so it waits for a slower one.
  */
 export function decideMat(input: MatInput, cfg = ORBIT_GUIDANCE): GuidanceDecision {
   if (!input.mat)
     return input.aim ? wait('guide.matFind') : decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: 0 }, cfg);
+  if (input.aim && (input.mat.turnDps ?? 0) >= cfg.maxRotationDps) return wait('guide.matSlower');
   const decision = decideOrbit({ ...input, sensorsAvailable: true, pitchDeg: input.mat.pitchDeg }, cfg);
   return decision.message === 'guide.walkAround' ? { ...decision, message: 'guide.matAround' } : decision;
 }

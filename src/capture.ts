@@ -6,7 +6,7 @@ import { createSensors } from './sensors';
 import { Spot } from './spots';
 import { decide, type Arrow, type GuidanceDecision } from './guidance';
 import { decidePath, facingError } from './path';
-import { decideMat, decideOrbit, OrbitRingProgress, type MatFix } from './orbit';
+import { decideMat, decideOrbit, matTurnRate, OrbitRingProgress, type MatFix, type MatHeading } from './orbit';
 import { MatTracker } from './mat';
 import { MatFinder, PHOTO_SIDE, PREVIEW_SIDE } from './mat-client';
 import { kindOf, profileOf, type HandTurn, type OrbitRing, type PathPass } from './kinds';
@@ -216,6 +216,8 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
   let matSeen = 0;
   let matLooping = false;
   let matFix: (MatFix & { at: number }) | null = null;
+  /** Recent places round the mat, to tell how fast it turns. */
+  let matHeadings: MatHeading[] = [];
   const currentMat = (): MatFix | null => (matFix && performance.now() - matFix.at < MAT_STALE_MS ? matFix : null);
   /** Where the camera is looking from, for the ring map and its slots: the mat's or the compass's. */
   const ringHeading = (): number | null => (isMat ? (currentMat()?.headingDeg ?? null) : sensors.state.headingDeg);
@@ -412,7 +414,13 @@ export async function openCapture(root: HTMLElement, room: Room, onExit: () => v
           const found = await matFinder.find(await createImageBitmap(video), PREVIEW_SIDE);
           matSeen = found.sightings.length;
           const at = matTracker.update(found);
-          if (at) matFix = { headingDeg: at.headingDeg, pitchDeg: at.pitchDeg, at: performance.now() };
+          if (at) {
+            const now = { headingDeg: at.headingDeg, at: performance.now() };
+            // How fast the mat turns (or the phone goes round it): the phone's sensors miss a turning mat.
+            const rate = matTurnRate(matHeadings, now);
+            matHeadings = rate.recent;
+            matFix = { ...now, pitchDeg: at.pitchDeg, turnDps: rate.turnDps };
+          }
         } catch (error) {
           console.warn('Could not look for the scan mat', error);
         }

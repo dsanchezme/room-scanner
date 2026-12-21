@@ -5,7 +5,8 @@ import { href } from '../router';
 import { frame, icons, openSheet, withBusy } from '../ui';
 import { loadFacts, spaceStatus, statusLine } from './common';
 import { matDownloads, wireMatDownloads } from './coach';
-import { OBJECT_MODES } from '../kinds';
+import { OBJECT_MODES, type ObjectMode } from '../kinds';
+import { objectModesOffered, type ObjectModeOffer } from '../objects';
 import { ArSession } from '../ar-session';
 import { isDeveloper } from '../dev';
 
@@ -66,27 +67,26 @@ function objectRow(room: Room, line: string, size: string) {
     </a>`;
 }
 
+/** The ways of scanning offered, as radio choices; the folded ones under "Other ways". */
+function modeChoices(offer: ObjectModeOffer): string {
+  const choice = (mode: ObjectMode) =>
+    `<label class="kind-option"><input type="radio" name="mode" value="${mode}" ${mode === offer.chosen ? 'checked' : ''}>
+          <span><strong>${t(`newObject.mode.${mode}`)}</strong><span class="muted small">${t(`newObject.mode.${mode}.hint`)}</span></span></label>`;
+  const folded = offer.folded.length
+    ? `<details class="other-modes">
+          <summary class="muted small">${t('newObject.otherModes')}</summary>
+          <div class="other-modes-list">${offer.folded.map(choice).join('')}</div>
+        </details>`
+    : '';
+  return `<legend>${t('newObject.mode')}</legend>${offer.shown.map(choice).join('')}${folded}`;
+}
+
 function openNewObject() {
   const { sheet } = openSheet(
     `<form class="sheet-form">
       <h2>${t('newObject.title')}</h2>
       <label class="field">${t('newObject.name')}<input name="name" required maxlength="60" placeholder="${t('newObject.placeholder')}"></label>
-      <fieldset class="kinds">
-        <legend>${t('newObject.mode')}</legend>
-        <label class="kind-option" data-role="ar-option" hidden><input type="radio" name="mode" value="ar">
-          <span><strong>${t('newObject.mode.ar')}</strong><span class="muted small">${t('newObject.mode.ar.hint')}</span></span></label>
-        <details class="other-modes" open>
-          <summary class="muted small" hidden>${t('newObject.otherModes')}</summary>
-          <div class="other-modes-list">
-          <label class="kind-option"><input type="radio" name="mode" value="mat" checked>
-            <span><strong>${t('newObject.mode.mat')}</strong><span class="muted small">${t('newObject.mode.mat.hint')}</span></span></label>
-          <label class="kind-option" data-role="orbit-option"><input type="radio" name="mode" value="orbit">
-            <span><strong>${t('newObject.mode.orbit')}</strong><span class="muted small">${t('newObject.mode.orbit.hint')}</span></span></label>
-          <label class="kind-option" data-role="hand-option" ${isDeveloper() ? '' : 'hidden'}><input type="radio" name="mode" value="hand">
-            <span><strong>${t('newObject.mode.hand')}</strong><span class="muted small">${t('newObject.mode.hand.hint')}</span></span></label>
-          </div>
-        </details>
-      </fieldset>
+      <fieldset class="kinds">${modeChoices(objectModesOffered(false, isDeveloper()))}</fieldset>
       <div class="mat-downloads">${matDownloads()}</div>
       <p class="muted small">${t('newObject.hint')}</p>
       <div class="actions">
@@ -97,25 +97,22 @@ function openNewObject() {
     t('newObject.title'),
   );
   wireMatDownloads(sheet);
-  // Where the browser has AR tracking (Android Chrome with ARCore) it is the only way offered: it
-  // places every photo whatever the object looks like. The other ways (the scan mat for phones
-  // without AR, the compass orbit, turning it in the hand) then show only to developers.
+  const form = $<HTMLFormElement>(sheet, 'form');
+  const kinds = $(sheet, '.kinds');
+  const downloads = $(sheet, '.mat-downloads');
+  // The mat's sheets to print show only while the mat is the way chosen.
+  const showDownloads = () => (downloads.hidden = new FormData(form).get('mode') !== 'mat');
+  kinds.addEventListener('change', showDownloads);
+  showDownloads();
+  // Where the browser has AR tracking (Android Chrome with ARCore), AR comes first and the mat
+  // stays for small objects (`objectModesOffered`).
   void ArSession.supported().then((supported) => {
-    const option = sheet.querySelector<HTMLElement>('[data-role=ar-option]');
-    if (!supported || !option) return;
-    option.hidden = false;
-    option.querySelector('input')!.checked = true;
-    const others = sheet.querySelector<HTMLDetailsElement>('.other-modes')!;
-    others.open = false;
-    others.querySelector('summary')!.hidden = false;
-    if (!isDeveloper()) {
-      others.hidden = true;
-      sheet.querySelector<HTMLElement>('.mat-downloads')!.hidden = true;
-    }
+    if (!supported || !sheet.isConnected) return;
+    kinds.innerHTML = modeChoices(objectModesOffered(true, isDeveloper()));
+    showDownloads();
   });
-  sheet.querySelector('form')!.addEventListener('submit', async (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const form = e.target as HTMLFormElement;
     const data = new FormData(form);
     const mode = OBJECT_MODES.find((m) => m === data.get('mode')) ?? 'orbit';
     const object = newObject(String(data.get('name')), Date.now(), mode);

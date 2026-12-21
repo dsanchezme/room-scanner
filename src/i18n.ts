@@ -578,7 +578,7 @@ const es = {
   'newObject.mode.hand.hint': 'Para objetos pequeños.',
   'newObject.mode.mat': 'Sobre el tapete de escaneo',
   'newObject.mode.mat.hint':
-    'El más preciso para objetos pequeños, también lisos o de un solo color. Imprime el tapete en una hoja.',
+    'Para objetos pequeños, también lisos o de un solo color. Deja el teléfono quieto y gira el tapete sobre un plato, o camina alrededor. Se imprime en una hoja y da el tamaño real.',
   'mat.print.intro': 'Imprime el tapete al 100 % (tamaño real), en la hoja que uses:',
   'mat.print.a4': 'Tapete A4 (PDF)',
   'mat.print.letter': 'Tapete carta (PDF)',
@@ -590,17 +590,21 @@ const es = {
   'coach.title.mat': 'Escanea el objeto sobre el tapete, en 3 vueltas',
   'coach.mat.plan': 'Dibujo del objeto sobre el tapete y las 3 alturas del teléfono',
   'coach.mat.1': 'Pon el objeto en el centro del tapete',
-  'coach.mat.1.hint': 'El tapete impreso, plano sobre una mesa con buena luz.',
+  'coach.mat.1.hint':
+    'El tapete impreso, plano y con buena luz. Para dejar el teléfono quieto, pon el tapete sobre un plato que puedas girar y apoya el teléfono en algo firme.',
   'coach.mat.2': 'Toca el objeto y da la vuelta',
-  'coach.mat.2.hint': 'Camina alrededor o gira el tapete sobre un plato, con parte de los cuadros siempre a la vista.',
+  'coach.mat.2.hint':
+    'Gira el plato despacio (o camina alrededor), con parte de los cuadros siempre a la vista. Las fotos se toman solas.',
   'coach.mat.3': 'Otra vuelta desde arriba y otra más baja',
-  'coach.mat.3.hint': 'La aplicación sabe dónde está el teléfono por los cuadros: sigue la flecha.',
+  'coach.mat.3.hint':
+    'Entre vueltas, sube o baja el teléfono como diga la pantalla y vuelve a dejarlo quieto. La aplicación sabe dónde está por los cuadros.',
   'coach.tips.mat': 'No hace falta cinta métrica: el tapete da el tamaño real.',
   'matRing.middle': 'A media altura: da la vuelta al tapete con el objeto en el centro.',
   'matRing.high': 'Desde arriba: mira el objeto desde lo alto.',
   'matRing.low': 'Más bajo: baja el teléfono, con los cuadros del tapete aún a la vista.',
   'guide.matFind': 'Apunta al tapete: deja ver al menos dos cuadros.',
   'guide.matAround': 'Ve hacia la flecha alrededor del tapete, o gíralo.',
+  'guide.matSlower': 'Más despacio: gira el tapete poco a poco para que las fotos salgan nítidas.',
   'process.phone.mat.hint':
     'Sin otro equipo y sin enviar las fotos a ningún lado. El tapete ubica cada foto y da el tamaño real; la forma sale del contorno del objeto, así que los huecos pueden verse rellenos.',
   'error.noMat': 'el tapete no se vio en suficientes fotos; deja ver al menos dos cuadros en cada foto',
@@ -1354,7 +1358,7 @@ const en: Record<MessageKey, string> = {
   'newObject.mode.hand.hint': 'For small objects.',
   'newObject.mode.mat': 'On the scan mat',
   'newObject.mode.mat.hint':
-    'The most accurate for small objects, even plain or single-color ones. Print the mat on a sheet of paper.',
+    'For small objects, even plain or single-color ones. Keep the phone still and turn the mat on a plate, or walk round it. It is printed on a sheet of paper and gives the real size.',
   'mat.print.intro': 'Print the mat at 100 % (actual size), on the paper you use:',
   'mat.print.a4': 'A4 mat (PDF)',
   'mat.print.letter': 'Letter mat (PDF)',
@@ -1366,17 +1370,21 @@ const en: Record<MessageKey, string> = {
   'coach.title.mat': 'Scan the object on the mat, in 3 rounds',
   'coach.mat.plan': 'Drawing of the object on the mat and the 3 heights of the phone',
   'coach.mat.1': 'Put the object in the middle of the mat',
-  'coach.mat.1.hint': 'The printed mat, flat on a table in good light.',
+  'coach.mat.1.hint':
+    'The printed mat, flat and in good light. To keep the phone still, put the mat on a plate you can turn and rest the phone on something steady.',
   'coach.mat.2': 'Tap the object and go round',
-  'coach.mat.2.hint': 'Walk round it, or turn the mat on a plate, with some of the squares always in view.',
+  'coach.mat.2.hint':
+    'Turn the plate slowly (or walk round it), with some of the squares always in view. The photos take themselves.',
   'coach.mat.3': 'Another round from above and one lower down',
-  'coach.mat.3.hint': 'The app knows where the phone is from the squares: follow the arrow.',
+  'coach.mat.3.hint':
+    'Between rounds, raise or lower the phone as the screen says and rest it again. The app knows where it is from the squares.',
   'coach.tips.mat': 'No tape measure needed: the mat gives the real size.',
   'matRing.middle': 'Halfway up: go round the mat with the object in the middle.',
   'matRing.high': 'From above: look down at the object from high up.',
   'matRing.low': "Lower: lower the phone, with the mat's squares still in view.",
   'guide.matFind': 'Point at the mat: keep at least two squares in view.',
   'guide.matAround': 'Go round the mat towards the arrow, or turn the mat.',
+  'guide.matSlower': 'Slower: turn the mat little by little so the photos come out sharp.',
   'process.phone.mat.hint':
     "No other device needed, and the photos go nowhere. The mat places each photo and gives the real size; the shape comes from the object's outline, so hollows may look filled.",
   'error.noMat': 'the mat was not seen in enough photos; keep at least two squares in view in every photo',

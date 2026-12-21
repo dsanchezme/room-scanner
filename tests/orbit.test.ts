@@ -3,6 +3,8 @@ import {
   decideAr,
   decideMat,
   decideOrbit,
+  MAT_RATE,
+  matTurnRate,
   OrbitRingProgress,
   pitchOffBand,
   slotSpacing,
@@ -160,6 +162,45 @@ describe('decideMat', () => {
     expect(decideMat({ ...rest, mat: at(-80) }).message).toBe('guide.orbitLower');
     const far = decideMat({ ...rest, aim: { slot: { id: 3, headingDeg: 45 }, turnDeg: 45 }, mat: at(middle.pitchDeg) });
     expect(far).toEqual({ shoot: false, message: 'guide.matAround', arrow: 'left' });
+  });
+
+  it('waits for a slower turn when the mat turns too fast for sharp photos', () => {
+    // The phone stands still (its sensors see no turn) while the mat spins on a plate.
+    const spinning = { ...at(middle.pitchDeg), turnDps: 40 };
+    expect(decideMat({ ...rest, mat: spinning })).toEqual({ shoot: false, message: 'guide.matSlower', arrow: null });
+    expect(decideMat({ ...rest, mat: { ...spinning, turnDps: 8 } }).shoot).toBe(true);
+    expect(decideMat({ ...rest, mat: { ...spinning, turnDps: null } }).shoot).toBe(true);
+    // A finished ring is said whatever the speed.
+    expect(decideMat({ ...rest, aim: null, mat: spinning }).message).toBe('guide.ringDone');
+  });
+});
+
+describe('matTurnRate', () => {
+  it('measures over half a second or more, so a degree of noise is not a turn', () => {
+    // Fixes every 200 ms, jittering by a degree on a still mat.
+    const fixes = [0, 1, 0, 1, 0].map((headingDeg, i) => ({ headingDeg, at: i * 200 }));
+    let recent: typeof fixes = [];
+    let last: number | null = null;
+    for (const fix of fixes) ({ turnDps: last, recent } = matTurnRate(recent, fix));
+    expect(last).not.toBeNull();
+    expect(last!).toBeLessThan(5);
+  });
+
+  it('tells a mat turned 30° a second, across the 0°/360° seam', () => {
+    let recent: { headingDeg: number; at: number }[] = [];
+    let last: number | null = null;
+    for (let i = 0; i <= 5; i++) {
+      ({ turnDps: last, recent } = matTurnRate(recent, { headingDeg: (350 + i * 6) % 360, at: i * 200 }));
+    }
+    expect(last).toBeCloseTo(30, 5);
+  });
+
+  it('says nothing until the fixes span enough time, and forgets old ones', () => {
+    expect(matTurnRate([], { headingDeg: 0, at: 0 }).turnDps).toBeNull();
+    expect(matTurnRate([{ headingDeg: 0, at: 0 }], { headingDeg: 10, at: 200 }).turnDps).toBeNull();
+    const old = matTurnRate([{ headingDeg: 0, at: 0 }], { headingDeg: 10, at: MAT_RATE.MAX_MS + 1 });
+    expect(old.turnDps).toBeNull();
+    expect(old.recent).toHaveLength(1);
   });
 });
 

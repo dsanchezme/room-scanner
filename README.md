@@ -116,7 +116,7 @@ Project layout:
 
 ### Object scanner
 
-The Objects tab scans a single object, for example a table seen in a store: the app guides three rounds around it (chest height, from above, from low down), and the phone or the PC engine builds its model cut out of what surrounds it. On Android phones with ARCore, augmented reality is the only way offered: the phone measures where it is for every photo, so no tape value or printed mat is needed. Other phones use a printed scan mat, whose markers give each photo's position and the scale. A processed object can be placed in any processed space, at its real size, to check whether it fits before buying. See [docs/roadmap.md](docs/roadmap.md).
+The Objects tab scans a single object, for example a table seen in a store: the app guides three rounds around it (chest height, from above, from low down), and the phone or the PC engine builds its model cut out of what surrounds it. On Android phones with ARCore, augmented reality comes first: the phone measures where it is for every photo, so no tape value or printed mat is needed. Small objects, even plain ones, go on a printed scan mat, whose markers give each photo's position and the scale: the mat can turn on a plate in front of a still phone. Phones without AR use the mat for every object. A processed object can be placed in any processed space, at its real size, to check whether it fits before buying. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Security and privacy
 
