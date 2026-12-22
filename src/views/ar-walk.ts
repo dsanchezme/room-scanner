@@ -5,7 +5,7 @@ import { ArSession, type ArNow } from '../ar-session';
 import { analyzePixels, THUMB_H, THUMB_W } from '../quality';
 import { kindOf, WALK_PROFILE } from '../kinds';
 import { planOfTrace } from '../room-trace';
-import { decideWalk, lookOf, plainStreak, WalkCoverage, type WalkBand } from '../walk';
+import { decideWalk, lookOf, plainStreak, WalkCoverage, type WalkBand, type WallNeed } from '../walk';
 import { RoomCoverage, type CoverTarget } from '../wall-coverage';
 import { t } from '../i18n';
 import { $ } from '../html';
@@ -118,7 +118,8 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
   const roomCoverage = trace ? RoomCoverage.of(trace, kindOf(room) === 'outdoor') : null;
   const map = $<HTMLCanvasElement>(root, '.walk-map');
   map.hidden = !roomCoverage;
-  const missing = (): WalkBand | 'wall' | null => (roomCoverage ? bandOf(roomCoverage.missing()) : coverage.missing());
+  const missing = (): WalkBand | WallNeed | null =>
+    roomCoverage ? needOf(roomCoverage, roomCoverage.missing()) : coverage.missing();
   // Surfaces found between photos, kept with the next one.
   const between = new HitCollector();
 
@@ -219,7 +220,9 @@ export async function openArWalk(root: HTMLElement, room: Room, onExit: () => vo
   }
 }
 
-/** What the small plan's coverage asks for, as the walk's guidance words it. */
-function bandOf(target: CoverTarget | null): WalkBand | 'wall' | null {
-  return target === null ? null : target.kind;
+/** What the small plan's coverage asks for, as the walk's guidance words it: a wall's top or bottom when only that is missing. */
+function needOf(coverage: RoomCoverage, target: CoverTarget | null): WalkBand | WallNeed | null {
+  if (target?.kind !== 'wall') return target?.kind ?? null;
+  const gap = coverage.wallGap(target.wall);
+  return gap === 'top' ? 'wallTop' : gap === 'bottom' ? 'wallBottom' : 'wall';
 }

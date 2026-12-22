@@ -738,7 +738,12 @@ const es = {
     'Estas paredes son demasiado lisas: así el escaneo no va a salir. Apunta a esquinas, puertas, muebles o cuadros.',
   'walk.slower': 'Más despacio: camina y gira con calma.',
   'walk.keepWalking': 'Sigue caminando despacio junto a las paredes.',
-  'walk.coverWall': 'Falta la pared marcada en el plano: acércate y fílmala de arriba abajo.',
+  'walk.coverWall':
+    'Falta la pared marcada en el plano: apunta hacia ella y fílmala de arriba abajo, de punta a punta.',
+  'walk.coverWallTop':
+    'Falta la parte de arriba de la pared marcada en el plano: inclina el teléfono hacia arriba y recórrela de punta a punta.',
+  'walk.coverWallBottom':
+    'Falta la parte de abajo de la pared marcada en el plano: inclina el teléfono hacia abajo y recórrela de punta a punta.',
   'walk.map': 'Plano del cuarto: en rojo lo que falta, en verde lo cubierto',
   'walk.lookUp': 'Inclina el teléfono hacia el techo mientras caminas, hasta verlo casi de frente.',
   'walk.lookDown': 'Inclina el teléfono hacia el piso mientras caminas, hasta verlo casi de frente.',
@@ -1696,7 +1701,12 @@ const en: Record<MessageKey, string> = {
     'These walls are too plain: the scan will not work like this. Point at corners, doors, furniture or pictures.',
   'walk.slower': 'Slower: walk and turn calmly.',
   'walk.keepWalking': 'Keep walking slowly along the walls.',
-  'walk.coverWall': 'The wall marked on the plan is missing: go to it and film it from top to bottom.',
+  'walk.coverWall':
+    'The wall marked on the plan is missing: turn to it and film it from top to bottom, from end to end.',
+  'walk.coverWallTop':
+    'The top of the wall marked on the plan is missing: tilt the phone up and pan along it from end to end.',
+  'walk.coverWallBottom':
+    'The bottom of the wall marked on the plan is missing: tilt the phone down and pan along it from end to end.',
   'walk.map': 'Plan of the room: missing parts in red, covered ones in green',
   'walk.lookUp': 'Tilt the phone up at the ceiling as you walk, until you see it almost head on.',
   'walk.lookDown': 'Tilt the phone down at the floor as you walk, until you see it almost head on.',

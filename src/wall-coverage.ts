@@ -14,8 +14,12 @@ import type { SessionTrace } from './room-trace';
  *
  * A cell is seen by a photo when it is inside the picture, in front of the camera and within
  * reach, faced at a fair angle (a wall seen edge on shows little), and no other wall stands in
- * between (L-shaped rooms). Furniture is not known and is not counted as hiding anything. Pure,
- * so every rule is unit tested.
+ * between (L-shaped rooms). Furniture is not known and is not counted as hiding anything.
+ *
+ * In a narrow room (a kitchen 2 m across) a wall a meter away does not fit in the picture: a
+ * phone held level sees only its middle band, so walking along it straight on leaves its top and
+ * bottom unseen however long it goes on. `wallGap` says which of the two is missing, so the walk
+ * can ask to tilt the phone up or down along that wall. Pure, so every rule is unit tested.
  */
 
 export const COVER = {
@@ -47,7 +51,16 @@ export const COVER = {
   ceilingNeed: 0.3,
   /** Height assumed for the cells when the trace has none (meters): only for counting what is seen. */
   assumedHeightM: 2.5,
+  /**
+   * A wall's top (or bottom) third is the gap to point at when at least this share of it is still
+   * unseen while its middle third is mostly seen (at most `gapMiddle` of it unseen).
+   */
+  gapShare: 0.4,
+  gapMiddle: 0.3,
 } as const;
+
+/** The part of a wall still short of photos when it is not the wall as a whole (`wallGap`). */
+export type WallGap = 'top' | 'bottom';
 
 /** A part of the room: one of its walls (wall i from corner i to the next), its floor, or its ceiling. */
 export type CoverTarget = { kind: 'wall'; wall: number } | { kind: 'floor' } | { kind: 'ceiling' };
@@ -57,6 +70,8 @@ interface Surface {
   /** Facing into the room. */
   normal: Vec3;
   cells: Vec3[];
+  /** Walls: each cell's height as a share of the wall's height there (0 at the floor, 1 at the top). */
+  levels?: number[];
   seen: Uint8Array;
   views: number;
   need: number;
@@ -109,15 +124,17 @@ export class RoomCoverage {
       const [ux, uz] = [(b[0] - a[0]) / length, (b[2] - a[2]) / length];
       const normal: Vec3 = [-uz * inward, 0, ux * inward];
       const cells: Vec3[] = [];
+      const levels: number[] = [];
       // A centimeter into the room, so the wall itself is never "in between".
       const [ix, iz] = [normal[0] * 0.01, normal[2] * 0.01];
       for (const s of steps(length, cfg.wallCellM)) {
         const top = topOf(i, s / length);
         for (const h of steps(top, cfg.wallCellM)) {
           cells.push([a[0] + ux * s + ix, floorY + h, a[2] + uz * s + iz]);
+          levels.push(h / top);
         }
       }
-      this.addSurface({ kind: 'wall', wall: i }, normal, cells, cfg.wallViews, cfg.wallNeed, wallCos);
+      this.addSurface({ kind: 'wall', wall: i }, normal, cells, cfg.wallViews, cfg.wallNeed, wallCos, levels);
     }
     const inside = flatCells(corners, cfg.flatCellM);
     this.addSurface(
@@ -147,9 +164,17 @@ export class RoomCoverage {
     }
   }
 
-  private addSurface(target: CoverTarget, normal: Vec3, cells: Vec3[], views: number, need: number, maxCos: number) {
+  private addSurface(
+    target: CoverTarget,
+    normal: Vec3,
+    cells: Vec3[],
+    views: number,
+    need: number,
+    maxCos: number,
+    levels?: number[],
+  ) {
     if (!cells.length) return;
-    this.surfaces.push({ target, normal, cells, seen: new Uint8Array(cells.length), views, need, maxCos });
+    this.surfaces.push({ target, normal, cells, levels, seen: new Uint8Array(cells.length), views, need, maxCos });
   }
 
   /** Counts what a photo taken from `place` sees. */
@@ -239,6 +264,27 @@ export class RoomCoverage {
       if (s && this.share(s.target) < s.need) return s.target;
     }
     return null;
+  }
+
+  /**
+   * Whether what a wall still lacks is its top or its bottom: its middle third mostly seen and
+   * much of its top (or bottom) third not, as a level phone leaves a wall seen from close up. The
+   * larger of the two when both are; null when the wall is missing as a whole, along its length,
+   * or not at all.
+   */
+  wallGap(wall: number): WallGap | null {
+    const s = this.find({ kind: 'wall', wall });
+    if (!s?.levels) return null;
+    const total = [0, 0, 0];
+    const unseen = [0, 0, 0];
+    s.levels.forEach((level, k) => {
+      const third = Math.min(2, Math.floor(level * 3));
+      total[third]++;
+      if (s.seen[k] < s.views) unseen[third]++;
+    });
+    const [bottom, middle, top] = unseen.map((n, i) => (total[i] ? n / total[i] : 0));
+    if (middle > this.cfg.gapMiddle || Math.max(top, bottom) < this.cfg.gapShare) return null;
+    return top >= bottom ? 'top' : 'bottom';
   }
 
   private find(target: CoverTarget): Surface | undefined {

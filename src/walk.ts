@@ -36,6 +36,8 @@ export const WALK = {
 
 export const WALK_BANDS = ['floor', 'walls', 'ceiling'] as const;
 export type WalkBand = (typeof WALK_BANDS)[number];
+/** What a traced room's walk asks for on a wall: all of it, or only its top or its bottom. */
+export type WallNeed = 'wall' | 'wallTop' | 'wallBottom';
 
 /** How far apart two poses are: meters between the cameras and degrees between their directions. */
 export function moveBetween(a: ArPlace, b: ArPlace): { meters: number; degrees: number } {
@@ -103,9 +105,10 @@ export interface WalkInput {
   plainInARow: number;
   /**
    * What most needs photos: a band (`WalkCoverage.missing`), or with a traced room
-   * (`RoomCoverage.missing` in `wall-coverage.ts`) `wall` for the wall shown on the small plan.
+   * (`RoomCoverage.missing` in `wall-coverage.ts`) `wall` for the wall shown on the small plan,
+   * or `wallTop` / `wallBottom` when only its top or its bottom is missing (`wallGap`).
    */
-  missing: WalkBand | 'wall' | null;
+  missing: WalkBand | WallNeed | null;
 }
 
 const wait = (message: MessageKey): GuidanceDecision => ({ shoot: false, message, arrow: null });
@@ -145,6 +148,8 @@ function decideShot(input: WalkInput, cfg: typeof WALK, warning: MessageKey | nu
   if (input.missing === 'floor') return wait('walk.lookDown');
   if (input.missing === 'ceiling') return wait('walk.lookUp');
   if (input.missing === 'wall') return wait('walk.coverWall');
+  if (input.missing === 'wallTop') return wait('walk.coverWallTop');
+  if (input.missing === 'wallBottom') return wait('walk.coverWallBottom');
   if (input.missing === null) return wait('walk.done');
   return wait('walk.keepWalking');
 }
