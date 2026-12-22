@@ -1936,10 +1936,23 @@ progress {
   flex: none;
 }
 /* The photo depth test's last depth map: near light, far dark. */
-.photo-map {
-  width: 54px;
-  height: 120px;
+/* The wall test's last picture over the camera, with where the wall's foot was seen. */
+.photo-shot {
+  width: 72px;
+  height: 160px;
   border-radius: 4px;
+  flex: none;
+}
+/* Each measurement in the wall test's results, with its picture. */
+.wall-shot {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.wall-shot img {
+  width: 108px;
+  height: 240px;
+  border-radius: 6px;
   flex: none;
 }
 .depth-marks {

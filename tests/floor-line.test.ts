@@ -5,6 +5,7 @@ import {
   creaseAt,
   FLOOR_LINE,
   floorHeight,
+  FloorLevel,
   floorPoint,
   footPoints,
   lineDistance,
@@ -78,7 +79,21 @@ function modelMap(place: ArPlace, room: Room, scale = 2.2, shift = 0.7): ValueMa
 }
 
 describe('floorHeight', () => {
-  it('takes the middle height of the hits facing up well below the camera', () => {
+  const up = (y: number) => ({ p: [0, y, -1] as Vec3, n: [0, 1, 0] as Vec3 });
+
+  it('keeps the floor under a bed seen for longer, and ignores stray hits below it', () => {
+    const level = new FloorLevel();
+    level.add([-0.01, 0, 0, 0.01, 0, 0.005, -0.005, 0, 0.01, -0.01, 0, 0, 0.002, -0.002, 0].map(up), HEIGHT);
+    level.add(
+      Array.from({ length: 40 }, (_, i) => up(0.45 + (i % 3) * 0.005)),
+      HEIGHT,
+    );
+    level.add([up(-0.3)], HEIGHT);
+    expect(level.height()!).toBeCloseTo(0, 2);
+    expect(new FloorLevel().height()).toBeNull();
+  });
+
+  it('takes the height of the hits facing up well below the camera', () => {
     const floor = [0.01, -0.01, 0, 0.02, -0.02].map((y) => ({ p: [0, y, -1] as Vec3, n: [0, 1, 0] as Vec3 }));
     const wall = { p: [0, 1, -2] as Vec3, n: [0, 0, 1] as Vec3 };
     const table = { p: [0, 1.2, -1] as Vec3, n: [0, 1, 0] as Vec3 };
@@ -233,9 +248,13 @@ describe('footPoints', () => {
   it('says how many creases were found and cast onto the floor', () => {
     const place = camera(20);
     const map = modelMap(place, { wall: 2 });
-    const { creases, points } = footPoints(map, place, 0);
-    expect(creases).toBe(FLOOR_LINE.columns);
-    expect(points).toHaveLength(FLOOR_LINE.columns);
-    for (const [, z] of points) expect(z).toBeCloseTo(-2, 1);
+    const foot = footPoints(map, place, 0);
+    expect(foot).toHaveLength(FLOOR_LINE.columns);
+    for (const crease of foot) expect(crease.point![1]).toBeCloseTo(-2, 1);
+    // The wall keeps the creases its line went through, and says where they were in the picture.
+    const wall = wallFromFloor(map, place, 0)!;
+    expect(wall.foot.filter((c) => c.kept)).toHaveLength(wall.used);
+    expect(wall.foot[0].x).toBeCloseTo(FLOOR_LINE.fromX, 6);
+    expect(wall.foot[0].y).toBeGreaterThan(0.5);
   });
 });

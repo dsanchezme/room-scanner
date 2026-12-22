@@ -1,5 +1,4 @@
 import { cameraCenter, worldRay, type ArPlace } from './ar';
-import { median } from './depth-probe';
 import { sampleMap, type ValueMap } from './photo-depth';
 import type { SurfaceHit } from './surface';
 
@@ -40,6 +39,11 @@ export const FLOOR_LINE = {
   /** …and it is this far below the camera, at least (meters). */
   floorBelowM: 0.5,
   minFloorHits: 5,
+  /** The floor's heights are counted in steps of this (meters), and each height with those within this. */
+  floorBinM: 0.01,
+  floorWindowM: 0.02,
+  /** The floor is the lowest height with at least this share of the hits of the busiest one. */
+  floorPeakShare: 0.3,
   /** Points of the wall's foot farther than this from the line are left out of it (meters). */
   lineToleranceM: 0.03,
   /** Points the line needs at least. */
@@ -49,14 +53,59 @@ export const FLOOR_LINE = {
 } as const;
 
 /**
- * The floor's height (session space) from surface hits: the middle height of the hits facing up
- * well below the camera. Null with too few.
+ * ARCore's floor height (session space), kept over a whole session: the heights of the hits facing
+ * up well below the camera, counted in centimeter steps. The floor is the lowest height with
+ * plenty of hits (a share of the busiest one), so a bed or a table looked at for a while does not
+ * move it, and a few stray hits below it do not either.
  */
+export class FloorLevel {
+  private readonly counts = new Map<number, number>();
+  private total = 0;
+
+  constructor(private readonly cfg = FLOOR_LINE) {}
+
+  /** Counts the hits that face up and lie well below the camera (`cameraY`, session space). */
+  add(hits: readonly SurfaceHit[], cameraY: number) {
+    for (const h of hits) {
+      if (h.n[1] < this.cfg.floorNormal || h.p[1] > cameraY - this.cfg.floorBelowM) continue;
+      const bin = Math.round(h.p[1] / this.cfg.floorBinM);
+      this.counts.set(bin, (this.counts.get(bin) ?? 0) + 1);
+      this.total++;
+    }
+  }
+
+  /** The floor's height, or null with too few hits yet. */
+  height(): number | null {
+    const cfg = this.cfg;
+    if (this.total < cfg.minFloorHits) return null;
+    const bins = [...this.counts.keys()].sort((a, b) => a - b);
+    const reach = Math.round(cfg.floorWindowM / cfg.floorBinM);
+    const around = (bin: number) => {
+      let count = 0;
+      let sum = 0;
+      for (let k = bin - reach; k <= bin + reach; k++) {
+        const c = this.counts.get(k) ?? 0;
+        count += c;
+        sum += c * k;
+      }
+      return { count, sum };
+    };
+    const support = bins.map((bin) => around(bin).count);
+    const most = Math.max(...support);
+    let i = support.findIndex((s) => s >= Math.max(cfg.minFloorHits, cfg.floorPeakShare * most));
+    if (i < 0) return null;
+    // From the lowest busy height up to the top of its own hill.
+    while (i + 1 < bins.length && bins[i + 1] - bins[i] <= reach && support[i + 1] > support[i]) i++;
+    const { count, sum } = around(bins[i]);
+    return (sum / count) * cfg.floorBinM;
+  }
+}
+
+/** The floor's height from some surface hits (see `FloorLevel`); null with too few. */
 export function floorHeight(hits: readonly SurfaceHit[], cameraY: number, cfg = FLOOR_LINE): number | null {
-  const heights = hits
-    .filter((h) => h.n[1] >= cfg.floorNormal && h.p[1] <= cameraY - cfg.floorBelowM)
-    .map((h) => h.p[1]);
-  return heights.length >= cfg.minFloorHits ? median(heights) : null;
+  const level = new FloorLevel(cfg);
+  level.add(hits, cameraY);
+  return level.height();
 }
 
 /** The sums over a run of samples that a straight-line fit needs. */
@@ -135,6 +184,8 @@ export interface FloorWall {
   used: number;
   /** The wall's foot on the floor (session space: x and z). */
   line: FloorLine;
+  /** Where the creases were in the picture, and which the line kept: to see what was found. */
+  foot: FootCrease[];
 }
 
 /**
@@ -143,7 +194,8 @@ export interface FloorWall {
  * (every pair proposes one), then fitted to those points. Null when too few agree.
  */
 export function wallFromFloor(map: ValueMap, place: ArPlace, floorY: number, cfg = FLOOR_LINE): FloorWall | null {
-  const { creases, points } = footPoints(map, place, floorY, cfg);
+  const foot = footPoints(map, place, floorY, cfg);
+  const points = foot.flatMap((c) => (c.point ? [c.point] : []));
   let best: [number, number][] = [];
   for (let i = 0; i < points.length; i++) {
     for (let j = i + 1; j < points.length; j++) {
@@ -157,30 +209,39 @@ export function wallFromFloor(map: ValueMap, place: ArPlace, floorY: number, cfg
   const line = fitLine(best);
   const center = cameraCenter(place);
   const straightM = Math.sqrt(best.reduce((s, p) => s + offset(line, p) ** 2, 0) / best.length);
-  return { distanceM: Math.abs(offset(line, [center[0], center[2]])), straightM, creases, used: best.length, line };
+  for (const crease of foot) crease.kept = crease.point !== null && best.includes(crease.point);
+  return {
+    distanceM: Math.abs(offset(line, [center[0], center[2]])),
+    straightM,
+    creases: foot.length,
+    used: best.length,
+    line,
+    foot,
+  };
+}
+
+/** A crease found down one column of the picture: where (shares of its width and height), and its point on the floor. */
+export interface FootCrease {
+  x: number;
+  y: number;
+  /** Where it meets the floor (session space: x and z); null when its ray does not. */
+  point: [number, number] | null;
+  /** The wall's line went through it. */
+  kept: boolean;
 }
 
 /**
- * The creases found down the picture's columns, and those of them cast onto the floor as points
- * of the wall's foot (session space: x and z). Also tells why a wall was not found.
+ * The creases found down the picture's columns, each cast onto the floor as a point of the wall's
+ * foot (session space: x and z). Also tells why a wall was not found.
  */
-export function footPoints(
-  map: ValueMap,
-  place: ArPlace,
-  floorY: number,
-  cfg = FLOOR_LINE,
-): { creases: number; points: [number, number][] } {
-  const points: [number, number][] = [];
-  let creases = 0;
+export function footPoints(map: ValueMap, place: ArPlace, floorY: number, cfg = FLOOR_LINE): FootCrease[] {
+  const foot: FootCrease[] = [];
   for (let c = 0; c < cfg.columns; c++) {
     const x = cfg.fromX + ((cfg.toX - cfg.fromX) * c) / (cfg.columns - 1);
     const y = creaseAt(map, x, cfg);
-    if (y === null) continue;
-    creases++;
-    const point = floorPoint(place, floorY, x, y, cfg);
-    if (point) points.push(point);
+    if (y !== null) foot.push({ x, y, point: floorPoint(place, floorY, x, y, cfg), kept: false });
   }
-  return { creases, points };
+  return foot;
 }
 
 /**
