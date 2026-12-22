@@ -458,6 +458,9 @@ const es = {
   'wallTest.lastTape':
     'Medición {n}: la marca de {meters} m queda a {cm} cm de la pared · recta ±{straight} cm ({used} de {columns} columnas) · {seconds} s',
   'wallTest.result.measure': 'Medición {n}',
+  'wallTest.result.miss': 'Medición sin pared',
+  'wallTest.shotsKey':
+    'En cada foto, los puntos son donde se vio el pie de la pared: verdes los que usó la línea, naranjas los que dejó fuera, rojos los que no caen en el suelo. Arriba de la línea punteada no se busca.',
   'wallTest.markError': 'error a {meters} m: {cm} cm',
   'wallTest.noTape': 'sin cinta',
   'wallTest.straight': 'recta ±{cm} cm',
@@ -1520,6 +1523,9 @@ const en: Record<MessageKey, string> = {
   'wallTest.lastTape':
     'Measurement {n}: the {meters} m mark is {cm} cm from the wall · straight to ±{straight} cm ({used} of {columns} columns) · {seconds} s',
   'wallTest.result.measure': 'Measurement {n}',
+  'wallTest.result.miss': 'Measurement without a wall',
+  'wallTest.shotsKey':
+    "In each photo, the dots are where the wall's foot was seen: green the ones the line used, orange the ones it left out, red the ones that do not land on the floor. Nothing above the dashed line is searched.",
   'wallTest.markError': 'error at {meters} m: {cm} cm',
   'wallTest.noTape': 'no tape',
   'wallTest.straight': 'straight to ±{cm} cm',

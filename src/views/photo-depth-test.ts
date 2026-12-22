@@ -1,8 +1,9 @@
+import type { ArPlace } from '../ar';
 import { ArSession } from '../ar-session';
 import { DepthModel, MODEL_BYTES } from '../depth-model';
 import {
   checkWalls,
-  floorHeight,
+  FloorLevel,
   FLOOR_LINE,
   floorPoint,
   footPoints,
@@ -10,13 +11,13 @@ import {
   wallFromFloor,
   wallTestStep,
   type FloorWall,
+  type FootCrease,
   type TapeMark,
 } from '../floor-line';
 import { $ } from '../html';
 import { t, type MessageKey } from '../i18n';
-import { PHOTO_DEPTH, photoMark, sampleMap, type PhotoMarkSummary, type ValueMap } from '../photo-depth';
+import { PHOTO_DEPTH, photoMark, type PhotoMarkSummary } from '../photo-depth';
 import { href } from '../router';
-import type { SurfaceHit } from '../surface';
 import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 
 /**
@@ -32,13 +33,13 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 
 /** The step is rewritten this often (ms). */
 const SHOW_MS = 300;
-/** Floor hits kept from the session's frames for ARCore's floor height, the latest ones. */
-const FLOOR_HITS_KEPT = 2000;
 /** The steps shown before the test starts. */
 const PREP_STEPS = ['wallTest.prep.1', 'wallTest.prep.2', 'wallTest.prep.3', 'wallTest.prep.4'] as const;
 
 /** One wall measurement: the wall found from its foot, and the photo's own depth for the record. */
 interface WallMeasure {
+  /** Where the camera was. */
+  place: ArPlace;
   floorY: number;
   floor: FloorWall;
   photo: PhotoMarkSummary;
@@ -52,15 +53,23 @@ interface TapeTaken extends TapeMark {
 /** A measurement that found no wall, and why: for the copied numbers. */
 interface Miss {
   reason: 'noFloor' | 'noWall' | 'failed';
-  /** For `noWall`: the columns with a crease, and the points of the wall's foot cast from them. */
-  creases?: number;
-  points?: number;
+  place?: ArPlace;
+  /** For `noWall`: the creases found in the picture, and where they met the floor. */
+  foot?: FootCrease[];
+}
+
+/** A measured picture with where the wall's foot was seen, shown in the results (not copied: it is a photo). */
+interface Shot {
+  /** The measurement it belongs to (from 0), or null when it found no wall. */
+  wall: number | null;
+  url: string;
 }
 
 interface Outcome {
   tape: TapeTaken[];
   walls: WallMeasure[];
   misses: Miss[];
+  shots: Shot[];
 }
 
 export async function showPhotoDepthTest(app: HTMLElement) {
@@ -76,7 +85,7 @@ export async function showPhotoDepthTest(app: HTMLElement) {
         <div class="ar-reticle" aria-hidden="true"></div>
         <p class="ar-step" data-role="step" aria-live="polite"></p>
         <div class="depth-live">
-          <canvas class="photo-map" width="45" height="100" aria-hidden="true" hidden></canvas>
+          <canvas class="photo-shot" width="${PHOTO_DEPTH.inputWidth}" height="${PHOTO_DEPTH.inputHeight}" aria-hidden="true" hidden></canvas>
           <p class="small" data-role="last"></p>
         </div>
         <div class="actions-row">
@@ -147,22 +156,22 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
   const overlay = $(app, '#photo-overlay');
   const stepLine = $(app, '[data-role=step]');
   const last = $(app, '[data-role=last]');
-  const canvas = $<HTMLCanvasElement>(app, '.photo-map');
+  const canvas = $<HTMLCanvasElement>(app, '.photo-shot');
   const tapeButton = $<HTMLButtonElement>(app, '[data-act=tape]');
   const wallButton = $<HTMLButtonElement>(app, '[data-act=wall]');
   overlay.hidden = false;
   const ar = await ArSession.start(overlay);
   ar.trackSurfaces();
-  const outcome: Outcome = { tape: [], walls: [], misses: [] };
+  const outcome: Outcome = { tape: [], walls: [], misses: [], shots: [] };
   let busy = false;
   let shown = 0;
-  // The floor seen while walking, not only in the measured frame: its height is ARCore's best.
-  const floorHits: SurfaceHit[] = [];
+  // The floor seen during the whole session, not only in the measured frame: its height is ARCore's best.
+  const level = new FloorLevel();
 
   /** ARCore's floor height now: from the floor seen so far, below where the camera is. */
   const floorNow = () => {
     const place = ar.now?.place;
-    return place ? floorHeight(floorHits, place.view[13]) : null;
+    return place ? level.height() : null;
   };
   const show = () => {
     const step = wallTestStep({
@@ -179,8 +188,8 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
   };
   show();
   ar.onFrame = () => {
-    for (const hit of ar.surfaceHits) if (hit.n[1] >= FLOOR_LINE.floorNormal) floorHits.push(hit);
-    if (floorHits.length > FLOOR_HITS_KEPT) floorHits.splice(0, floorHits.length - FLOOR_HITS_KEPT);
+    const place = ar.now?.place;
+    if (place) level.add(ar.surfaceHits, place.view[13]);
     const now = performance.now();
     if (now - shown < SHOW_MS) return;
     shown = now;
@@ -237,17 +246,20 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
         throw error;
       }
       const { map, seconds } = run;
-      drawMap(canvas, map);
-      canvas.hidden = false;
-      const floorY = floorHeight([...floorHits, ...shot.surface], shot.place.view[13]);
+      const place = shot.place;
+      const floorY = level.height();
       if (floorY === null) {
-        outcome.misses.push({ reason: 'noFloor' });
+        outcome.misses.push({ reason: 'noFloor', place });
         return tell('wallTest.noFloor', {}, true);
       }
-      const floor = wallFromFloor(map, shot.place, floorY);
+      const floor = wallFromFloor(map, place, floorY);
+      // The picture with where the wall's foot was seen, now and in the results.
+      const foot = floor?.foot ?? footPoints(map, place, floorY);
+      drawShot(canvas, shot.pixels, foot);
+      canvas.hidden = false;
+      outcome.shots.push({ wall: floor ? outcome.walls.length : null, url: canvas.toDataURL('image/jpeg', 0.8) });
       if (!floor) {
-        const { creases, points } = footPoints(map, shot.place, floorY);
-        outcome.misses.push({ reason: 'noWall', creases, points: points.length });
+        outcome.misses.push({ reason: 'noWall', place, foot });
         return tell('wallTest.noWall', {}, true);
       }
       const photo = photoMark(
@@ -257,7 +269,7 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
         null,
         seconds,
       );
-      outcome.walls.push({ floorY, floor, photo });
+      outcome.walls.push({ place, floorY, floor, photo });
       const values = {
         n: outcome.walls.length,
         straight: cm(floor.straightM),
@@ -279,28 +291,39 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
   return outcome;
 }
 
-/** The model's map as a small picture: near light, far dark (its values are an inverse depth). */
-function drawMap(canvas: HTMLCanvasElement, map: ValueMap) {
+/** Dot colors: a crease the wall's line kept, one it left out, one whose ray missed the floor. */
+const KEPT = '#3ddc84';
+const LEFT_OUT = '#ffb020';
+const NO_FLOOR = '#ff4d4d';
+
+/**
+ * The measured picture with a dot where each column's crease was seen, and a dashed line where
+ * the search starts (nothing above it is looked at): what the wall's foot was taken to be.
+ */
+function drawShot(canvas: HTMLCanvasElement, pixels: Uint8ClampedArray, foot: readonly FootCrease[]) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < map.data.length; i++) {
-    min = Math.min(min, map.data[i]);
-    max = Math.max(max, map.data[i]);
+  const { width, height } = canvas;
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+  ctx.setLineDash([8, 6]);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, FLOOR_LINE.fromY * height);
+  ctx.lineTo(width, FLOOR_LINE.fromY * height);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  for (const crease of foot) {
+    ctx.fillStyle = crease.kept ? KEPT : crease.point ? LEFT_OUT : NO_FLOOR;
+    ctx.strokeStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(crease.x * width, crease.y * height, 7, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
   }
-  const image = ctx.createImageData(canvas.width, canvas.height);
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      const v = sampleMap(map, (x + 0.5) / canvas.width, (y + 0.5) / canvas.height);
-      const shade = Math.round((255 * (v - min)) / (max - min || 1));
-      image.data.set([shade, shade, shade, 255], (y * canvas.width + x) * 4);
-    }
-  }
-  ctx.putImageData(image, 0, 0);
 }
 
-function showResult(app: HTMLElement, { tape, walls, misses }: Outcome) {
+function showResult(app: HTMLElement, { tape, walls, misses, shots }: Outcome) {
   const check = checkWalls(
     walls.map((w) => w.floor.line),
     tape,
@@ -328,9 +351,18 @@ function showResult(app: HTMLElement, { tape, walls, misses }: Outcome) {
             .join(' · ')
         : t('wallTest.noTape');
       const straight = t('wallTest.straight', { cm: cm(wall.floor.straightM) });
-      return `<li><strong>${t('wallTest.result.measure', { n: i + 1 })}</strong>
-        <span class="muted small">${errors} · ${straight}</span></li>`;
+      const shot = shots.find((s) => s.wall === i);
+      return `<li class="wall-shot">${shot ? `<img src="${shot.url}" alt="">` : ''}
+        <p><strong>${t('wallTest.result.measure', { n: i + 1 })}</strong>
+        <span class="muted small">${errors} · ${straight}</span></p></li>`;
     })
+    .join('');
+  const missed = shots
+    .filter((s) => s.wall === null)
+    .map(
+      (s) => `<li class="wall-shot"><img src="${s.url}" alt="">
+        <p><strong>${t('wallTest.result.miss')}</strong></p></li>`,
+    )
     .join('');
   const lines = [
     check.spreadM !== null && check.angleSpreadDeg !== null
@@ -347,6 +379,8 @@ function showResult(app: HTMLElement, { tape, walls, misses }: Outcome) {
       <h2 class="section-label">${t('arTest.result.title')}</h2>
       <div class="card">
         ${walls.length ? `<ol class="depth-marks">${rows}</ol>${lines}` : `<p>${t('wallTest.noWalls')}</p>`}
+        ${missed ? `<ol class="depth-marks">${missed}</ol>` : ''}
+        ${shots.length ? `<p class="muted small">${t('wallTest.shotsKey')}</p>` : ''}
         <p><strong>${t(`wallTest.verdict.${check.verdict}`)}</strong></p>
         <button class="secondary" data-act="copy">${t('arTest.copy')}</button>
       </div>
