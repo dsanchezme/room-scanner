@@ -52,6 +52,7 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
         <label class="card send-card"><span class="grow"><strong>${t('settings.dev.on')}</strong><span class="muted small">${t('settings.dev.hint')}</span></span>
           <input type="checkbox" class="switch" data-act="dev" ${isDeveloper() ? 'checked' : ''}></label>
         ${isDeveloper() ? `<a class="card send-card" href="${href({ name: 'arTest' })}"><strong class="grow">${t('settings.arTest')}</strong>${icons.chevron()}</a>` : ''}
+        ${isDeveloper() ? `<a class="card send-card" href="${href({ name: 'photoDepthTest' })}"><strong class="grow">${t('settings.photoDepthTest')}</strong>${icons.chevron()}</a>` : ''}
       </details>
       <p class="about">${t('settings.about')}</p>
       <p class="about" data-role="build">${t('settings.build', {

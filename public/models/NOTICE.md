@@ -39,3 +39,12 @@
 They run with MediaPipe Tasks for Web (`@mediapipe/tasks-vision` 0.10.35, Apache License 2.0), whose WebAssembly is also served by the app. That version is pinned on purpose: later versions report usage statistics to Google.
 
 They all run entirely on the user's device; no photo is sent anywhere.
+
+## depth-anything-v2-small-uint8.part0, .part1
+
+- **What:** Depth Anything V2 Small, a monocular depth model: from one photo it gives each pixel a value that orders it from near to far (a relative inverse depth). The photo depth test (`src/views/photo-depth-test.ts`, `src/depth-worker.ts`) fits those values to ARCore's hit tests to measure in meters, on phones whose ARCore gives no depth.
+- **Authors:** Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao, Xiaogang Xu, Jiashi Feng and Hengshuang Zhao, "Depth Anything V2", NeurIPS 2024. Original weights: https://github.com/DepthAnything/Depth-Anything-V2
+- **License:** Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The Small model is Apache-2.0 per the authors' README; the Base, Large and Giant models are CC-BY-NC-4.0 and are not used.
+- **This file:** the 8-bit quantized ONNX export by the onnx-community on Hugging Face, https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_uint8.onnx, unchanged, cut in two parts (Cloudflare Pages serves files up to 25 MiB). The app joins the parts in order and checks the result's SHA-256 before using it.
+- **SHA-256 (joined):** `fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d`
+- **Size (joined):** 27,258,801 bytes.

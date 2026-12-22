@@ -1906,6 +1906,13 @@ progress {
   border-radius: 4px;
   flex: none;
 }
+/* The photo depth test's last depth map: near light, far dark. */
+.photo-map {
+  width: 54px;
+  height: 120px;
+  border-radius: 4px;
+  flex: none;
+}
 .depth-marks {
   list-style: none;
   padding: 0;

@@ -13,6 +13,7 @@
  *   #/draw-floor/<id>/<f>     drawing floor f of project id room by room, in one AR walk (full screen)
  *   #/pc                      process captures on this PC (engine, Drive, models)
  *   #/ar-test                 test of the phone's AR tracking (from Settings)
+ *   #/photo-depth-test        test of depth measured from photos (from Settings)
  *   #/capture/<id>            guided capture (full screen)
  *   #/objects  #/measure  #/settings   the other tabs
  *
@@ -32,6 +33,7 @@ export type Route =
   | { name: 'drawPlan'; id: string }
   | { name: 'pc' }
   | { name: 'arTest' }
+  | { name: 'photoDepthTest' }
   | { name: 'capture'; id: string }
   | { name: 'objects' }
   | { name: 'measure' }
@@ -73,6 +75,8 @@ export function parseRoute(hash: string): Route {
       return { name: view };
     case 'ar-test':
       return { name: 'arTest' };
+    case 'photo-depth-test':
+      return { name: 'photoDepthTest' };
   }
   return { name: 'projects' };
 }
@@ -104,6 +108,8 @@ export function href(route: Route): string {
       return `#/draw-plan/${e(route.id)}`;
     case 'arTest':
       return '#/ar-test';
+    case 'photoDepthTest':
+      return '#/photo-depth-test';
     default:
       return `#/${route.name}`;
   }
@@ -122,6 +128,7 @@ export function tabOf(route: Route): Tab | null {
       return route.name;
     case 'pc':
     case 'arTest':
+    case 'photoDepthTest':
       return 'settings';
     default:
       return 'projects';

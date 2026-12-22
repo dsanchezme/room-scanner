@@ -94,6 +94,9 @@ Project layout:
 | `src/anchor-follow.ts`           | Pure: a traced outline kept on its AR anchors                  |
 | `src/wall-finder.ts`             | Pure: walls and corners found from AR hits while tracing       |
 | `src/depth-probe.ts`             | Pure: the AR test's numbers for ARCore's depth                 |
+| `src/photo-depth.ts`             | Pure: depth from a photo, fitted to AR hit tests, in meters    |
+| `src/depth-model.ts`             | Downloads and checks the depth model; runs it in a worker      |
+| `src/depth-worker.ts`            | The depth model (Depth Anything V2 Small) in ONNX Runtime Web  |
 | `src/plan-columns.ts`            | Pure: a column's footprint from one, two or three taps         |
 | `src/plan-export.ts`             | Pure: a floor plan as SVG and DXF                              |
 | `src/floor-join.ts`              | Pure: a floor's rooms in one plan, by walk or by shared doors  |
@@ -155,4 +158,4 @@ Only the setup built by GitHub Actions from this repository's `main` branch is s
 
 ## License
 
-Copyright (c) 2026 dsanchezme. Licensed under the [GNU General Public License v3.0](LICENSE): you may use, study, change and share this code, but any changed version you distribute must also be published under GPL-3.0 with its source. The engine downloads [COLMAP](https://github.com/colmap/colmap) and [OpenMVS](https://github.com/cdcseacave/openMVS) from their official releases; they keep their own licenses. The scan mat's marker detector is [js-aruco2](https://github.com/damianofalcioni/js-aruco2) (MIT), kept in `src/vendor/js-aruco2`. Processing on the phone bundles [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT) and the U²-Net small model (`public/models/u2netp.onnx`, Apache-2.0); see [public/models/NOTICE.md](public/models/NOTICE.md).
+Copyright (c) 2026 dsanchezme. Licensed under the [GNU General Public License v3.0](LICENSE): you may use, study, change and share this code, but any changed version you distribute must also be published under GPL-3.0 with its source. The engine downloads [COLMAP](https://github.com/colmap/colmap) and [OpenMVS](https://github.com/cdcseacave/openMVS) from their official releases; they keep their own licenses. The scan mat's marker detector is [js-aruco2](https://github.com/damianofalcioni/js-aruco2) (MIT), kept in `src/vendor/js-aruco2`. Processing on the phone bundles [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT), the U²-Net small model (`public/models/u2netp.onnx`, Apache-2.0) and Depth Anything V2 Small (`public/models/depth-anything-v2-small-uint8.part*`, Apache-2.0); see [public/models/NOTICE.md](public/models/NOTICE.md).
