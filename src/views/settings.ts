@@ -7,7 +7,7 @@ import { href } from '../router';
 import { formatBytes } from '../format';
 import { needsDriveOrganizing, organizeDrive } from './upload-status';
 import { ensureSync, syncState } from './sync-runner';
-import { formatDateTime } from './common';
+import { formatDate, formatDateTime } from './common';
 import { renderEngineGoogle } from './engine-google';
 import { engineKnown, probeEngine } from './pc-runner';
 
@@ -54,6 +54,11 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
         ${isDeveloper() ? `<a class="card send-card" href="${href({ name: 'arTest' })}"><strong class="grow">${t('settings.arTest')}</strong>${icons.chevron()}</a>` : ''}
       </details>
       <p class="about">${t('settings.about')}</p>
+      <p class="about" data-role="build">${t('settings.build', {
+        version: __APP_VERSION__,
+        commit: __APP_BUILD__.commit,
+        date: formatDate(__APP_BUILD__.time),
+      })}</p>
     </main>`,
   );
 

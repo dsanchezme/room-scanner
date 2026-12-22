@@ -1,11 +1,29 @@
+import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
+/**
+ * The commit this build comes from, so Settings can show which build the phone runs: Cloudflare
+ * Pages gives it in an environment variable; elsewhere git is asked; 'dev' when neither knows.
+ */
+function buildCommit(): string {
+  const fromPages = process.env.CF_PAGES_COMMIT_SHA;
+  if (fromPages) return fromPages.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return 'dev';
+  }
+}
+
 export default defineConfig({
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_BUILD__: JSON.stringify({ commit: buildCommit(), time: Date.now() }),
+  },
   // The phone-processing worker imports ONNX Runtime, which needs ES module workers.
   worker: { format: 'es' },
   // three.js (~640 kB) is its own chunk, loaded only when a 3D model is shown.

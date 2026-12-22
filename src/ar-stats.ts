@@ -19,7 +19,15 @@ export interface ArSummary {
   frames: number;
   /** Frames per second. */
   fps: number;
-  /** Share of frames with a real position (not lost, not guessed). */
+  /**
+   * Seconds from the first frame until the phone first knew where it was: ARCore needs a moment
+   * (and some motion) to start. Null when it never did.
+   */
+  startSeconds: number | null;
+  /**
+   * Share of frames with a real position (not lost, not guessed), counted from the first one:
+   * the start is reported apart, since it is a wait before scanning, not tracking that failed.
+   */
   trackedShare: number;
   /** Times tracking was lost after being good. */
   losses: number;
@@ -49,6 +57,7 @@ export class ArStats {
   summary(): ArSummary {
     const s = this.samples;
     const seconds = s.length > 1 ? (s[s.length - 1].time - s[0].time) / 1000 : 0;
+    const first = s.findIndex((sample) => sample.position != null && !sample.emulated);
     let tracked = 0;
     let losses = 0;
     let path = 0;
@@ -72,7 +81,8 @@ export class ArStats {
       seconds,
       frames: s.length,
       fps: seconds > 0 ? (s.length - 1) / seconds : 0,
-      trackedShare: s.length ? tracked / s.length : 0,
+      startSeconds: first < 0 ? null : (s[first].time - s[0].time) / 1000,
+      trackedShare: first < 0 ? 0 : tracked / (s.length - first),
       losses,
       pathMeters: path,
       largestJumpMeters: largestJump,

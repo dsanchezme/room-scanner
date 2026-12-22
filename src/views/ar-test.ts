@@ -250,6 +250,7 @@ function drawDepth(canvas: HTMLCanvasElement, depths: readonly number[]) {
 function showResult(app: HTMLElement, { summary, camera, features, depth }: Outcome) {
   const verdict = arVerdict(summary, camera);
   const rows: [string, string][] = [
+    [t('arTest.row.start'), summary.startSeconds === null ? '—' : `${summary.startSeconds.toFixed(1)} s`],
     [t('arTest.row.tracked'), `${Math.round(summary.trackedShare * 100)} %`],
     [t('arTest.row.fps'), summary.fps.toFixed(0)],
     [t('arTest.row.camera'), camera ? `${camera.width} × ${camera.height}` : t('arTest.row.cameraNone')],
