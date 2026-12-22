@@ -95,6 +95,7 @@ Project layout:
 | `src/wall-finder.ts`             | Pure: walls and corners found from AR hits while tracing       |
 | `src/depth-probe.ts`             | Pure: the AR test's numbers for ARCore's depth                 |
 | `src/photo-depth.ts`             | Pure: depth from a photo, fitted to AR hit tests, in meters    |
+| `src/floor-line.ts`              | Pure: a wall found where it meets ARCore's floor in a photo    |
 | `src/depth-model.ts`             | Downloads and checks the depth model; runs it in a worker      |
 | `src/depth-worker.ts`            | The depth model (Depth Anything V2 Small) in ONNX Runtime Web  |
 | `src/plan-columns.ts`            | Pure: a column's footprint from one, two or three taps         |

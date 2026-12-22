@@ -2,25 +2,20 @@ import { worldRay } from '../ar';
 import { ArSession } from '../ar-session';
 import { DepthModel, MODEL_BYTES } from '../depth-model';
 import { depthVerdict, tapeError } from '../depth-probe';
+import { floorAsMark, floorHeight, FLOOR_LINE, wallFromFloor, type PhotoTestMark } from '../floor-line';
 import { $ } from '../html';
 import { t } from '../i18n';
-import {
-  hitInPhoto,
-  PHOTO_DEPTH,
-  photoMark,
-  photoTestStep,
-  sampleMap,
-  type PhotoMarkSummary,
-  type ValueMap,
-} from '../photo-depth';
+import { hitInPhoto, PHOTO_DEPTH, photoMark, photoTestStep, sampleMap, type ValueMap } from '../photo-depth';
 import { href } from '../router';
+import type { SurfaceHit } from '../surface';
 import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 
 /**
  * A test of depth measured from photos, for phones whose ARCore gives no depth: in an AR session
  * the user stands still facing a wall at about 1, 2 and 3 meters and taps Measure; the camera
  * picture goes through the depth model (`depth-model.ts`, on the phone) and is put in meters with
- * the AR hit tests of the same frame (`photo-depth.ts`). Then the user types the tape's distance
+ * the AR hit tests of the same frame (`photo-depth.ts`), and the wall is also found where it meets
+ * ARCore's floor (`floor-line.ts`), which needs no depth scale. Then the user types the tape's distance
  * for each mark and sees the error, the time the model took, and a verdict. Nothing is recorded
  * or sent; the numbers stay on the screen until copied. Thin: the numbers are worked out in
  * `photo-depth.ts` and `depth-probe.ts`.
@@ -28,6 +23,8 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 
 /** The step is rewritten this often (ms). */
 const SHOW_MS = 300;
+/** Floor hits kept from the session's frames for ARCore's floor height, the latest ones. */
+const FLOOR_HITS_KEPT = 2000;
 /** The steps shown before the test starts. */
 const PREP_STEPS = ['photoTest.prep.1', 'photoTest.prep.2', 'photoTest.prep.3', 'photoTest.prep.4'] as const;
 
@@ -105,7 +102,7 @@ export async function showPhotoDepthTest(app: HTMLElement) {
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
 
 /** Runs one session until the user finishes it; returns the marks measured. */
-async function runTest(app: HTMLElement, model: DepthModel): Promise<PhotoMarkSummary[]> {
+async function runTest(app: HTMLElement, model: DepthModel): Promise<PhotoTestMark[]> {
   const overlay = $(app, '#photo-overlay');
   const stepLine = $(app, '[data-role=step]');
   const last = $(app, '[data-role=last]');
@@ -114,9 +111,11 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<PhotoMarkSu
   overlay.hidden = false;
   const ar = await ArSession.start(overlay);
   ar.trackSurfaces();
-  const marks: PhotoMarkSummary[] = [];
+  const marks: PhotoTestMark[] = [];
   let measuring = false;
   let shown = 0;
+  // The floor seen while walking, not only in the measured frame: its height is ARCore's best.
+  const floorHits: SurfaceHit[] = [];
 
   const show = () => {
     const step = photoTestStep(ar.now !== null, marks.length, measuring);
@@ -125,6 +124,8 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<PhotoMarkSu
   };
   show();
   ar.onFrame = () => {
+    for (const hit of ar.surfaceHits) if (hit.n[1] >= FLOOR_LINE.floorNormal) floorHits.push(hit);
+    if (floorHits.length > FLOOR_HITS_KEPT) floorHits.splice(0, floorHits.length - FLOOR_HITS_KEPT);
     const now = performance.now();
     if (now - shown < SHOW_MS) return;
     shown = now;
@@ -144,13 +145,18 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<PhotoMarkSu
         ]);
         const hitM = hit ? (hitInPhoto(shot.place, hit)?.depthM ?? null) : null;
         const { map, seconds } = await model.run(shot.pixels, shot.width, shot.height);
-        const mark = photoMark(
-          map,
-          shot.place,
-          shot.surface.map((h) => h.p),
-          hitM,
-          seconds,
-        );
+        const floorY = floorHeight([...floorHits, ...shot.surface], shot.place.view[13]);
+        const mark: PhotoTestMark = {
+          ...photoMark(
+            map,
+            shot.place,
+            shot.surface.map((h) => h.p),
+            hitM,
+            seconds,
+          ),
+          floorY,
+          floor: floorY === null ? null : wallFromFloor(map, shot.place, floorY),
+        };
         marks.push(mark);
         drawMap(canvas, map);
         canvas.hidden = false;
@@ -175,17 +181,26 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<PhotoMarkSu
 /** A distance in whole centimeters, or a dash for none. */
 const cmOrDash = (m: number | null) => (m === null ? '—' : String(Math.round(m * 100)));
 
-/** One mark's numbers in a line. */
-function markValues(mark: PhotoMarkSummary): string {
-  return t('photoTest.markValues', {
+/** Centimeters with one decimal, or a dash for none. */
+const cmTenths = (m: number | null) => (m === null ? '—' : (m * 100).toFixed(1));
+
+/** One mark's numbers: the photo's way, the floor's way, and the model's time. */
+function markValues(mark: PhotoTestMark): string {
+  const photo = t('photoTest.photoValues', {
     depth: cmOrDash(mark.depthM),
-    hit: cmOrDash(mark.hitM),
-    flat: mark.flatM === null ? '—' : (mark.flatM * 100).toFixed(1),
+    flat: cmTenths(mark.flatM),
     used: mark.hitsUsed,
     found: mark.hitsFound,
-    fit: mark.fitMode ? t(`photoTest.fit.${mark.fitMode}`) : t('photoTest.fit.none'),
-    seconds: mark.modelSeconds.toFixed(1),
   });
+  const floor = mark.floor
+    ? t('photoTest.floorValues', {
+        depth: cmOrDash(mark.floor.distanceM),
+        straight: cmTenths(mark.floor.straightM),
+        used: mark.floor.used,
+        columns: FLOOR_LINE.columns,
+      })
+    : t(mark.floorY === null ? 'photoTest.floorNone' : 'photoTest.floorNoLine');
+  return t('photoTest.markValues', { photo, floor, seconds: mark.modelSeconds.toFixed(1) });
 }
 
 /** The model's map as a small picture: near light, far dark (its values are an inverse depth). */
@@ -209,9 +224,10 @@ function drawMap(canvas: HTMLCanvasElement, map: ValueMap) {
   ctx.putImageData(image, 0, 0);
 }
 
-function showResult(app: HTMLElement, marks: PhotoMarkSummary[]) {
+function showResult(app: HTMLElement, marks: PhotoTestMark[]) {
   const tapes: (number | null)[] = marks.map(() => null);
   const pairs = () => marks.map((mark, i) => ({ mark, tapeCm: tapes[i] }));
+  const floorPairs = () => marks.map((mark, i) => ({ mark: floorAsMark(mark), tapeCm: tapes[i] }));
   const report = () =>
     JSON.stringify(
       {
@@ -221,6 +237,7 @@ function showResult(app: HTMLElement, marks: PhotoMarkSummary[]) {
         marks,
         tapesCm: tapes,
         verdict: depthVerdict(pairs()),
+        floorVerdict: depthVerdict(floorPairs()),
         userAgent: navigator.userAgent,
       },
       null,
@@ -240,22 +257,31 @@ function showResult(app: HTMLElement, marks: PhotoMarkSummary[]) {
     <section class="group">
       <h2 class="section-label">${t('arTest.result.title')}</h2>
       <div class="card">
-        ${marks.length ? `<ol class="depth-marks">${list}</ol><p><strong data-role="verdict"></strong></p>` : `<p>${t('photoTest.noMarks')}</p>`}
+        ${marks.length ? `<ol class="depth-marks">${list}</ol><p data-role="verdict"></p><p data-role="floor-verdict"></p>` : `<p>${t('photoTest.noMarks')}</p>`}
         <button class="secondary" data-act="copy">${t('arTest.copy')}</button>
       </div>
     </section>`;
   if (marks.length) {
     const verdict = $(app, '[data-role=verdict]');
-    const showVerdict = () => (verdict.textContent = t(`arTest.depth.verdict.${depthVerdict(pairs())}`));
+    const floorVerdict = $(app, '[data-role=floor-verdict]');
+    const showVerdict = () => {
+      verdict.textContent = t('photoTest.verdict.photo', {
+        verdict: t(`arTest.depth.verdict.${depthVerdict(pairs())}`),
+      });
+      floorVerdict.textContent = t('photoTest.verdict.floor', {
+        verdict: t(`arTest.depth.verdict.${depthVerdict(floorPairs())}`),
+      });
+    };
     showVerdict();
     app.querySelectorAll<HTMLInputElement>('input[data-mark]').forEach((input) => {
       input.addEventListener('input', () => {
         const i = Number(input.dataset.mark);
         const value = input.value.trim() ? Number(input.value) : NaN;
         tapes[i] = Number.isFinite(value) && value > 0 ? value : null;
-        const error = tapeError(marks[i], tapes[i]);
+        const photo = tapeError(marks[i], tapes[i]);
+        const floor = tapeError(floorAsMark(marks[i]), tapes[i]);
         $(app, `[data-error="${i}"]`).textContent =
-          error === null ? '' : t('arTest.depth.error', { cm: (error * 100).toFixed(1) });
+          tapes[i] === null ? '' : t('photoTest.errors', { photo: cmTenths(photo), floor: cmTenths(floor) });
         showVerdict();
       });
     });

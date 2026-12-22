@@ -132,6 +132,7 @@ describe('photoMark', () => {
     expect(mark.fitMode).toBe('affine');
     expect(mark.hitsUsed).toBeGreaterThanOrEqual(PHOTO_DEPTH.minHits);
     expect(mark.depthM!).toBeCloseTo(3, 2);
+    expect(mark.axisM!).toBeCloseTo(3, 2);
     expect(mark.flatM!).toBeLessThan(0.01);
     expect(mark.hitM).toBe(3.01);
     expect(mark.modelSeconds).toBe(8);
