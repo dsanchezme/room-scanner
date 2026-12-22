@@ -23,6 +23,7 @@ describe('ArStats', () => {
     expect(s.seconds).toBeCloseTo(10, 5);
     expect(s.fps).toBeCloseTo(30, 5);
     expect(s.trackedShare).toBe(1);
+    expect(s.startSeconds).toBe(0);
     expect(s.losses).toBe(0);
     expect(s.pathMeters).toBeCloseTo(Math.PI, 2);
     expect(s.largestJumpMeters).toBe(0);
@@ -36,6 +37,17 @@ describe('ArStats', () => {
     guessed.add({ time: 0, position: [0, 0, 0], emulated: true });
     guessed.add({ time: 33, position: [0, 0, 0], emulated: true });
     expect(guessed.summary().trackedShare).toBe(0);
+  });
+
+  it('reports the wait before the first fix apart from the tracking', () => {
+    const s = walk((i) => i < 90).summary();
+    expect(s.startSeconds).toBeCloseTo(3, 5);
+    expect(s.trackedShare).toBe(1);
+    expect(s.losses).toBe(0);
+    expect(arVerdict(s, { width: 1920, height: 1080 })).toBe('good');
+    const never = walk(() => true).summary();
+    expect(never.startSeconds).toBeNull();
+    expect(never.trackedShare).toBe(0);
   });
 
   it('reports a sudden jump apart from the path', () => {

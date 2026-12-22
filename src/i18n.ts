@@ -435,7 +435,8 @@ const es = {
   'arTest.result.smallImage':
     'El seguimiento funciona, pero la imagen de la cámara es demasiado pequeña (o no se entrega) para fotos.',
   'arTest.result.poorTracking': 'El teléfono perdió su ubicación con frecuencia o saltó: no sirve para escanear.',
-  'arTest.row.tracked': 'Tiempo ubicado',
+  'arTest.row.start': 'Tiempo para ubicarse',
+  'arTest.row.tracked': 'Tiempo ubicado (desde entonces)',
   'arTest.row.fps': 'Imágenes por segundo',
   'arTest.row.camera': 'Imagen de la cámara',
   'arTest.row.cameraNone': 'No entregada',
@@ -474,6 +475,7 @@ const es = {
   'settings.storage.hint': 'Fotos y medidas se guardan aquí hasta que las borres.',
   'settings.about':
     'Room Scanner · gratis y de código abierto · tus fotos solo salen del teléfono cuando tú las envías',
+  'settings.build': 'Versión {version} · compilación {commit} del {date}',
 
   'objects.title': 'Objetos',
   'measureTool.title': 'Medir',
@@ -1424,7 +1426,8 @@ const en: Record<MessageKey, string> = {
   'arTest.result.good': 'Promising: tracking held and the camera picture is large.',
   'arTest.result.smallImage': 'Tracking works, but the camera picture is too small (or not given) for photos.',
   'arTest.result.poorTracking': 'The phone often lost its place or jumped: not good enough for scanning.',
-  'arTest.row.tracked': 'Time located',
+  'arTest.row.start': 'Time to get located',
+  'arTest.row.tracked': 'Time located (from then on)',
   'arTest.row.fps': 'Frames per second',
   'arTest.row.camera': 'Camera picture',
   'arTest.row.cameraNone': 'Not given',
@@ -1461,6 +1464,7 @@ const en: Record<MessageKey, string> = {
   'settings.storage.unknown': 'This browser does not report the space used.',
   'settings.storage.hint': 'Photos and measurements stay here until you delete them.',
   'settings.about': 'Room Scanner · free and open source · your photos only leave the phone when you send them',
+  'settings.build': 'Version {version} · build {commit} from {date}',
 
   'objects.title': 'Objects',
   'measureTool.title': 'Measure',
