@@ -100,6 +100,39 @@ describe('coverage of a traced room', () => {
     expect(coverage.state({ kind: 'wall', wall: 0 })).toBe('partly');
   });
 
+  it('says when a wall lacks only its top or its bottom, as a narrow kitchen leaves it', () => {
+    // 3.5 × 2 m: a phone in the middle is a meter from each long wall.
+    const kitchen = trace([
+      [-1.75, -1],
+      [1.75, -1],
+      [1.75, 1],
+      [-1.75, 1],
+    ]);
+    const coverage = RoomCoverage.of(kitchen, false)!;
+    // Nothing seen yet: the whole wall is missing, not a part of it.
+    expect(coverage.wallGap(0)).toBeNull();
+    const pass = (pitch: number) => {
+      for (let x = -1.5; x <= 1.5; x += 0.25) {
+        coverage.add(place([x, EYE, 0], 0, pitch));
+        coverage.add(place([x, EYE, 0], 180, pitch));
+      }
+    };
+    // Walking along it straight on with the phone level sees only its middle band.
+    pass(0);
+    expect(coverage.state({ kind: 'wall', wall: 0 })).toBe('partly');
+    const first = coverage.wallGap(0);
+    expect(first === 'top' || first === 'bottom').toBe(true);
+    // Tilting as asked fills that part, and then the other one is asked for.
+    pass(first === 'top' ? 30 : -30);
+    expect(coverage.wallGap(0)).toBe(first === 'top' ? 'bottom' : 'top');
+    pass(first === 'top' ? -30 : 30);
+    expect(coverage.state({ kind: 'wall', wall: 0 })).toBe('done');
+    expect(coverage.state({ kind: 'wall', wall: 2 })).toBe('done');
+    expect(coverage.wallGap(0)).toBeNull();
+    // The floor and the ceiling have no top or bottom.
+    expect(coverage.wallGap(9)).toBeNull();
+  });
+
   it('asks for the floor once the walls are filmed from close, tilting up and down', () => {
     const coverage = RoomCoverage.of(RECT, false)!;
     alongWalls(coverage, 25);
