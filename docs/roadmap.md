@@ -162,6 +162,19 @@ Every object result so far comes from simulations; none has been checked against
 5. **Textures.** One color per vertex is blurry; the rooms' texture code (`room-texture.ts`, `glb-textured.ts`) can give objects pictures too, with the photos' brightness matched first.
 6. **Finer shape and a live preview.** 96³ or 128³ in the worker if a phone's time allows; a coarse hull drawn during the capture so missing parts show before leaving.
 
+### A capture that finds the room on its own (researching)
+
+Tracing by hand is slow and hard where furniture covers the walls, as in a narrow kitchen with appliances, a counter and wall cabinets. The plan is to measure the room instead of tapping it, all on the phone (slower processing is fine; no PC needed):
+
+1. **Is the phone's depth good enough? (done: the test)** ARCore's depth reaches the page through WebXR depth sensing, shipped in Android Chrome; Google reports over 85 % of active ARCore phones support its Depth API. Its accuracy on a given phone is not known until measured, and the one independent figure found (a mean error of 23–30 cm on an older phone, in one scene) is poor. The AR test now measures it against the tape (see [architecture](architecture.md#fewer-choices)). Without depth, Depth Anything V2 Small (Apache-2.0, runs in the browser with Transformers.js) estimates depth from the photos, scaled by the AR hits.
+2. **One walk, painted as it goes.** The depth fused into a voxel grid while walking, the room drawn over the camera as it fills in, so what is missing shows.
+3. **Walls, floor and ceiling fitted to the depth**, as planes through thousands of points, and each corner where two walls meet, whether or not it shows. A kitchen's wall is fitted from the strips that show: between the counter and the wall cabinets, and above them; one hidden floor to ceiling is taken from the cabinets' front and their depth (taped once, or 60 cm), `ESTIMATED`.
+4. **Doors, windows and arches** as holes in a wall's plane where the depth goes through, told apart by a segmentation model run on the photos (ADE20K's 150 classes include wall, floor, ceiling, door, windowpane, cabinet, refrigerator, countertop, stove, column, stairs): a door has a leaf, a window glass, an arch nothing; a round top from the hole's outline. UperNet-ConvNeXt (MIT) is the candidate; SegFormer's ADE20K weights are for research only and are not used.
+5. **Furniture in its own shape**: what stands out of the floor and walls cut into pieces, each a simplified mesh in its colors, named by the segmentation; boxes stay as a view for laying out a room.
+6. **A plan to check, not to draw**: the corners, openings and columns found are shown on a 2D plan to correct; tracing by hand stays for what was not found.
+
+Not used: SpatialLM (its weights are non-commercial), MASt3R and DUSt3R (non-commercial), VGGT and RoomFormer (need a PC's GPU), WebXR plane detection (still a developer trial in Chrome).
+
 ### Scanning objects with the phone's AR tracking (testing)
 
 ARCore, through WebXR in Android Chrome, knows where the phone is from the room itself, so it could place each photo without the scan mat. Whether it is good enough depends on the phone: Settings → Tests → "Test augmented reality tracking" (`views/ar-test.ts`, numbers in `ar-stats.ts`) opens a session, asks the user to walk round a table for about 20 seconds, and reports the share of frames tracked, the frame rate, the largest jump, and the camera picture's size (WebXR Raw Camera Access). The verdict is "good" with at least 90 % tracked, no jump over 5 cm and a camera picture of at least 720 px on its short side [ESTIMATED]. A capture mode is built only if the Galaxy A22 passes. Nothing is recorded or sent.

@@ -1874,3 +1874,26 @@ progress {
   color: var(--faint);
   text-decoration: line-through;
 }
+/* The depth test's live picture: the grid of depths, scaled up without smoothing. */
+.depth-live {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.depth-live[hidden] {
+  display: none;
+}
+.depth-map {
+  width: 96px;
+  height: 72px;
+  image-rendering: pixelated;
+  border-radius: 4px;
+  flex: none;
+}
+.depth-marks {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  gap: 12px;
+}

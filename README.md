@@ -93,6 +93,7 @@ Project layout:
 | `src/floor-plan.ts`              | Pure: a room's plan traced with AR (corners, height, openings) |
 | `src/anchor-follow.ts`           | Pure: a traced outline kept on its AR anchors                  |
 | `src/wall-finder.ts`             | Pure: walls and corners found from AR hits while tracing       |
+| `src/depth-probe.ts`             | Pure: the AR test's numbers for ARCore's depth                 |
 | `src/plan-columns.ts`            | Pure: a column's footprint from one, two or three taps         |
 | `src/plan-export.ts`             | Pure: a floor plan as SVG and DXF                              |
 | `src/floor-join.ts`              | Pure: a floor's rooms in one plan, by walk or by shared doors  |
