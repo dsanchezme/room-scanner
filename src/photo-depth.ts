@@ -291,30 +291,3 @@ export function photoMark(
     fitErrorShare: fit.errorShare,
   };
 }
-
-/** Marks the test asks for (about 1, 2 and 3 meters from a wall). */
-export const PHOTO_MARKS_ASKED = 3;
-
-/** The one instruction shown over the camera in the photo depth test, as an i18n key and its values. */
-export interface PhotoTestStep {
-  key:
-    | 'photoTest.step.locate'
-    | 'photoTest.step.measuring'
-    | 'photoTest.step.mark'
-    | 'photoTest.step.markNext'
-    | 'photoTest.step.marksDone';
-  values?: Record<string, number>;
-  /** The Measure button is offered. */
-  canMeasure: boolean;
-}
-
-/** What the user should do now: get located, then measure a wall at about 1, 2 and 3 meters, then finish. */
-export function photoTestStep(located: boolean, marks: number, measuring: boolean): PhotoTestStep {
-  if (measuring) return { key: 'photoTest.step.measuring', canMeasure: false };
-  if (!located) return { key: 'photoTest.step.locate', canMeasure: false };
-  if (marks === 0) return { key: 'photoTest.step.mark', canMeasure: true };
-  if (marks < PHOTO_MARKS_ASKED) {
-    return { key: 'photoTest.step.markNext', values: { n: marks, meters: marks + 1 }, canMeasure: true };
-  }
-  return { key: 'photoTest.step.marksDone', values: { n: marks }, canMeasure: true };
-}

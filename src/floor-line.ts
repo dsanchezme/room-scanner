@@ -1,6 +1,6 @@
 import { cameraCenter, worldRay, type ArPlace } from './ar';
-import { median, type DepthMarkSummary } from './depth-probe';
-import { sampleMap, type PhotoMarkSummary, type ValueMap } from './photo-depth';
+import { median } from './depth-probe';
+import { sampleMap, type ValueMap } from './photo-depth';
 import type { SurfaceHit } from './surface';
 
 /**
@@ -131,6 +131,8 @@ export interface FloorWall {
   /** Columns with a crease, and the points of those the line kept. */
   creases: number;
   used: number;
+  /** The wall's foot on the floor (session space: x and z). */
+  line: FloorLine;
 }
 
 /**
@@ -164,14 +166,15 @@ export function wallFromFloor(map: ValueMap, place: ArPlace, floorY: number, cfg
   const line = fitLine(best);
   const center = cameraCenter(place);
   const straightM = Math.sqrt(best.reduce((s, p) => s + offset(line, p) ** 2, 0) / best.length);
-  return { distanceM: Math.abs(offset(line, [center[0], center[2]])), straightM, creases, used: best.length };
+  return { distanceM: Math.abs(offset(line, [center[0], center[2]])), straightM, creases, used: best.length, line };
 }
 
-/** A line on the floor: a point on it and its unit normal. */
-interface Line {
+/** A line on the floor (session space: x and z): a point on it and its unit normal. */
+export interface FloorLine {
   at: [number, number];
   normal: [number, number];
 }
+type Line = FloorLine;
 
 function lineThrough(a: [number, number], b: [number, number]): Line | null {
   const dx = b[0] - a[0];
@@ -200,21 +203,127 @@ function fitLine(points: readonly [number, number][]): Line {
   return { at: [mx, mz], normal: [-Math.sin(angle), Math.cos(angle)] };
 }
 
-/** A mark of the photo depth test: the photo fitted to the hits, and the wall found from its foot. */
-export interface PhotoTestMark extends PhotoMarkSummary {
-  /** ARCore's floor height when the picture was taken (session space), or null when not found. */
-  floorY: number | null;
-  floor: FloorWall | null;
+/** How far a point of the floor (x and z) is from a wall's foot, square to it (meters). */
+export function lineDistance(line: FloorLine, point: readonly [number, number]): number {
+  return Math.abs(offset(line, [point[0], point[1]]));
 }
 
-/** The wall found from its foot as a depth mark, so it gets the tape's error and a verdict like the photo's. */
-export function floorAsMark(mark: PhotoTestMark, cfg = FLOOR_LINE): DepthMarkSummary {
-  return {
-    frames: 1,
-    depthM: mark.floor?.distanceM ?? null,
-    noiseM: null,
-    hitM: mark.hitM,
-    flatM: mark.floor?.straightM ?? null,
-    validShare: mark.floor ? mark.floor.used / cfg.columns : 0,
-  };
+/** A mark of a tape laid on the floor square to the wall from its foot: its reading and where ARCore found it. */
+export interface TapeMark {
+  meters: number;
+  /** The point of the floor (session space: x and z). */
+  point: [number, number];
+}
+
+/** The bounds of the wall check's verdict: decision criteria, not measurements. */
+export const WALL_CHECK = {
+  /**
+   * Good: every tape mark within this of its reading (meters)… A wall found off by some
+   * centimeters is off by those at every mark, so the bound is a length, not a share.
+   */
+  goodErrorM: 0.02,
+  /** …and the wall's foot found within this spread between measurements (meters). */
+  goodSpreadM: 0.02,
+  usableErrorM: 0.05,
+  usableSpreadM: 0.05,
+} as const;
+
+/** How the walls found agree with the tape and with each other. */
+export interface WallCheck {
+  /** For each wall measured, for each tape mark: the distance found minus the tape's (meters). */
+  errors: number[][];
+  /** The worst error, either way (meters); null without tape marks. */
+  worstM: number | null;
+  /**
+   * How much the wall's foot moved between measurements: the spread (standard deviation) of its
+   * distance from one point of the floor (the first tape mark, or the middle of the lines), and of
+   * its direction (degrees). Null with fewer than two measurements.
+   */
+  spreadM: number | null;
+  angleSpreadDeg: number | null;
+  verdict: 'good' | 'usable' | 'poor' | 'unknown';
+}
+
+/**
+ * Checks the wall's foot found in several pictures against a tape laid on the floor square to the
+ * wall (each mark's distance to the line against its reading) and against each other (how much
+ * the line moves from one picture to the next, which needs no tape at all). Both are in ARCore's
+ * floor, so how the phone was held does not count.
+ */
+export function checkWalls(lines: readonly FloorLine[], marks: readonly TapeMark[], cfg = WALL_CHECK): WallCheck {
+  const errors = lines.map((line) => marks.map((mark) => lineDistance(line, mark.point) - mark.meters));
+  const sizes = errors.flat().map(Math.abs);
+  const worstM = sizes.length ? Math.max(...sizes) : null;
+  let spreadM: number | null = null;
+  let angleSpreadDeg: number | null = null;
+  if (lines.length >= 2) {
+    const ref: [number, number] = marks.length
+      ? marks[0].point
+      : [lines.reduce((s, l) => s + l.at[0], 0) / lines.length, lines.reduce((s, l) => s + l.at[1], 0) / lines.length];
+    // Signed, with every normal turned the first one's way, so lines on either side of the point count apart.
+    const first = lines[0].normal;
+    spreadM = deviation(
+      lines.map((line) => Math.sign(line.normal[0] * first[0] + line.normal[1] * first[1] || 1) * offset(line, ref)),
+    );
+    // Directions are the same either way round: compare them on doubled angles.
+    const doubled = lines.map((l) => 2 * Math.atan2(l.normal[1], l.normal[0]));
+    const mean = Math.atan2(
+      doubled.reduce((s, a) => s + Math.sin(a), 0),
+      doubled.reduce((s, a) => s + Math.cos(a), 0),
+    );
+    const turns = doubled.map((a) => Math.atan2(Math.sin(a - mean), Math.cos(a - mean)) / 2);
+    angleSpreadDeg = (deviation(turns) * 180) / Math.PI;
+  }
+  const within = (error: number, spread: number) =>
+    (worstM === null || worstM <= error) && (spreadM === null || spreadM <= spread);
+  const verdict =
+    worstM === null && spreadM === null
+      ? 'unknown'
+      : within(cfg.goodErrorM, cfg.goodSpreadM)
+        ? 'good'
+        : within(cfg.usableErrorM, cfg.usableSpreadM)
+          ? 'usable'
+          : 'poor';
+  return { errors, worstM, spreadM, angleSpreadDeg, verdict };
+}
+
+/** The standard deviation of some values (about their mean). */
+function deviation(values: readonly number[]): number {
+  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  return Math.sqrt(values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length);
+}
+
+/** Tape marks the check asks for (1, 2 and 3 meters), and walls measured from different spots. */
+export const TAPE_MARKS_ASKED = 3;
+export const WALLS_ASKED = 4;
+
+/** The one instruction shown over the camera in the wall check, as an i18n key and its values. */
+export interface WallTestStep {
+  key:
+    'wallTest.step.locate' | 'wallTest.step.busy' | 'wallTest.step.tape' | 'wallTest.step.wall' | 'wallTest.step.done';
+  values?: Record<string, number>;
+  /** The buttons offered: mark the tape, measure the wall. */
+  canTape: boolean;
+  canWall: boolean;
+}
+
+/**
+ * What the user should do now: get located; mark the tape at 1, 2 and 3 meters with the reticle
+ * (optional: measuring the wall skips it); measure the wall from several spots; then finish.
+ */
+export function wallTestStep(located: boolean, tapeMarks: number, walls: number, busy: boolean): WallTestStep {
+  if (busy) return { key: 'wallTest.step.busy', canTape: false, canWall: false };
+  if (!located) return { key: 'wallTest.step.locate', canTape: false, canWall: false };
+  if (walls === 0 && tapeMarks < TAPE_MARKS_ASKED) {
+    return { key: 'wallTest.step.tape', values: { meters: tapeMarks + 1 }, canTape: true, canWall: true };
+  }
+  if (walls < WALLS_ASKED) {
+    return {
+      key: 'wallTest.step.wall',
+      values: { done: walls, left: WALLS_ASKED - walls },
+      canTape: false,
+      canWall: true,
+    };
+  }
+  return { key: 'wallTest.step.done', values: { done: walls }, canTape: false, canWall: true };
 }
