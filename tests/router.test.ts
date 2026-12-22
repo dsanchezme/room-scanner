@@ -22,6 +22,7 @@ describe('router', () => {
     ['#/draw-plan', { name: 'projects' }],
     ['#/pc', { name: 'pc' }],
     ['#/ar-test', { name: 'arTest' }],
+    ['#/photo-depth-test', { name: 'photoDepthTest' }],
     ['#/capture/s1', { name: 'capture', id: 's1' }],
     ['#/settings', { name: 'settings' }],
     ['#/objects', { name: 'objects' }],
@@ -47,6 +48,7 @@ describe('router', () => {
       { name: 'drawFloor', id: 'p', floor: 'B/1 alto' },
       { name: 'pc' },
       { name: 'arTest' },
+      { name: 'photoDepthTest' },
       { name: 'settings' },
     ];
     for (const route of routes) expect(parseRoute(href(route))).toEqual(route);
@@ -62,6 +64,7 @@ describe('router', () => {
     expect(tabOf({ name: 'plan', id: 'x' })).toBe('projects');
     expect(tabOf({ name: 'pc' })).toBe('settings');
     expect(tabOf({ name: 'arTest' })).toBe('settings');
+    expect(tabOf({ name: 'photoDepthTest' })).toBe('settings');
     expect(tabOf({ name: 'view', id: 'x' })).toBe('projects');
   });
 });

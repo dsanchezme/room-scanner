@@ -44,7 +44,8 @@ export default defineConfig({
           {
             urlPattern: ({ url }) => /\.wasm$/.test(url.pathname) || url.pathname.startsWith('/models/'),
             handler: 'CacheFirst',
-            options: { cacheName: 'phone-processing', expiration: { maxEntries: 8 } },
+            // U²-Net and the depth model's two parts, ONNX Runtime's WebAssembly, and room to spare.
+            options: { cacheName: 'phone-processing', expiration: { maxEntries: 12 } },
           },
         ],
       },
