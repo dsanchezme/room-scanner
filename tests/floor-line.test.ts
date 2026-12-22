@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import type { ArPlace } from '../src/ar';
+import { creaseAt, floorAsMark, floorHeight, wallFromFloor } from '../src/floor-line';
+import type { Vec3 } from '../src/hull';
+import { PHOTO_DEPTH, photoMark, type ValueMap } from '../src/photo-depth';
+
+const HEIGHT = 1.4;
+
+/** A camera `HEIGHT` m above the floor (y = 0), looking along −Z, tilted down by `pitchDeg`. */
+function camera(pitchDeg: number): ArPlace {
+  const a = (-pitchDeg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return {
+    view: [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, HEIGHT, 0, 1],
+    projection: [3.3, 0, 0, 0, 0, 1.48, 0, 0, 0, 0, -1, -1, 0, 0, -0.2, 0],
+  };
+}
+
+/** A room: a wall `wall` m ahead (z = −wall) and the floor; optionally a box standing on the floor on the left. */
+interface Room {
+  wall: number;
+  box?: { right: number; front: number; top: number };
+}
+
+/** Where the ray through a point of the picture meets the room, and its depth along the camera's axis. */
+function cast(place: ArPlace, room: Room, x: number, y: number): { point: Vec3; depth: number } {
+  const m = place.view;
+  const p = place.projection;
+  const dc: Vec3 = [(2 * x - 1 + p[8]) / p[0], (1 - 2 * y + p[9]) / p[5], -1];
+  const d: Vec3 = [
+    m[0] * dc[0] + m[4] * dc[1] + m[8] * dc[2],
+    m[1] * dc[0] + m[5] * dc[1] + m[9] * dc[2],
+    m[2] * dc[0] + m[6] * dc[1] + m[10] * dc[2],
+  ];
+  const o: Vec3 = [m[12], m[13], m[14]];
+  let t = d[2] < 0 ? (-room.wall - o[2]) / d[2] : Infinity;
+  if (d[1] < 0) t = Math.min(t, -o[1] / d[1]);
+  if (room.box && d[2] < 0) {
+    const tb = (-room.box.front - o[2]) / d[2];
+    const at = [o[0] + tb * d[0], o[1] + tb * d[1]];
+    if (tb > 0 && tb < t && at[0] <= room.box.right && at[1] <= room.box.top && at[1] >= 0) t = tb;
+  }
+  const point: Vec3 = [o[0] + t * d[0], o[1] + t * d[1], o[2] + t * d[2]];
+  // The camera's axis is the view's −Z: the depth model's distance is along it.
+  const depth = -((point[0] - o[0]) * m[8] + (point[1] - o[1]) * m[9] + (point[2] - o[2]) * m[10]);
+  return { point, depth };
+}
+
+/** The model's map: an inverse depth with a scale and a shift it does not know, and a little noise. */
+function modelMap(place: ArPlace, room: Room, scale = 2.2, shift = 0.7): ValueMap {
+  const { inputWidth: width, inputHeight: height } = PHOTO_DEPTH;
+  const data = new Float32Array(width * height);
+  let seed = 11;
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      seed = (seed * 16807) % 2147483647;
+      const { depth } = cast(place, room, (i + 0.5) / width, (j + 0.5) / height);
+      data[j * width + i] = scale / depth + shift + 0.003 * (seed / 2147483647 - 0.5);
+    }
+  }
+  return { data, width, height };
+}
+
+describe('floorHeight', () => {
+  it('takes the middle height of the hits facing up well below the camera', () => {
+    const floor = [0.01, -0.01, 0, 0.02, -0.02].map((y) => ({ p: [0, y, -1] as Vec3, n: [0, 1, 0] as Vec3 }));
+    const wall = { p: [0, 1, -2] as Vec3, n: [0, 0, 1] as Vec3 };
+    const table = { p: [0, 1.2, -1] as Vec3, n: [0, 1, 0] as Vec3 };
+    expect(floorHeight([...floor, wall, table], HEIGHT)).toBeCloseTo(0, 6);
+    expect(floorHeight(floor.slice(0, 3), HEIGHT)).toBeNull();
+  });
+});
+
+describe('creaseAt', () => {
+  it('finds where the floor turns up into the wall, and nothing on a wall alone', () => {
+    const place = camera(20);
+    const y = creaseAt(modelMap(place, { wall: 2 }), 0.5);
+    expect(y).not.toBeNull();
+    // Where the wall's foot shows: the ray through it meets the floor at the wall.
+    expect(cast(place, { wall: 2 }, 0.5, y! + 0.01).point[1]).toBeCloseTo(0, 1);
+    expect(creaseAt(modelMap(camera(0), { wall: 1.2 }), 0.5)).toBeNull();
+  });
+});
+
+describe('wallFromFloor', () => {
+  for (const [wall, pitch] of [
+    [1, 30],
+    [2, 20],
+    [3, 15],
+  ]) {
+    it(`measures a wall ${wall} m away, square to it, whatever the model's scale (tilted ${pitch}°)`, () => {
+      const place = camera(pitch);
+      const found = wallFromFloor(modelMap(place, { wall }), place, 0)!;
+      expect(found).not.toBeNull();
+      expect(found.distanceM).toBeCloseTo(wall, 1);
+      expect(Math.abs(found.distanceM - wall)).toBeLessThan(0.02);
+      expect(found.straightM).toBeLessThan(0.01);
+    });
+  }
+
+  it('leaves out the columns where furniture hides the wall', () => {
+    const place = camera(20);
+    const room: Room = { wall: 2, box: { right: -0.15, front: 1.6, top: 0.5 } };
+    const found = wallFromFloor(modelMap(place, room), place, 0)!;
+    expect(found.used).toBeLessThan(found.creases);
+    expect(Math.abs(found.distanceM - 2)).toBeLessThan(0.02);
+  });
+
+  it('gives nothing when the floor does not show', () => {
+    const place = camera(0);
+    expect(wallFromFloor(modelMap(place, { wall: 1.2 }), place, 0)).toBeNull();
+  });
+});
+
+describe('both ways on a tilted phone', () => {
+  it('measure the wall square to it, not along the camera, and the floor way reads as a mark', () => {
+    const place = camera(20);
+    const room = { wall: 2 };
+    const map = modelMap(place, room);
+    const hits: Vec3[] = [];
+    for (let r = 0; r < 7; r++)
+      for (let c = 0; c < 5; c++) hits.push(cast(place, room, (c + 0.5) / 5, (r + 0.5) / 7).point);
+    const photo = photoMark(map, place, hits, null, 10);
+    expect(Math.abs(photo.depthM! - 2)).toBeLessThan(0.03);
+    expect(photo.axisM!).toBeGreaterThan(2.05);
+    const floor = wallFromFloor(map, place, 0);
+    const mark = floorAsMark({ ...photo, floorY: 0, floor });
+    expect(Math.abs(mark.depthM! - 2)).toBeLessThan(0.02);
+    expect(mark.flatM).toBe(floor!.straightM);
+    expect(floorAsMark({ ...photo, floorY: null, floor: null }).depthM).toBeNull();
+  });
+});

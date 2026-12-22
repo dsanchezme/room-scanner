@@ -199,6 +199,12 @@ function finish(
 
 /** One mark from a picture: the depth test's summary (one frame) and how the fit went. */
 export interface PhotoMarkSummary extends DepthMarkSummary {
+  /**
+   * `depthM` is the distance from the camera to the plane fitted to the middle of the picture,
+   * square to it: what a tape held level to a wall measures. This is the distance along the
+   * camera's axis at the middle, which is longer when the phone is tilted.
+   */
+  axisM: number | null;
   /** Hits the fit kept, and how many there were away from the middle. */
   hitsUsed: number;
   hitsFound: number;
@@ -211,9 +217,9 @@ export interface PhotoMarkSummary extends DepthMarkSummary {
 
 /**
  * A mark from one picture: the model's map, the surface hits of the same frame (session space),
- * the hit test straight ahead (meters ahead, or null) and how long the model took. The distance
- * straight ahead and the flatness of the middle of the picture come from the fit to the hits
- * away from the middle.
+ * the hit test straight ahead (meters ahead, or null) and how long the model took. The plane of
+ * the middle of the picture (its distance and flatness) and the distance along the axis come from
+ * the fit to the hits away from the middle.
  */
 export function photoMark(
   map: ValueMap,
@@ -233,7 +239,16 @@ export function photoMark(
   );
   const base = { frames: 1, noiseM: null, hitM, modelSeconds, hitsFound: away.length };
   if (!fit) {
-    return { ...base, depthM: null, flatM: null, validShare: 0, hitsUsed: 0, fitMode: null, fitErrorShare: null };
+    return {
+      ...base,
+      depthM: null,
+      axisM: null,
+      flatM: null,
+      validShare: 0,
+      hitsUsed: 0,
+      fitMode: null,
+      fitErrorShare: null,
+    };
   }
   const at = (x: number, y: number) => depthFrom(sampleMap(map, x, y), fit);
   const center: number[] = [];
@@ -254,13 +269,22 @@ export function photoMark(
       if (d !== null) flat.push([((2 * x - 1 + p[8]) * d) / p[0], ((1 - 2 * y + p[9]) * d) / p[5], -d]);
     }
   }
+  const plane = flat.length >= 3 ? fitPlane(flat) : null;
+  // The camera is the origin of these coordinates: its distance to the plane through their middle.
+  const middle = flat.reduce<Vec3>(
+    (s, q) => [s[0] + q[0] / flat.length, s[1] + q[1] / flat.length, s[2] + q[2] / flat.length],
+    [0, 0, 0],
+  );
   let valid = 0;
   const grid = 16 * 12;
   for (let i = 0; i < 16; i++) for (let j = 0; j < 12; j++) if (at((i + 0.5) / 16, (j + 0.5) / 12) !== null) valid++;
   return {
     ...base,
-    depthM: median(center),
-    flatM: flat.length >= 3 ? (fitPlane(flat)?.rmsM ?? null) : null,
+    depthM: plane
+      ? Math.abs(plane.normal[0] * middle[0] + plane.normal[1] * middle[1] + plane.normal[2] * middle[2])
+      : null,
+    axisM: median(center),
+    flatM: plane?.rmsM ?? null,
     validShare: valid / grid,
     hitsUsed: fit.used,
     fitMode: fit.mode,
