@@ -12,7 +12,7 @@ import {
 import { t } from '../i18n';
 import { $ } from '../html';
 import { href } from '../router';
-import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
+import { frame, loadingLine, setToastHost, toast, topBar, withBusy } from '../ui';
 
 /**
  * A test of the phone's AR tracking (ARCore through WebXR, Android Chrome), to decide whether a
@@ -108,6 +108,9 @@ async function runTest(xr: XRSystem, app: HTMLElement): Promise<Outcome> {
     // Read on the CPU: the test needs a few hundred values a frame, not a texture.
     depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] },
   });
+  // Only the overlay shows over the camera: messages go there until the session ends.
+  setToastHost(overlay);
+  session.addEventListener('end', () => setToastHost(null), { once: true });
   const enabled = (session as XRSession & { enabledFeatures?: string[] }).enabledFeatures ?? [];
   const depthOn = enabled.includes('depth-sensing');
   overlay.hidden = false;

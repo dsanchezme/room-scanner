@@ -168,12 +168,31 @@ export function bindMenu(root: ParentNode, items: MenuItem[]) {
   });
 }
 
+/**
+ * Where toasts go while an AR session runs. WebXR's DOM overlay shows only the overlay's own
+ * elements over the camera, so a toast added to the page's body would never be seen.
+ */
+let toastHost: HTMLElement | null = null;
+
+/** Sends toasts into `host` (an AR session's overlay) until called again with null. */
+export function setToastHost(host: HTMLElement | null) {
+  toastHost = host;
+}
+
+/** Adds a toast where it shows: in the AR overlay while a session runs, on the page otherwise. */
+function showToast(el: HTMLElement) {
+  if (toastHost?.isConnected) {
+    el.classList.add('in-ar');
+    toastHost.append(el);
+  } else document.body.append(el);
+}
+
 export function toast(text: string, isError = false) {
   const el = document.createElement('div');
   el.className = isError ? 'toast error' : 'toast';
   el.setAttribute('role', 'status');
   el.textContent = text;
-  document.body.append(el);
+  showToast(el);
   setTimeout(() => el.remove(), isError ? 4000 : 2000);
 }
 
@@ -242,7 +261,7 @@ export async function withBusyToast<T>(text: string, work: () => Promise<T>): Pr
   el.className = 'toast busy-toast';
   el.setAttribute('role', 'status');
   el.innerHTML = `${spinner()}<span>${escapeHtml(text)}</span>`;
-  document.body.append(el);
+  showToast(el);
   try {
     return await work();
   } finally {

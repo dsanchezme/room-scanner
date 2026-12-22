@@ -3,7 +3,10 @@ import type { ArPlace } from '../src/ar';
 import {
   checkWalls,
   creaseAt,
+  FLOOR_LINE,
   floorHeight,
+  floorPoint,
+  footPoints,
   lineDistance,
   TAPE_MARKS_ASKED,
   wallFromFloor,
@@ -11,6 +14,7 @@ import {
   wallTestStep,
   type FloorLine,
   type TapeMark,
+  type WallTestState,
 } from '../src/floor-line';
 import type { Vec3 } from '../src/hull';
 import { PHOTO_DEPTH, photoMark, type ValueMap } from '../src/photo-depth';
@@ -180,21 +184,58 @@ describe('checkWalls', () => {
 });
 
 describe('wallTestStep', () => {
-  it('asks to get located, mark the tape, then measure the wall from several spots', () => {
-    expect(wallTestStep(false, 0, 0, false)).toMatchObject({
+  const at = (state: Partial<WallTestState>): WallTestState => ({
+    located: true,
+    floorFound: true,
+    tapeMarks: 0,
+    walls: 0,
+    busy: false,
+    ...state,
+  });
+
+  it('asks to get located, find the floor, mark the tape, then measure the wall from several spots', () => {
+    expect(wallTestStep(at({ located: false, floorFound: false }))).toMatchObject({
       key: 'wallTest.step.locate',
       canTape: false,
       canWall: false,
     });
-    expect(wallTestStep(true, 0, 0, false)).toMatchObject({
-      key: 'wallTest.step.tape',
-      values: { meters: 1 },
-      canTape: true,
+    expect(wallTestStep(at({ floorFound: false }))).toMatchObject({
+      key: 'wallTest.step.floor',
+      canTape: false,
+      canWall: false,
     });
-    expect(wallTestStep(true, 1, 0, true)).toMatchObject({ key: 'wallTest.step.busy', canWall: false });
-    expect(wallTestStep(true, TAPE_MARKS_ASKED, 0, false)).toMatchObject({ key: 'wallTest.step.wall', canTape: false });
+    expect(wallTestStep(at({}))).toMatchObject({ key: 'wallTest.step.tape', values: { meters: 1 }, canTape: true });
+    expect(wallTestStep(at({ tapeMarks: 1, busy: true }))).toMatchObject({ key: 'wallTest.step.busy', canWall: false });
+    expect(wallTestStep(at({ tapeMarks: TAPE_MARKS_ASKED }))).toMatchObject({
+      key: 'wallTest.step.wall',
+      canTape: false,
+    });
     // Measuring the wall first skips the tape.
-    expect(wallTestStep(true, 0, 1, false)).toMatchObject({ key: 'wallTest.step.wall', values: { done: 1 } });
-    expect(wallTestStep(true, 3, WALLS_ASKED, false).key).toBe('wallTest.step.done');
+    expect(wallTestStep(at({ walls: 1 }))).toMatchObject({ key: 'wallTest.step.wall', values: { done: 1 } });
+    expect(wallTestStep(at({ tapeMarks: 3, walls: WALLS_ASKED })).key).toBe('wallTest.step.done');
+  });
+});
+
+describe('floorPoint', () => {
+  it('finds the point of the floor under the reticle, and none looking up or too far', () => {
+    // Looking 45° down from 1.4 m: the middle of the picture meets the floor 1.4 m ahead.
+    const point = floorPoint(camera(45), 0);
+    expect(point![0]).toBeCloseTo(0, 6);
+    expect(point![1]).toBeCloseTo(-1.4, 6);
+    // A floor 10 cm higher is met sooner.
+    expect(floorPoint(camera(45), 0.1)![1]).toBeCloseTo(-1.3, 6);
+    expect(floorPoint(camera(-10), 0)).toBeNull();
+    expect(floorPoint(camera(5), 0)).toBeNull();
+  });
+});
+
+describe('footPoints', () => {
+  it('says how many creases were found and cast onto the floor', () => {
+    const place = camera(20);
+    const map = modelMap(place, { wall: 2 });
+    const { creases, points } = footPoints(map, place, 0);
+    expect(creases).toBe(FLOOR_LINE.columns);
+    expect(points).toHaveLength(FLOOR_LINE.columns);
+    for (const [, z] of points) expect(z).toBeCloseTo(-2, 1);
   });
 });

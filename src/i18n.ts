@@ -439,21 +439,21 @@ const es = {
   'wallTest.measureFailed': 'No se pudo medir. Inténtalo de nuevo.',
   'wallTest.step.locate':
     'Ubicándose… mueve el teléfono despacio, apuntando a muebles u objetos y al suelo, no a una pared lisa.',
+  'wallTest.step.floor':
+    'Buscando el suelo… apunta al suelo, a un par de metros, y mueve el teléfono despacio de lado a lado.',
   'wallTest.step.busy': 'Midiendo… quédate quieto.',
   'wallTest.step.tape':
     'Pon la mira sobre la marca de {meters} m de la cinta, en el suelo, y toca Marcar {meters} m. Si no pusiste la cinta, puedes pasar directo a Medir la pared.',
   'wallTest.step.wall':
     'Mediciones de la pared: {done}. Ponte en otro lugar, a entre 1 y 2 m de la pared, inclina el teléfono hasta que la línea donde la pared toca el piso quede en la mitad de abajo, quédate quieto y toca Medir la pared (faltan {left}).',
   'wallTest.step.done': 'Listo: {done} mediciones. Puedes medir más o tocar Terminar.',
-  'wallTest.tapeMissed':
-    'No se encontró el suelo bajo la mira. Mueve el teléfono un poco sobre el suelo e inténtalo de nuevo.',
-  'wallTest.tapeNotFloor': 'La mira no está sobre el suelo. Ponla sobre la marca de la cinta e inténtalo de nuevo.',
+  'wallTest.tapeNoFloor':
+    'La mira no apunta al suelo cerca (a menos de 5 m). Ponla sobre la marca de la cinta e inténtalo de nuevo.',
   'wallTest.tapeMarked': 'Marca de {meters} m guardada',
   'wallTest.noFloor':
     'Todavía no se encontró el suelo. Mueve el teléfono despacio apuntando al suelo e inténtalo de nuevo.',
   'wallTest.noWall':
-    'No se vio dónde la pared toca el piso. Inclina el teléfono hacia abajo, sin muebles delante, e inténtalo de nuevo.',
-  'wallTest.measured': 'Medición {n} guardada',
+    'No se encontró la línea donde la pared toca el piso. Inclina el teléfono hacia abajo para que esa línea quede en la mitad de abajo, sin muebles delante, e inténtalo de nuevo.',
   'wallTest.last': 'Medición {n}: pie de la pared recto ±{straight} cm ({used} de {columns} columnas) · {seconds} s',
   'wallTest.lastTape':
     'Medición {n}: la marca de {meters} m queda a {cm} cm de la pared · recta ±{straight} cm ({used} de {columns} columnas) · {seconds} s',
@@ -1501,19 +1501,20 @@ const en: Record<MessageKey, string> = {
   'wallTest.measureFailed': 'This could not be measured. Try again.',
   'wallTest.step.locate':
     'Getting located… move the phone slowly, pointing at furniture or objects and at the floor, not a plain wall.',
+  'wallTest.step.floor':
+    'Looking for the floor… point at the floor a couple of meters away and move the phone slowly from side to side.',
   'wallTest.step.busy': 'Measuring… hold still.',
   'wallTest.step.tape':
     "Put the reticle on the tape's {meters} m mark on the floor and tap Mark {meters} m. If you did not lay the tape, you can go straight to Measure the wall.",
   'wallTest.step.wall':
     'Wall measurements: {done}. Move to another spot between 1 and 2 m from the wall, tilt the phone until the line where the wall meets the floor is in the lower half, hold still and tap Measure the wall ({left} to go).',
   'wallTest.step.done': 'Done: {done} measurements. You can measure more or tap Finish.',
-  'wallTest.tapeMissed': 'No floor was found under the reticle. Move the phone a little over the floor and try again.',
-  'wallTest.tapeNotFloor': "The reticle is not on the floor. Put it on the tape's mark and try again.",
+  'wallTest.tapeNoFloor':
+    "The reticle is not on the floor nearby (within 5 m). Put it on the tape's mark and try again.",
   'wallTest.tapeMarked': '{meters} m mark saved',
   'wallTest.noFloor': 'The floor has not been found yet. Move the phone slowly, pointing at the floor, and try again.',
   'wallTest.noWall':
-    'Where the wall meets the floor did not show. Tilt the phone down, with no furniture in front, and try again.',
-  'wallTest.measured': 'Measurement {n} saved',
+    'The line where the wall meets the floor was not found. Tilt the phone down so that line is in the lower half, with no furniture in front, and try again.',
   'wallTest.last':
     "Measurement {n}: the wall's foot straight to ±{straight} cm ({used} of {columns} columns) · {seconds} s",
   'wallTest.lastTape':
