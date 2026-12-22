@@ -109,3 +109,53 @@ export function arVerdict(
   if (!camera || Math.min(camera.width, camera.height) < MIN_CAMERA_SIDE) return 'smallImage';
   return 'good';
 }
+
+/** Seconds of walking, once located, that the tracking part of the test asks for [ESTIMATED]. */
+export const WALK_SECONDS = 20;
+/** Marks the depth part asks for (about 1, 2 and 3 meters from a wall). */
+export const MARKS_ASKED = 3;
+
+/** What the depth part of the test has so far; null when the phone gives no depth. */
+export interface DepthProgress {
+  marks: number;
+  /** A mark is being measured (the phone should be held still). */
+  marking: boolean;
+}
+
+/** The one instruction shown over the camera, as an i18n key and its values. */
+export interface ArTestStep {
+  key:
+    | 'arTest.step.locate'
+    | 'arTest.step.walk'
+    | 'arTest.step.done'
+    | 'arTest.step.mark'
+    | 'arTest.step.marking'
+    | 'arTest.step.markNext'
+    | 'arTest.step.marksDone';
+  values?: Record<string, number>;
+  /** The Mark button is offered (only in the depth part). */
+  canMark: boolean;
+}
+
+/**
+ * What the user should do now, from the session so far: get located, walk for `WALK_SECONDS`,
+ * then (with depth) mark a wall at about 1, 2 and 3 meters, and finally tap Finish. One step at a
+ * time, so the screen always says what to do and when the test is done.
+ */
+export function testStep(
+  summary: Pick<ArSummary, 'seconds' | 'startSeconds'>,
+  depth: DepthProgress | null,
+): ArTestStep {
+  if (summary.startSeconds === null) return { key: 'arTest.step.locate', canMark: false };
+  const walked = summary.seconds - summary.startSeconds;
+  if (walked < WALK_SECONDS) {
+    return { key: 'arTest.step.walk', values: { left: Math.ceil(WALK_SECONDS - walked) }, canMark: false };
+  }
+  if (!depth) return { key: 'arTest.step.done', canMark: false };
+  if (depth.marking) return { key: 'arTest.step.marking', canMark: true };
+  if (depth.marks === 0) return { key: 'arTest.step.mark', canMark: true };
+  if (depth.marks < MARKS_ASKED) {
+    return { key: 'arTest.step.markNext', values: { n: depth.marks, meters: depth.marks + 1 }, canMark: true };
+  }
+  return { key: 'arTest.step.marksDone', values: { n: depth.marks }, canMark: true };
+}
