@@ -44,6 +44,8 @@ export const FLOOR_LINE = {
   lineToleranceM: 0.03,
   /** Points the line needs at least. */
   minPoints: 4,
+  /** A point of the floor under the reticle counts up to this far along the ray (meters). */
+  maxReachM: 5,
 } as const;
 
 /**
@@ -141,18 +143,7 @@ export interface FloorWall {
  * (every pair proposes one), then fitted to those points. Null when too few agree.
  */
 export function wallFromFloor(map: ValueMap, place: ArPlace, floorY: number, cfg = FLOOR_LINE): FloorWall | null {
-  const points: [number, number][] = [];
-  let creases = 0;
-  for (let c = 0; c < cfg.columns; c++) {
-    const x = cfg.fromX + ((cfg.toX - cfg.fromX) * c) / (cfg.columns - 1);
-    const y = creaseAt(map, x, cfg);
-    if (y === null) continue;
-    creases++;
-    const { origin: o, direction: d } = worldRay(place, x, y);
-    if (d[1] >= -1e-6) continue;
-    const s = (floorY - o[1]) / d[1];
-    if (s > 0) points.push([o[0] + s * d[0], o[2] + s * d[2]]);
-  }
+  const { creases, points } = footPoints(map, place, floorY, cfg);
   let best: [number, number][] = [];
   for (let i = 0; i < points.length; i++) {
     for (let j = i + 1; j < points.length; j++) {
@@ -167,6 +158,48 @@ export function wallFromFloor(map: ValueMap, place: ArPlace, floorY: number, cfg
   const center = cameraCenter(place);
   const straightM = Math.sqrt(best.reduce((s, p) => s + offset(line, p) ** 2, 0) / best.length);
   return { distanceM: Math.abs(offset(line, [center[0], center[2]])), straightM, creases, used: best.length, line };
+}
+
+/**
+ * The creases found down the picture's columns, and those of them cast onto the floor as points
+ * of the wall's foot (session space: x and z). Also tells why a wall was not found.
+ */
+export function footPoints(
+  map: ValueMap,
+  place: ArPlace,
+  floorY: number,
+  cfg = FLOOR_LINE,
+): { creases: number; points: [number, number][] } {
+  const points: [number, number][] = [];
+  let creases = 0;
+  for (let c = 0; c < cfg.columns; c++) {
+    const x = cfg.fromX + ((cfg.toX - cfg.fromX) * c) / (cfg.columns - 1);
+    const y = creaseAt(map, x, cfg);
+    if (y === null) continue;
+    creases++;
+    const point = floorPoint(place, floorY, x, y, cfg);
+    if (point) points.push(point);
+  }
+  return { creases, points };
+}
+
+/**
+ * Where the ray through a point of the picture (shares of its width and height; the middle by
+ * default, the reticle) meets the floor at `floorY` (session space: x and z). Null when it looks
+ * up or level, or meets the floor too far away to trust.
+ */
+export function floorPoint(
+  place: ArPlace,
+  floorY: number,
+  x = 0.5,
+  y = 0.5,
+  cfg: { maxReachM: number } = FLOOR_LINE,
+): [number, number] | null {
+  const { origin: o, direction: d } = worldRay(place, x, y);
+  if (d[1] >= -1e-6) return null;
+  const s = (floorY - o[1]) / d[1];
+  if (!(s > 0) || s * Math.hypot(d[0], d[1], d[2]) > cfg.maxReachM) return null;
+  return [o[0] + s * d[0], o[2] + s * d[2]];
 }
 
 /** A line on the floor (session space: x and z): a point on it and its unit normal. */
@@ -300,20 +333,39 @@ export const WALLS_ASKED = 4;
 /** The one instruction shown over the camera in the wall check, as an i18n key and its values. */
 export interface WallTestStep {
   key:
-    'wallTest.step.locate' | 'wallTest.step.busy' | 'wallTest.step.tape' | 'wallTest.step.wall' | 'wallTest.step.done';
+    | 'wallTest.step.locate'
+    | 'wallTest.step.floor'
+    | 'wallTest.step.busy'
+    | 'wallTest.step.tape'
+    | 'wallTest.step.wall'
+    | 'wallTest.step.done';
   values?: Record<string, number>;
   /** The buttons offered: mark the tape, measure the wall. */
   canTape: boolean;
   canWall: boolean;
 }
 
+/** Where the wall check stands. */
+export interface WallTestState {
+  /** ARCore knows where the camera is. */
+  located: boolean;
+  /** ARCore's floor height is known: the tape marks and the wall's foot are taken on it. */
+  floorFound: boolean;
+  tapeMarks: number;
+  walls: number;
+  /** A mark or a measurement is being taken. */
+  busy: boolean;
+}
+
 /**
- * What the user should do now: get located; mark the tape at 1, 2 and 3 meters with the reticle
- * (optional: measuring the wall skips it); measure the wall from several spots; then finish.
+ * What the user should do now: get located; find the floor; mark the tape at 1, 2 and 3 meters
+ * with the reticle (optional: measuring the wall skips it); measure the wall from several spots;
+ * then finish.
  */
-export function wallTestStep(located: boolean, tapeMarks: number, walls: number, busy: boolean): WallTestStep {
+export function wallTestStep({ located, floorFound, tapeMarks, walls, busy }: WallTestState): WallTestStep {
   if (busy) return { key: 'wallTest.step.busy', canTape: false, canWall: false };
   if (!located) return { key: 'wallTest.step.locate', canTape: false, canWall: false };
+  if (!floorFound) return { key: 'wallTest.step.floor', canTape: false, canWall: false };
   if (walls === 0 && tapeMarks < TAPE_MARKS_ASKED) {
     return { key: 'wallTest.step.tape', values: { meters: tapeMarks + 1 }, canTape: true, canWall: true };
   }

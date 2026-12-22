@@ -1167,6 +1167,11 @@ button.busy {
   border-radius: 12px;
   font-weight: 600;
 }
+/* In an AR session the overlay's controls sit at the bottom: the message goes at the top. */
+.toast.in-ar {
+  bottom: auto;
+  top: calc(16px + env(safe-area-inset-top));
+}
 .toast.error {
   background: var(--danger);
   color: #3a0a05;

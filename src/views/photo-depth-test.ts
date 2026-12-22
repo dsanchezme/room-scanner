@@ -1,10 +1,11 @@
-import { worldRay } from '../ar';
 import { ArSession } from '../ar-session';
 import { DepthModel, MODEL_BYTES } from '../depth-model';
 import {
   checkWalls,
   floorHeight,
   FLOOR_LINE,
+  floorPoint,
+  footPoints,
   lineDistance,
   wallFromFloor,
   wallTestStep,
@@ -12,7 +13,7 @@ import {
   type TapeMark,
 } from '../floor-line';
 import { $ } from '../html';
-import { t } from '../i18n';
+import { t, type MessageKey } from '../i18n';
 import { PHOTO_DEPTH, photoMark, sampleMap, type PhotoMarkSummary, type ValueMap } from '../photo-depth';
 import { href } from '../router';
 import type { SurfaceHit } from '../surface';
@@ -23,7 +24,8 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
  * (`depth-model.ts`, on the phone) finds where the wall meets the floor and ARCore's floor puts it
  * in meters (`floor-line.ts`). The reference is in ARCore's floor too, so how the phone is held
  * does not count: the marks of a tape laid on the floor square to the wall, taken with the
- * reticle, and the same wall measured again from other spots (how much it moves needs no tape).
+ * reticle on ARCore's floor height, and the same wall measured again from other spots (how much
+ * it moves needs no tape). What each tap did shows in the overlay, the only part seen in AR.
  * The photo's depth fitted to the hits (`photo-depth.ts`) is kept in the copied numbers only.
  * Nothing is recorded or sent; the numbers stay on the screen until copied. Thin.
  */
@@ -32,8 +34,6 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 const SHOW_MS = 300;
 /** Floor hits kept from the session's frames for ARCore's floor height, the latest ones. */
 const FLOOR_HITS_KEPT = 2000;
-/** A tape mark must be this close to the floor's height (meters), or the reticle was not on the floor. */
-const ON_FLOOR_M = 0.05;
 /** The steps shown before the test starts. */
 const PREP_STEPS = ['wallTest.prep.1', 'wallTest.prep.2', 'wallTest.prep.3', 'wallTest.prep.4'] as const;
 
@@ -44,11 +44,23 @@ interface WallMeasure {
   photo: PhotoMarkSummary;
 }
 
+/** A tape mark and the floor height it was taken on. */
+interface TapeTaken extends TapeMark {
+  floorY: number;
+}
+
+/** A measurement that found no wall, and why: for the copied numbers. */
+interface Miss {
+  reason: 'noFloor' | 'noWall' | 'failed';
+  /** For `noWall`: the columns with a crease, and the points of the wall's foot cast from them. */
+  creases?: number;
+  points?: number;
+}
+
 interface Outcome {
-  tape: TapeMark[];
+  tape: TapeTaken[];
   walls: WallMeasure[];
-  /** Measurements where no wall was found (no floor, or no crease). */
-  misses: number;
+  misses: Miss[];
 }
 
 export async function showPhotoDepthTest(app: HTMLElement) {
@@ -141,14 +153,25 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
   overlay.hidden = false;
   const ar = await ArSession.start(overlay);
   ar.trackSurfaces();
-  const outcome: Outcome = { tape: [], walls: [], misses: 0 };
+  const outcome: Outcome = { tape: [], walls: [], misses: [] };
   let busy = false;
   let shown = 0;
   // The floor seen while walking, not only in the measured frame: its height is ARCore's best.
   const floorHits: SurfaceHit[] = [];
 
+  /** ARCore's floor height now: from the floor seen so far, below where the camera is. */
+  const floorNow = () => {
+    const place = ar.now?.place;
+    return place ? floorHeight(floorHits, place.view[13]) : null;
+  };
   const show = () => {
-    const step = wallTestStep(ar.now !== null, outcome.tape.length, outcome.walls.length, busy);
+    const step = wallTestStep({
+      located: ar.now !== null,
+      floorFound: floorNow() !== null,
+      tapeMarks: outcome.tape.length,
+      walls: outcome.walls.length,
+      busy,
+    });
     stepLine.textContent = t(step.key, step.values);
     tapeButton.hidden = !step.canTape;
     tapeButton.textContent = t('wallTest.tape', { meters: outcome.tape.length + 1 });
@@ -164,6 +187,14 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
     show();
   };
 
+  /** What the last tap did: kept under the step (a toast goes away), and as a toast. */
+  const tell = (key: MessageKey, values: Record<string, string | number> = {}, isError = false) => {
+    const text = t(key, values);
+    last.textContent = text;
+    last.classList.toggle('error-text', isError);
+    toast(text, isError);
+  };
+
   /** Runs one step with the buttons put away, then shows the next one. */
   const step = (work: () => Promise<void>) => {
     if (busy) return;
@@ -172,7 +203,7 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
     void work()
       .catch((error: unknown) => {
         console.error('A wall test step failed', error);
-        toast(t('wallTest.measureFailed'), true);
+        tell('wallTest.measureFailed', {}, true);
       })
       .finally(() => {
         busy = false;
@@ -180,35 +211,44 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
       });
   };
 
+  // The mark is where the reticle's ray meets ARCore's floor: the same floor the wall is found on.
   tapeButton.addEventListener('click', () =>
     step(async () => {
       const place = ar.now?.place;
-      if (!place) return;
-      const hit = await ar.hitTest(worldRay(place, 0.5, 0.5));
-      if (!hit) return toast(t('wallTest.tapeMissed'), true);
-      const floorY = floorHeight(floorHits, place.view[13]);
-      if (floorY !== null && Math.abs(hit[1] - floorY) > ON_FLOOR_M) return toast(t('wallTest.tapeNotFloor'), true);
+      const floorY = floorNow();
+      if (!place || floorY === null) return tell('wallTest.noFloor', {}, true);
+      const point = floorPoint(place, floorY);
+      if (!point) return tell('wallTest.tapeNoFloor', {}, true);
       const meters = outcome.tape.length + 1;
-      outcome.tape.push({ meters, point: [hit[0], hit[2]] });
-      toast(t('wallTest.tapeMarked', { meters }));
+      outcome.tape.push({ meters, point, floorY });
+      tell('wallTest.tapeMarked', { meters });
     }),
   );
 
   wallButton.addEventListener('click', () =>
     step(async () => {
-      const shot = await ar.grab({ width: PHOTO_DEPTH.inputWidth, height: PHOTO_DEPTH.inputHeight });
-      const floorY = floorHeight([...floorHits, ...shot.surface], shot.place.view[13]);
-      if (floorY === null) {
-        outcome.misses++;
-        return toast(t('wallTest.noFloor'), true);
+      let shot;
+      let run;
+      try {
+        shot = await ar.grab({ width: PHOTO_DEPTH.inputWidth, height: PHOTO_DEPTH.inputHeight });
+        run = await model.run(shot.pixels, shot.width, shot.height);
+      } catch (error) {
+        outcome.misses.push({ reason: 'failed' });
+        throw error;
       }
-      const { map, seconds } = await model.run(shot.pixels, shot.width, shot.height);
+      const { map, seconds } = run;
       drawMap(canvas, map);
       canvas.hidden = false;
+      const floorY = floorHeight([...floorHits, ...shot.surface], shot.place.view[13]);
+      if (floorY === null) {
+        outcome.misses.push({ reason: 'noFloor' });
+        return tell('wallTest.noFloor', {}, true);
+      }
       const floor = wallFromFloor(map, shot.place, floorY);
       if (!floor) {
-        outcome.misses++;
-        return toast(t('wallTest.noWall'), true);
+        const { creases, points } = footPoints(map, shot.place, floorY);
+        outcome.misses.push({ reason: 'noWall', creases, points: points.length });
+        return tell('wallTest.noWall', {}, true);
       }
       const photo = photoMark(
         map,
@@ -218,9 +258,8 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
         seconds,
       );
       outcome.walls.push({ floorY, floor, photo });
-      const n = outcome.walls.length;
       const values = {
-        n,
+        n: outcome.walls.length,
         straight: cm(floor.straightM),
         used: floor.used,
         columns: FLOOR_LINE.columns,
@@ -228,10 +267,9 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
       };
       // With the tape marked, the first mark's distance to this wall tells at once how it went.
       const mark = outcome.tape[0];
-      last.textContent = mark
-        ? t('wallTest.lastTape', { ...values, meters: mark.meters, cm: cm(lineDistance(floor.line, mark.point)) })
-        : t('wallTest.last', values);
-      toast(t('wallTest.measured', { n }));
+      if (mark) {
+        tell('wallTest.lastTape', { ...values, meters: mark.meters, cm: cm(lineDistance(floor.line, mark.point)) });
+      } else tell('wallTest.last', values);
     }),
   );
 
@@ -299,7 +337,7 @@ function showResult(app: HTMLElement, { tape, walls, misses }: Outcome) {
       ? t('wallTest.spread', { n: walls.length, cm: cm(check.spreadM), deg: check.angleSpreadDeg.toFixed(1) })
       : null,
     seconds !== null ? t('wallTest.seconds', { seconds: seconds.toFixed(1) }) : null,
-    misses ? t('wallTest.misses', { n: misses }) : null,
+    misses.length ? t('wallTest.misses', { n: misses.length }) : null,
   ]
     .filter((line): line is string => line !== null)
     .map((line) => `<p class="small">${line}</p>`)

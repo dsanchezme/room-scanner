@@ -3,6 +3,7 @@ import { flipRows, type ArPlace, type ArRay } from './ar';
 import type { Vec3 } from './hull';
 import type { Size } from './selection';
 import { compactHit, hitFromMatrix, surfaceGridRays, type SurfaceHit } from './surface';
+import { setToastHost } from './ui';
 
 /**
  * The phone's AR tracking (ARCore through WebXR, Android Chrome) for the AR capture screen: an
@@ -191,6 +192,9 @@ export class ArSession {
       optionalFeatures: OPTIONAL_FEATURES,
       domOverlay: { root: overlay },
     });
+    // Only the overlay shows over the camera: messages go there until the session ends.
+    setToastHost(overlay);
+    session.addEventListener('end', () => setToastHost(null), { once: true });
     try {
       const canvas = document.createElement('canvas');
       const gl = canvas.getContext('webgl2', { xrCompatible: true });
