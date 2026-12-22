@@ -418,12 +418,12 @@ const es = {
   'settings.arTest': 'Probar el seguimiento con realidad aumentada',
   'arTest.title': 'Prueba de realidad aumentada',
   'arTest.intro':
-    'Esta prueba mira si la realidad aumentada del teléfono (ARCore) sabe dónde está el teléfono mientras caminas, para escanear sin el tapete en el futuro. No se guarda ni se envía nada.',
+    'Esta prueba mira si la realidad aumentada del teléfono (ARCore) sabe dónde está el teléfono mientras caminas y, si el teléfono la ofrece, qué tan bien mide distancias con su profundidad. No se guarda ni se envía nada.',
   'arTest.checking': 'Mirando si este teléfono tiene realidad aumentada…',
   'arTest.unsupported':
     'Este teléfono o navegador no ofrece realidad aumentada en la web. Hace falta Chrome en Android con los Servicios de Google Play para RA.',
   'arTest.supported':
-    'Al empezar, camina despacio alrededor de una mesa durante unos 20 segundos, apuntando a ella. La prueba para sola a los 30 segundos.',
+    'Al empezar, camina despacio alrededor de una mesa durante unos 20 segundos, apuntando a ella. Si el teléfono da profundidad, marca además algunas distancias a una pared y mídelas con cinta. La prueba para sola a los 3 minutos.',
   'arTest.start': 'Empezar la prueba',
   'arTest.starting': 'Abriendo la realidad aumentada…',
   'arTest.how': 'Camina despacio alrededor de una mesa, apuntando a ella.',
@@ -446,6 +446,28 @@ const es = {
   'arTest.copy': 'Copiar resultados',
   'arTest.copied': 'Resultados copiados',
   'arTest.copyFailed': 'No se pudieron copiar los resultados.',
+  'arTest.depth.how':
+    'Apoya el teléfono quieto apuntando de frente a una pared lisa, toca Marcar y espera un segundo. Luego mide con cinta del teléfono a la pared. Repítelo a unos 1, 2 y 3 metros, y en la cocina.',
+  'arTest.depth.live': 'Profundidad {depth} cm · rayo {hit} cm · pared plana ±{flat} cm · {valid} % con dato',
+  'arTest.depth.mark': 'Marcar',
+  'arTest.depth.marking': 'Midiendo… quieto',
+  'arTest.depth.marked': 'Marca {count} guardada',
+  'arTest.depth.title': 'Profundidad',
+  'arTest.depth.none':
+    'Este teléfono no dio profundidad a la página. La captura automática necesitará otro camino (la profundidad estimada desde las fotos).',
+  'arTest.depth.size': 'Imagen de profundidad',
+  'arTest.depth.format': 'Cómo se entrega',
+  'arTest.depth.noMarks': 'No marcaste distancias: vuelve a hacer la prueba y toca Marcar frente a una pared.',
+  'arTest.depth.markName': 'Marca {n}',
+  'arTest.depth.markValues':
+    'profundidad {depth} cm (varía {noise} cm) · rayo {hit} cm · pared plana ±{flat} cm · {valid} % con dato',
+  'arTest.depth.tape': 'Distancia con cinta (cm)',
+  'arTest.depth.error': 'Error: {cm} cm',
+  'arTest.depth.verdict.good': 'Buena: mide dentro del 2 % y la pared sale plana. Sirve para una captura automática.',
+  'arTest.depth.verdict.usable':
+    'Aceptable: mide dentro del 5 %. Sirve si se promedian muchos cuadros y se ajustan planos.',
+  'arTest.depth.verdict.poor': 'Mala: se equivoca más del 5 % o la pared sale ondulada. No sirve como base.',
+  'arTest.depth.verdict.unknown': 'Escribe la distancia con cinta de al menos una marca para ver el veredicto.',
   'settings.storage': 'Almacenamiento en este dispositivo',
   'settings.storage.used': '{used} usados de {quota} disponibles para la app',
   'settings.storage.unknown': 'Este navegador no informa el espacio usado.',
@@ -1386,12 +1408,12 @@ const en: Record<MessageKey, string> = {
   'settings.arTest': 'Test augmented reality tracking',
   'arTest.title': 'Augmented reality test',
   'arTest.intro':
-    "This test checks whether the phone's augmented reality (ARCore) knows where the phone is while you walk, so objects could later be scanned without the mat. Nothing is saved or sent.",
+    "This test checks whether the phone's augmented reality (ARCore) knows where the phone is while you walk and, if the phone offers it, how well its depth measures distances. Nothing is saved or sent.",
   'arTest.checking': 'Checking whether this phone has augmented reality…',
   'arTest.unsupported':
     'This phone or browser does not offer augmented reality on the web. It needs Chrome on Android with Google Play Services for AR.',
   'arTest.supported':
-    'Once it starts, walk slowly round a table for about 20 seconds, pointing at it. The test stops by itself after 30 seconds.',
+    'Once it starts, walk slowly round a table for about 20 seconds, pointing at it. If the phone gives depth, also mark a few distances to a wall and measure them with a tape. The test stops by itself after 3 minutes.',
   'arTest.start': 'Start the test',
   'arTest.starting': 'Opening augmented reality…',
   'arTest.how': 'Walk slowly round a table, pointing at it.',
@@ -1413,6 +1435,27 @@ const en: Record<MessageKey, string> = {
   'arTest.copy': 'Copy results',
   'arTest.copied': 'Results copied',
   'arTest.copyFailed': 'The results could not be copied.',
+  'arTest.depth.how':
+    'Rest the phone still, facing a plain wall, tap Mark and wait a second. Then measure from the phone to the wall with a tape. Do it at about 1, 2 and 3 meters, and in the kitchen.',
+  'arTest.depth.live': 'Depth {depth} cm · ray {hit} cm · flat wall ±{flat} cm · {valid} % with data',
+  'arTest.depth.mark': 'Mark',
+  'arTest.depth.marking': 'Measuring… hold still',
+  'arTest.depth.marked': 'Mark {count} saved',
+  'arTest.depth.title': 'Depth',
+  'arTest.depth.none':
+    'This phone gave the page no depth. An automatic capture will need another way (depth estimated from the photos).',
+  'arTest.depth.size': 'Depth picture',
+  'arTest.depth.format': 'How it is given',
+  'arTest.depth.noMarks': 'No distances were marked: run the test again and tap Mark facing a wall.',
+  'arTest.depth.markName': 'Mark {n}',
+  'arTest.depth.markValues':
+    'depth {depth} cm (wavers {noise} cm) · ray {hit} cm · flat wall ±{flat} cm · {valid} % with data',
+  'arTest.depth.tape': 'Distance with a tape (cm)',
+  'arTest.depth.error': 'Error: {cm} cm',
+  'arTest.depth.verdict.good': 'Good: within 2 % and the wall comes out flat. Good enough for an automatic capture.',
+  'arTest.depth.verdict.usable': 'Fair: within 5 %. Good enough if many frames are averaged and planes are fitted.',
+  'arTest.depth.verdict.poor': 'Poor: off by more than 5 % or the wall comes out wavy. Not good enough to build on.',
+  'arTest.depth.verdict.unknown': 'Type the tape distance of at least one mark to see the verdict.',
   'settings.storage': 'Storage on this device',
   'settings.storage.used': '{used} used of {quota} available to the app',
   'settings.storage.unknown': 'This browser does not report the space used.',
