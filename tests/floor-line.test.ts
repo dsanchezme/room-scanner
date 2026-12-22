@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { ArPlace } from '../src/ar';
-import { creaseAt, floorAsMark, floorHeight, wallFromFloor } from '../src/floor-line';
+import {
+  checkWalls,
+  creaseAt,
+  floorHeight,
+  lineDistance,
+  TAPE_MARKS_ASKED,
+  wallFromFloor,
+  WALLS_ASKED,
+  wallTestStep,
+  type FloorLine,
+  type TapeMark,
+} from '../src/floor-line';
 import type { Vec3 } from '../src/hull';
 import { PHOTO_DEPTH, photoMark, type ValueMap } from '../src/photo-depth';
 
@@ -114,7 +125,7 @@ describe('wallFromFloor', () => {
 });
 
 describe('both ways on a tilted phone', () => {
-  it('measure the wall square to it, not along the camera, and the floor way reads as a mark', () => {
+  it('measure the wall square to it, not along the camera', () => {
     const place = camera(20);
     const room = { wall: 2 };
     const map = modelMap(place, room);
@@ -125,9 +136,65 @@ describe('both ways on a tilted phone', () => {
     expect(Math.abs(photo.depthM! - 2)).toBeLessThan(0.03);
     expect(photo.axisM!).toBeGreaterThan(2.05);
     const floor = wallFromFloor(map, place, 0);
-    const mark = floorAsMark({ ...photo, floorY: 0, floor });
-    expect(Math.abs(mark.depthM! - 2)).toBeLessThan(0.02);
-    expect(mark.flatM).toBe(floor!.straightM);
-    expect(floorAsMark({ ...photo, floorY: null, floor: null }).depthM).toBeNull();
+    expect(Math.abs(floor!.distanceM - 2)).toBeLessThan(0.02);
+  });
+});
+
+describe('checkWalls', () => {
+  // A wall's foot along z = −2 (normal facing the room), and a tape from it towards the camera.
+  const wall = (shiftM = 0, turnDeg = 0): FloorLine => {
+    const a = (turnDeg * Math.PI) / 180;
+    return { at: [0, -2 + shiftM], normal: [-Math.sin(a), Math.cos(a)] };
+  };
+  const tape: TapeMark[] = [1, 2, 3].map((meters) => ({ meters, point: [0, -2 + meters] }));
+
+  it('measures each tape mark from the wall and says how the wall moved between pictures', () => {
+    const check = checkWalls([wall(0.01), wall(-0.01), wall(0.01), wall(-0.01)], tape);
+    expect(check.errors).toHaveLength(4);
+    expect(check.errors[0][0]).toBeCloseTo(-0.01, 6);
+    expect(check.errors[1][2]).toBeCloseTo(0.01, 6);
+    expect(check.worstM).toBeCloseTo(0.01, 6);
+    expect(check.spreadM).toBeCloseTo(0.01, 6);
+    expect(check.angleSpreadDeg).toBeCloseTo(0, 6);
+    expect(check.verdict).toBe('good');
+  });
+
+  it('is poor when the wall wanders, and judges by the spread alone without a tape', () => {
+    const wandering = [wall(0.1), wall(-0.1), wall(0, 5)];
+    expect(checkWalls(wandering, tape).verdict).toBe('poor');
+    const alone = checkWalls(wandering, []);
+    expect(alone.worstM).toBeNull();
+    // Off by 3 cm everywhere: usable, whatever the mark's distance.
+    expect(checkWalls([wall(0.03), wall(0.03)], tape).verdict).toBe('usable');
+    expect(alone.spreadM!).toBeGreaterThan(0.05);
+    expect(alone.angleSpreadDeg!).toBeGreaterThan(1);
+    expect(checkWalls([wall(0.02), wall(-0.02)], []).verdict).toBe('usable');
+    expect(checkWalls([wall()], []).verdict).toBe('unknown');
+  });
+
+  it('reads a line the same either way round', () => {
+    const flipped: FloorLine = { at: [3, -2], normal: [0, -1] };
+    expect(checkWalls([wall(), flipped], tape).spreadM).toBeCloseTo(0, 6);
+    expect(lineDistance(flipped, [0, 1])).toBeCloseTo(3, 6);
+  });
+});
+
+describe('wallTestStep', () => {
+  it('asks to get located, mark the tape, then measure the wall from several spots', () => {
+    expect(wallTestStep(false, 0, 0, false)).toMatchObject({
+      key: 'wallTest.step.locate',
+      canTape: false,
+      canWall: false,
+    });
+    expect(wallTestStep(true, 0, 0, false)).toMatchObject({
+      key: 'wallTest.step.tape',
+      values: { meters: 1 },
+      canTape: true,
+    });
+    expect(wallTestStep(true, 1, 0, true)).toMatchObject({ key: 'wallTest.step.busy', canWall: false });
+    expect(wallTestStep(true, TAPE_MARKS_ASKED, 0, false)).toMatchObject({ key: 'wallTest.step.wall', canTape: false });
+    // Measuring the wall first skips the tape.
+    expect(wallTestStep(true, 0, 1, false)).toMatchObject({ key: 'wallTest.step.wall', values: { done: 1 } });
+    expect(wallTestStep(true, 3, WALLS_ASKED, false).key).toBe('wallTest.step.done');
   });
 });

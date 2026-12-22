@@ -2,7 +2,7 @@
 
 Installable web app (PWA) to scan rooms with a phone camera and turn them into 3D models, floor plans and movable blocks for large furniture, so remodeling ideas can be explored on real data.
 
-Live app: https://room-scanner.pages.dev (deployed automatically from `main` by Cloudflare Pages). The installed app updates itself when opened online; Settings shows the version, the commit and the date of the build it runs. Settings → For developers holds an AR test that walks the user through checking the phone's tracking and depth step by step.
+Live app: https://room-scanner.pages.dev (deployed automatically from `main` by Cloudflare Pages). The installed app updates itself when opened online; Settings shows the version, the commit and the date of the build it runs. Settings → For developers holds an AR test that walks the user through checking the phone's tracking and depth step by step, and a test of walls found from photos (for phones without ARCore depth), checked against a tape laid on the floor and against the same wall measured from several spots.
 
 Everything is free: the app is a static site with no server, photos stay on the user's devices, and processing runs on the phone itself or on the user's own PC with open-source tools.
 
@@ -95,7 +95,7 @@ Project layout:
 | `src/wall-finder.ts`             | Pure: walls and corners found from AR hits while tracing       |
 | `src/depth-probe.ts`             | Pure: the AR test's numbers for ARCore's depth                 |
 | `src/photo-depth.ts`             | Pure: depth from a photo, fitted to AR hit tests, in meters    |
-| `src/floor-line.ts`              | Pure: a wall found where it meets ARCore's floor in a photo    |
+| `src/floor-line.ts`              | Pure: a wall found at its foot in a photo, and its tape check  |
 | `src/depth-model.ts`             | Downloads and checks the depth model; runs it in a worker      |
 | `src/depth-worker.ts`            | The depth model (Depth Anything V2 Small) in ONNX Runtime Web  |
 | `src/plan-columns.ts`            | Pure: a column's footprint from one, two or three taps         |

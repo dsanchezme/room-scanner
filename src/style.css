@@ -1697,6 +1697,30 @@ progress {
 .ar-overlay[hidden] {
   display: none;
 }
+/* The wall test's reticle: the point of the floor a tape mark is taken at, the screen's center. */
+.ar-reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.ar-reticle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #fff;
+}
 .ar-step {
   font-size: 1.1rem;
   font-weight: 600;

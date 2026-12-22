@@ -8,8 +8,6 @@ import {
   modelInput,
   photoMark,
   PHOTO_DEPTH,
-  PHOTO_MARKS_ASKED,
-  photoTestStep,
   sampleMap,
   type ValueMap,
 } from '../src/photo-depth';
@@ -164,18 +162,5 @@ describe('photoMark', () => {
     expect(middleOnly.hitsFound).toBe(0);
     expect(middleOnly.depthM).toBeNull();
     expect(middleOnly.fitMode).toBeNull();
-  });
-});
-
-describe('photoTestStep', () => {
-  it('asks to get located, then for a wall farther each time, then to finish', () => {
-    expect(photoTestStep(false, 0, false)).toMatchObject({ key: 'photoTest.step.locate', canMeasure: false });
-    expect(photoTestStep(true, 0, false)).toMatchObject({ key: 'photoTest.step.mark', canMeasure: true });
-    expect(photoTestStep(true, 0, true)).toMatchObject({ key: 'photoTest.step.measuring', canMeasure: false });
-    expect(photoTestStep(true, 1, false)).toMatchObject({
-      key: 'photoTest.step.markNext',
-      values: { n: 1, meters: 2 },
-    });
-    expect(photoTestStep(true, PHOTO_MARKS_ASKED, false).key).toBe('photoTest.step.marksDone');
   });
 });

@@ -416,43 +416,62 @@ const es = {
   'settings.dev.hint':
     'Muestra la prueba de realidad aumentada y el modo con brújula en teléfonos con realidad aumentada.',
   'settings.arTest': 'Probar el seguimiento con realidad aumentada',
-  'settings.photoDepthTest': 'Probar la profundidad desde fotos',
-  'photoTest.title': 'Prueba de profundidad desde fotos',
-  'photoTest.intro':
-    'Esta prueba mide qué tan bien se calcula la distancia a una pared a partir de una foto, de dos formas: con un modelo de profundidad ajustado a los puntos de la realidad aumentada, y desde la línea donde la pared toca el piso. Sirve para los teléfonos cuya realidad aumentada no da profundidad. No se guarda ni se envía nada.',
-  'photoTest.prep':
-    'Necesitas una cinta métrica y una pared lisa con unos 3 metros libres al frente. La pantalla te dirá en cada momento qué hacer.',
-  'photoTest.prep.1':
+  'settings.photoDepthTest': 'Probar las paredes desde fotos',
+  'wallTest.title': 'Prueba de paredes desde fotos',
+  'wallTest.intro':
+    'Esta prueba encuentra una pared en una foto, en la línea donde toca el piso, y la compara con una cinta puesta en el suelo y consigo misma, medida desde varios lugares. Sirve para los teléfonos cuya realidad aumentada no da profundidad. No se guarda ni se envía nada.',
+  'wallTest.prep':
+    'Necesitas una cinta métrica y una pared lisa con unos 3 metros libres al frente, sin muebles al pie. Extiende la cinta en el suelo, recta y perpendicular a la pared, con el cero tocando la pared. La pantalla te dirá en cada momento qué hacer.',
+  'wallTest.prep.1':
     'Toca Preparar: el teléfono descarga el modelo de profundidad (27 MB, una sola vez; mejor con wifi).',
-  'photoTest.prep.2':
-    'Toca Empezar la prueba y mueve el teléfono despacio, apuntando a muebles u objetos, hasta que se ubique.',
-  'photoTest.prep.3':
-    'Ponte a 1, 2 y 3 metros de la pared. En cada distancia, apunta a la pared de frente e inclina el teléfono hacia abajo para que la línea donde la pared toca el piso quede en la mitad de abajo de la imagen, sin muebles delante. Quédate quieto y toca Medir. Mide con la cinta, en horizontal, del teléfono a la pared y anótala.',
-  'photoTest.prep.4': 'Toca Terminar, escribe las distancias de la cinta y toca Copiar resultados para compartirlos.',
-  'photoTest.load': 'Preparar (descargar el modelo)',
-  'photoTest.downloading': 'Descargando el modelo… {done} de {total} MB',
-  'photoTest.preparing': 'Preparando el modelo…',
-  'photoTest.loadFailed': 'No se pudo preparar el modelo de profundidad. Revisa la conexión e inténtalo de nuevo.',
-  'photoTest.measure': 'Medir',
-  'photoTest.measureFailed': 'No se pudo medir esta foto. Inténtalo de nuevo.',
-  'photoTest.step.locate':
-    'Ubicándose… mueve el teléfono despacio, apuntando a muebles u objetos, no a una pared lisa.',
-  'photoTest.step.measuring': 'Calculando la profundidad de la foto (unos segundos)…',
-  'photoTest.step.mark':
-    'Ponte a 1 m de la pared e inclina el teléfono hacia abajo hasta que la línea donde la pared toca el piso quede en la mitad de abajo de la imagen. Quédate quieto y toca Medir.',
-  'photoTest.step.markNext':
-    'Marca {n} lista. Mide con la cinta, en horizontal, del teléfono a la pared y anótala. Luego ponte a unos {meters} m, con la línea del piso en la mitad de abajo, y toca Medir otra vez.',
-  'photoTest.step.marksDone':
-    'Listo: {n} marcas. Mide la última con la cinta y anótala. Puedes medir más (por ejemplo en la cocina) o tocar Terminar y escribir las distancias.',
-  'photoTest.markValues': '{photo} · {floor} · {seconds} s',
-  'photoTest.noMarks': 'No mediste ninguna foto: vuelve a hacer la prueba y toca Medir frente a una pared.',
-  'photoTest.photoValues': 'foto {depth} cm (pared plana ±{flat} cm, {used} de {found} puntos de AR)',
-  'photoTest.floorValues': 'línea del piso {depth} cm (recta ±{straight} cm, {used} de {columns} columnas)',
-  'photoTest.floorNone': 'línea del piso: no se encontró el piso',
-  'photoTest.floorNoLine': 'línea del piso: no se vio dónde la pared toca el piso',
-  'photoTest.errors': 'Error foto: {photo} cm · Error línea del piso: {floor} cm',
-  'photoTest.verdict.photo': 'Desde la foto: {verdict}',
-  'photoTest.verdict.floor': 'Desde la línea del piso: {verdict}',
+  'wallTest.prep.2':
+    'Toca Empezar la prueba y mueve el teléfono despacio, apuntando a muebles u objetos y también al suelo, hasta que se ubique.',
+  'wallTest.prep.3':
+    'Pon la mira del centro de la pantalla sobre la marca de 1 m de la cinta y toca Marcar 1 m. Haz lo mismo con 2 y 3 m. Da igual dónde estés parado.',
+  'wallTest.prep.4':
+    'Luego mide la pared desde 4 lugares distintos, a entre 1 y 2 m de ella: inclina el teléfono hacia abajo para que la línea donde la pared toca el piso quede en la mitad de abajo de la imagen, quédate quieto y toca Medir la pared. Al final toca Terminar y Copiar resultados para compartirlos.',
+  'wallTest.load': 'Preparar (descargar el modelo)',
+  'wallTest.downloading': 'Descargando el modelo… {done} de {total} MB',
+  'wallTest.preparing': 'Preparando el modelo…',
+  'wallTest.loadFailed': 'No se pudo preparar el modelo de profundidad. Revisa la conexión e inténtalo de nuevo.',
+  'wallTest.tape': 'Marcar {meters} m',
+  'wallTest.wall': 'Medir la pared',
+  'wallTest.measureFailed': 'No se pudo medir. Inténtalo de nuevo.',
+  'wallTest.step.locate':
+    'Ubicándose… mueve el teléfono despacio, apuntando a muebles u objetos y al suelo, no a una pared lisa.',
+  'wallTest.step.busy': 'Midiendo… quédate quieto.',
+  'wallTest.step.tape':
+    'Pon la mira sobre la marca de {meters} m de la cinta, en el suelo, y toca Marcar {meters} m. Si no pusiste la cinta, puedes pasar directo a Medir la pared.',
+  'wallTest.step.wall':
+    'Mediciones de la pared: {done}. Ponte en otro lugar, a entre 1 y 2 m de la pared, inclina el teléfono hasta que la línea donde la pared toca el piso quede en la mitad de abajo, quédate quieto y toca Medir la pared (faltan {left}).',
+  'wallTest.step.done': 'Listo: {done} mediciones. Puedes medir más o tocar Terminar.',
+  'wallTest.tapeMissed':
+    'No se encontró el suelo bajo la mira. Mueve el teléfono un poco sobre el suelo e inténtalo de nuevo.',
+  'wallTest.tapeNotFloor': 'La mira no está sobre el suelo. Ponla sobre la marca de la cinta e inténtalo de nuevo.',
+  'wallTest.tapeMarked': 'Marca de {meters} m guardada',
+  'wallTest.noFloor':
+    'Todavía no se encontró el suelo. Mueve el teléfono despacio apuntando al suelo e inténtalo de nuevo.',
+  'wallTest.noWall':
+    'No se vio dónde la pared toca el piso. Inclina el teléfono hacia abajo, sin muebles delante, e inténtalo de nuevo.',
+  'wallTest.measured': 'Medición {n} guardada',
+  'wallTest.last': 'Medición {n}: pie de la pared recto ±{straight} cm ({used} de {columns} columnas) · {seconds} s',
+  'wallTest.lastTape':
+    'Medición {n}: la marca de {meters} m queda a {cm} cm de la pared · recta ±{straight} cm ({used} de {columns} columnas) · {seconds} s',
+  'wallTest.result.measure': 'Medición {n}',
+  'wallTest.markError': 'error a {meters} m: {cm} cm',
+  'wallTest.noTape': 'sin cinta',
+  'wallTest.straight': 'recta ±{cm} cm',
+  'wallTest.spread': 'Entre las {n} mediciones la pared se movió ±{cm} cm y giró ±{deg}°.',
+  'wallTest.seconds': 'El modelo tardó {seconds} s por foto, en promedio.',
+  'wallTest.misses': 'Mediciones en las que no se encontró la pared: {n}.',
+  'wallTest.noWalls': 'No mediste la pared: vuelve a hacer la prueba y toca Medir la pared frente a una pared.',
+  'wallTest.verdict.good':
+    'Buena: coincide con la cinta dentro de 2 cm y la pared se mueve menos de 2 cm entre mediciones. Sirve para medir paredes.',
+  'wallTest.verdict.usable':
+    'Aceptable: dentro de 5 cm con la cinta y entre mediciones. Sirve con cuidado, confirmando las medidas importantes con la cinta.',
+  'wallTest.verdict.poor':
+    'Mala: se equivoca más de 5 cm o la pared se mueve más de 5 cm entre mediciones. No sirve como base.',
+  'wallTest.verdict.unknown': 'Marca la cinta o mide la pared al menos dos veces para ver el veredicto.',
   'arTest.title': 'Prueba de realidad aumentada',
   'arTest.intro':
     'Esta prueba mira si la realidad aumentada del teléfono (ARCore) sabe dónde está el teléfono mientras caminas y, si el teléfono la ofrece, qué tan bien mide distancias con su profundidad. No se guarda ni se envía nada.',
@@ -1460,42 +1479,60 @@ const en: Record<MessageKey, string> = {
   'settings.dev.on': 'Developer options',
   'settings.dev.hint': 'Shows the augmented reality test and the compass mode on phones with augmented reality.',
   'settings.arTest': 'Test augmented reality tracking',
-  'settings.photoDepthTest': 'Test depth from photos',
-  'photoTest.title': 'Photo depth test',
-  'photoTest.intro':
-    "This test measures how well the distance to a wall is worked out from a photo, in two ways: with a depth model fitted to the augmented reality's points, and from the line where the wall meets the floor. It is for phones whose augmented reality gives no depth. Nothing is saved or sent.",
-  'photoTest.prep':
-    'You need a tape measure and a plain wall with about 3 meters clear in front of it. The screen tells you what to do at each moment.',
-  'photoTest.prep.1': 'Tap Prepare: the phone downloads the depth model (27 MB, only once; Wi-Fi is better).',
-  'photoTest.prep.2':
-    'Tap Start the test and move the phone slowly, pointing at furniture or objects, until it gets located.',
-  'photoTest.prep.3':
-    'Stand 1, 2 and 3 meters from the wall. At each distance, point straight at the wall and tilt the phone down so the line where the wall meets the floor is in the lower half of the picture, with no furniture in front. Hold still and tap Measure. Measure level from the phone to the wall with the tape and note it.',
-  'photoTest.prep.4': 'Tap Finish, type the tape distances and tap Copy results to share them.',
-  'photoTest.load': 'Prepare (download the model)',
-  'photoTest.downloading': 'Downloading the model… {done} of {total} MB',
-  'photoTest.preparing': 'Preparing the model…',
-  'photoTest.loadFailed': 'The depth model could not be prepared. Check the connection and try again.',
-  'photoTest.measure': 'Measure',
-  'photoTest.measureFailed': 'This photo could not be measured. Try again.',
-  'photoTest.step.locate':
-    'Getting located… move the phone slowly, pointing at furniture or objects, not a plain wall.',
-  'photoTest.step.measuring': "Working out the photo's depth (a few seconds)…",
-  'photoTest.step.mark':
-    'Stand 1 m from the wall and tilt the phone down until the line where the wall meets the floor is in the lower half of the picture. Hold still and tap Measure.',
-  'photoTest.step.markNext':
-    'Mark {n} done. Measure level from the phone to the wall with the tape and note it. Then stand about {meters} m away, with the floor line in the lower half, and tap Measure again.',
-  'photoTest.step.marksDone':
-    'Done: {n} marks. Measure the last one with the tape and note it. You can measure more (in the kitchen, say) or tap Finish and type the distances.',
-  'photoTest.markValues': '{photo} · {floor} · {seconds} s',
-  'photoTest.noMarks': 'No photo was measured: run the test again and tap Measure facing a wall.',
-  'photoTest.photoValues': 'photo {depth} cm (flat wall ±{flat} cm, {used} of {found} AR points)',
-  'photoTest.floorValues': 'floor line {depth} cm (straight ±{straight} cm, {used} of {columns} columns)',
-  'photoTest.floorNone': 'floor line: the floor was not found',
-  'photoTest.floorNoLine': 'floor line: where the wall meets the floor did not show',
-  'photoTest.errors': 'Photo error: {photo} cm · Floor line error: {floor} cm',
-  'photoTest.verdict.photo': 'From the photo: {verdict}',
-  'photoTest.verdict.floor': 'From the floor line: {verdict}',
+  'settings.photoDepthTest': 'Test walls from photos',
+  'wallTest.title': 'Walls from photos test',
+  'wallTest.intro':
+    'This test finds a wall in a photo, on the line where it meets the floor, and checks it against a tape laid on the floor and against itself, measured from several spots. It is for phones whose augmented reality gives no depth. Nothing is saved or sent.',
+  'wallTest.prep':
+    'You need a tape measure and a plain wall with about 3 meters clear in front of it and no furniture at its foot. Lay the tape on the floor, straight and square to the wall, with its zero touching the wall. The screen tells you what to do at each moment.',
+  'wallTest.prep.1': 'Tap Prepare: the phone downloads the depth model (27 MB, only once; Wi-Fi is better).',
+  'wallTest.prep.2':
+    'Tap Start the test and move the phone slowly, pointing at furniture or objects and at the floor too, until it gets located.',
+  'wallTest.prep.3':
+    "Put the screen's center reticle on the tape's 1 m mark and tap Mark 1 m. Do the same with 2 and 3 m. Where you stand does not matter.",
+  'wallTest.prep.4':
+    'Then measure the wall from 4 different spots, between 1 and 2 m from it: tilt the phone down so the line where the wall meets the floor is in the lower half of the picture, hold still and tap Measure the wall. At the end tap Finish and Copy results to share them.',
+  'wallTest.load': 'Prepare (download the model)',
+  'wallTest.downloading': 'Downloading the model… {done} of {total} MB',
+  'wallTest.preparing': 'Preparing the model…',
+  'wallTest.loadFailed': 'The depth model could not be prepared. Check the connection and try again.',
+  'wallTest.tape': 'Mark {meters} m',
+  'wallTest.wall': 'Measure the wall',
+  'wallTest.measureFailed': 'This could not be measured. Try again.',
+  'wallTest.step.locate':
+    'Getting located… move the phone slowly, pointing at furniture or objects and at the floor, not a plain wall.',
+  'wallTest.step.busy': 'Measuring… hold still.',
+  'wallTest.step.tape':
+    "Put the reticle on the tape's {meters} m mark on the floor and tap Mark {meters} m. If you did not lay the tape, you can go straight to Measure the wall.",
+  'wallTest.step.wall':
+    'Wall measurements: {done}. Move to another spot between 1 and 2 m from the wall, tilt the phone until the line where the wall meets the floor is in the lower half, hold still and tap Measure the wall ({left} to go).',
+  'wallTest.step.done': 'Done: {done} measurements. You can measure more or tap Finish.',
+  'wallTest.tapeMissed': 'No floor was found under the reticle. Move the phone a little over the floor and try again.',
+  'wallTest.tapeNotFloor': "The reticle is not on the floor. Put it on the tape's mark and try again.",
+  'wallTest.tapeMarked': '{meters} m mark saved',
+  'wallTest.noFloor': 'The floor has not been found yet. Move the phone slowly, pointing at the floor, and try again.',
+  'wallTest.noWall':
+    'Where the wall meets the floor did not show. Tilt the phone down, with no furniture in front, and try again.',
+  'wallTest.measured': 'Measurement {n} saved',
+  'wallTest.last':
+    "Measurement {n}: the wall's foot straight to ±{straight} cm ({used} of {columns} columns) · {seconds} s",
+  'wallTest.lastTape':
+    'Measurement {n}: the {meters} m mark is {cm} cm from the wall · straight to ±{straight} cm ({used} of {columns} columns) · {seconds} s',
+  'wallTest.result.measure': 'Measurement {n}',
+  'wallTest.markError': 'error at {meters} m: {cm} cm',
+  'wallTest.noTape': 'no tape',
+  'wallTest.straight': 'straight to ±{cm} cm',
+  'wallTest.spread': 'Across the {n} measurements the wall moved ±{cm} cm and turned ±{deg}°.',
+  'wallTest.seconds': 'The model took {seconds} s per photo, on average.',
+  'wallTest.misses': 'Measurements where the wall was not found: {n}.',
+  'wallTest.noWalls': 'You did not measure the wall: run the test again and tap Measure the wall facing a wall.',
+  'wallTest.verdict.good':
+    'Good: it matches the tape within 2 cm and the wall moves less than 2 cm between measurements. It can measure walls.',
+  'wallTest.verdict.usable':
+    'Usable: within 5 cm of the tape and between measurements. It works with care, checking the important measurements with the tape.',
+  'wallTest.verdict.poor':
+    'Poor: it is off by more than 5 cm or the wall moves more than 5 cm between measurements. Not good enough as a base.',
+  'wallTest.verdict.unknown': 'Mark the tape or measure the wall at least twice to see the verdict.',
   'arTest.title': 'Augmented reality test',
   'arTest.intro':
     "This test checks whether the phone's augmented reality (ARCore) knows where the phone is while you walk and, if the phone offers it, how well its depth measures distances. Nothing is saved or sent.",
