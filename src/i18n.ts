@@ -423,10 +423,26 @@ const es = {
   'arTest.unsupported':
     'Este teléfono o navegador no ofrece realidad aumentada en la web. Hace falta Chrome en Android con los Servicios de Google Play para RA.',
   'arTest.supported':
-    'Al empezar, camina despacio alrededor de una mesa durante unos 20 segundos, apuntando a ella. Si el teléfono da profundidad, marca además algunas distancias a una pared y mídelas con cinta. La prueba para sola a los 3 minutos.',
+    'Tu teléfono tiene realidad aumentada. La prueba dura unos 2 minutos: ten a mano una mesa y, si puedes, una cinta métrica. La pantalla te dirá en cada momento qué hacer.',
+  'arTest.prep.1':
+    'Toca Empezar y mueve el teléfono despacio, apuntando a muebles u objetos (no a una pared lisa), hasta que se ubique.',
+  'arTest.prep.2': 'Camina despacio alrededor de una mesa, apuntándole, mientras la pantalla cuenta 20 segundos.',
+  'arTest.prep.3':
+    'Si tu teléfono mide profundidad, te pedirá apoyarlo quieto frente a una pared a 1, 2 y 3 metros y tocar Marcar cada vez. Mide con la cinta del teléfono a la pared y anota cada distancia.',
+  'arTest.prep.4':
+    'Cuando diga «Listo», toca Terminar, escribe las distancias de la cinta si las hay y toca Copiar resultados para compartirlos.',
+  'arTest.step.locate': 'Ubicándose… mueve el teléfono despacio, apuntando a muebles u objetos, no a una pared lisa.',
+  'arTest.step.walk': 'Camina despacio alrededor de una mesa, apuntándole. Faltan {left} s.',
+  'arTest.step.done': 'Listo. Toca Terminar para ver el resultado.',
+  'arTest.step.mark':
+    'Ahora la profundidad: apoya el teléfono quieto a 1 m de una pared lisa, apuntándole de frente, y toca Marcar.',
+  'arTest.step.marking': 'No muevas el teléfono: midiendo…',
+  'arTest.step.markNext':
+    'Marca {n} guardada. Mide con la cinta del teléfono a la pared y anótala. Luego ponte a unos {meters} m de la pared y toca Marcar otra vez.',
+  'arTest.step.marksDone':
+    'Listo: {n} marcas. Mide la última con la cinta y anótala. Puedes marcar más (por ejemplo en la cocina) o tocar Terminar y escribir las distancias.',
   'arTest.start': 'Empezar la prueba',
   'arTest.starting': 'Abriendo la realidad aumentada…',
-  'arTest.how': 'Camina despacio alrededor de una mesa, apuntando a ella.',
   'arTest.live': 'Ubicado el {tracked} % del tiempo · {fps} imágenes por segundo · {seconds} s',
   'arTest.stop': 'Terminar',
   'arTest.failed': 'No se pudo abrir la realidad aumentada.',
@@ -447,12 +463,11 @@ const es = {
   'arTest.copy': 'Copiar resultados',
   'arTest.copied': 'Resultados copiados',
   'arTest.copyFailed': 'No se pudieron copiar los resultados.',
-  'arTest.depth.how':
-    'Apoya el teléfono quieto apuntando de frente a una pared lisa, toca Marcar y espera un segundo. Luego mide con cinta del teléfono a la pared. Repítelo a unos 1, 2 y 3 metros, y en la cocina.',
   'arTest.depth.live': 'Profundidad {depth} cm · rayo {hit} cm · pared plana ±{flat} cm · {valid} % con dato',
   'arTest.depth.mark': 'Marcar',
   'arTest.depth.marking': 'Midiendo… quieto',
   'arTest.depth.marked': 'Marca {count} guardada',
+  'arTest.depth.markFailed': 'No llegó la profundidad. Apunta a una pared lisa a menos de 4 m e inténtalo de nuevo.',
   'arTest.depth.title': 'Profundidad',
   'arTest.depth.none':
     'Este teléfono no dio profundidad a la página. La captura automática necesitará otro camino (la profundidad estimada desde las fotos).',
@@ -1415,10 +1430,25 @@ const en: Record<MessageKey, string> = {
   'arTest.unsupported':
     'This phone or browser does not offer augmented reality on the web. It needs Chrome on Android with Google Play Services for AR.',
   'arTest.supported':
-    'Once it starts, walk slowly round a table for about 20 seconds, pointing at it. If the phone gives depth, also mark a few distances to a wall and measure them with a tape. The test stops by itself after 3 minutes.',
+    'Your phone has augmented reality. The test takes about 2 minutes: have a table nearby and, if you can, a tape measure. The screen tells you what to do at each moment.',
+  'arTest.prep.1':
+    'Tap Start and move the phone slowly, pointing at furniture or objects (not a plain wall), until it gets located.',
+  'arTest.prep.2': 'Walk slowly round a table, pointing at it, while the screen counts 20 seconds.',
+  'arTest.prep.3':
+    'If your phone measures depth, it asks you to rest it still facing a wall at 1, 2 and 3 meters and tap Mark each time. Measure from the phone to the wall with the tape and note each distance.',
+  'arTest.prep.4':
+    'When it says "Done", tap Finish, type the tape distances if there are any, and tap Copy results to share them.',
+  'arTest.step.locate': 'Getting located… move the phone slowly, pointing at furniture or objects, not a plain wall.',
+  'arTest.step.walk': 'Walk slowly round a table, pointing at it. {left} s left.',
+  'arTest.step.done': 'Done. Tap Finish to see the result.',
+  'arTest.step.mark': 'Now the depth: rest the phone still 1 m from a plain wall, facing it straight on, and tap Mark.',
+  'arTest.step.marking': 'Do not move the phone: measuring…',
+  'arTest.step.markNext':
+    'Mark {n} saved. Measure from the phone to the wall with the tape and note it. Then stand about {meters} m from the wall and tap Mark again.',
+  'arTest.step.marksDone':
+    'Done: {n} marks. Measure the last one with the tape and note it. You can mark more (in the kitchen, say) or tap Finish and type the distances.',
   'arTest.start': 'Start the test',
   'arTest.starting': 'Opening augmented reality…',
-  'arTest.how': 'Walk slowly round a table, pointing at it.',
   'arTest.live': 'Located {tracked} % of the time · {fps} frames per second · {seconds} s',
   'arTest.stop': 'Finish',
   'arTest.failed': 'Augmented reality could not be opened.',
@@ -1438,12 +1468,11 @@ const en: Record<MessageKey, string> = {
   'arTest.copy': 'Copy results',
   'arTest.copied': 'Results copied',
   'arTest.copyFailed': 'The results could not be copied.',
-  'arTest.depth.how':
-    'Rest the phone still, facing a plain wall, tap Mark and wait a second. Then measure from the phone to the wall with a tape. Do it at about 1, 2 and 3 meters, and in the kitchen.',
   'arTest.depth.live': 'Depth {depth} cm · ray {hit} cm · flat wall ±{flat} cm · {valid} % with data',
   'arTest.depth.mark': 'Mark',
   'arTest.depth.marking': 'Measuring… hold still',
   'arTest.depth.marked': 'Mark {count} saved',
+  'arTest.depth.markFailed': 'No depth came. Point at a plain wall less than 4 m away and try again.',
   'arTest.depth.title': 'Depth',
   'arTest.depth.none':
     'This phone gave the page no depth. An automatic capture will need another way (depth estimated from the photos).',

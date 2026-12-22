@@ -51,6 +51,10 @@ h2 {
 p {
   margin: 0;
 }
+/* Classes that set display (buttons, rows) would otherwise show an element marked hidden. */
+[hidden] {
+  display: none !important;
+}
 button,
 input {
   font: inherit;
@@ -1678,18 +1682,30 @@ progress {
   margin-top: 6px;
 }
 
-/* AR tracking test: the live numbers over the camera, and the results. */
+/* AR tracking test: the step and the live numbers over the camera, and the results. The overlay
+   is made full screen by the AR session, so its content sits at the bottom instead of stretching. */
 .ar-overlay {
   position: fixed;
   inset: auto 0 0 0;
   padding: 16px;
   display: grid;
+  align-content: end;
   gap: 12px;
   background: rgb(0 0 0 / 60%);
   color: #fff;
 }
 .ar-overlay[hidden] {
   display: none;
+}
+.ar-step {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.ar-prep {
+  margin: 12px 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 8px;
 }
 .ar-rows {
   display: grid;

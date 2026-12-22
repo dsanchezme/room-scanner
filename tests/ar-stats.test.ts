@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ArStats, arVerdict, type ArSample } from '../src/ar-stats';
+import { ArStats, arVerdict, MARKS_ASKED, testStep, WALK_SECONDS, type ArSample } from '../src/ar-stats';
 
 /** 10 s at 30 fps walking a 0.5 m circle, with `lost` frames lost and an optional jump. */
 function walk(lost: (i: number) => boolean = () => false, jumpAt = -1): ArStats {
@@ -70,5 +70,35 @@ describe('arVerdict', () => {
     expect(arVerdict(walk((i) => i % 5 === 0).summary(), { width: 1920, height: 1080 })).toBe('poorTracking');
     expect(arVerdict(walk(undefined, 150).summary(), { width: 1920, height: 1080 })).toBe('poorTracking');
     expect(arVerdict(new ArStats().summary(), { width: 1920, height: 1080 })).toBe('poorTracking');
+  });
+});
+
+describe('testStep', () => {
+  const at = (seconds: number, startSeconds: number | null = 2) => ({ seconds, startSeconds });
+
+  it('asks to get located, then counts the walk down', () => {
+    expect(testStep(at(1, null), null).key).toBe('arTest.step.locate');
+    const walk = testStep(at(7), null);
+    expect(walk.key).toBe('arTest.step.walk');
+    expect(walk.values).toEqual({ left: WALK_SECONDS - 5 });
+    expect(walk.canMark).toBe(false);
+  });
+
+  it('says the test is done after the walk when there is no depth', () => {
+    const done = testStep(at(2 + WALK_SECONDS), null);
+    expect(done.key).toBe('arTest.step.done');
+    expect(done.canMark).toBe(false);
+  });
+
+  it('with depth, asks for marks farther and farther from the wall, then to finish', () => {
+    const after = at(2 + WALK_SECONDS + 5);
+    expect(testStep(at(10), { marks: 0, marking: false }).canMark).toBe(false);
+    expect(testStep(after, { marks: 0, marking: false })).toMatchObject({ key: 'arTest.step.mark', canMark: true });
+    expect(testStep(after, { marks: 0, marking: true }).key).toBe('arTest.step.marking');
+    expect(testStep(after, { marks: 1, marking: false })).toMatchObject({
+      key: 'arTest.step.markNext',
+      values: { n: 1, meters: 2 },
+    });
+    expect(testStep(after, { marks: MARKS_ASKED, marking: false }).key).toBe('arTest.step.marksDone');
   });
 });

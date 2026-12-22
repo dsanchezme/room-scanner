@@ -1,5 +1,5 @@
 /// <reference types="webxr" />
-import { ArStats, arVerdict, type ArSummary } from '../ar-stats';
+import { ArStats, arVerdict, testStep, type ArSummary } from '../ar-stats';
 import {
   DepthMark,
   depthVerdict,
@@ -28,6 +28,10 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 const TEST_MS = 180_000;
 /** The live numbers are written this often (ms). */
 const SHOW_MS = 300;
+/** A mark that gets no depth for this long is given up, so the button never stays stuck (ms). */
+const MARK_TIMEOUT_MS = 5000;
+/** The steps shown before the test starts. */
+const PREP_STEPS = ['arTest.prep.1', 'arTest.prep.2', 'arTest.prep.3', 'arTest.prep.4'] as const;
 
 export async function showArTest(app: HTMLElement) {
   app.innerHTML = frame(
@@ -39,7 +43,8 @@ export async function showArTest(app: HTMLElement) {
       <div class="card" data-role="support">${loadingLine(t('arTest.checking'), 'muted')}</div>
       <div data-role="result"></div>
       <div id="ar-overlay" class="ar-overlay" hidden>
-        <p data-role="live">${t('arTest.how')}</p>
+        <p class="ar-step" data-role="step" aria-live="polite"></p>
+        <p class="small" data-role="live"></p>
         <div class="depth-live" data-role="depth" hidden>
           <canvas class="depth-map" width="16" height="12" aria-hidden="true"></canvas>
           <p data-role="depth-line"></p>
@@ -58,7 +63,9 @@ export async function showArTest(app: HTMLElement) {
     support.innerHTML = `<p>${t('arTest.unsupported')}</p>`;
     return;
   }
-  support.innerHTML = `<p>${t('arTest.supported')}</p><button class="primary" data-act="start">${t('arTest.start')}</button>`;
+  support.innerHTML = `<p>${t('arTest.supported')}</p>
+    <ol class="ar-prep">${PREP_STEPS.map((key) => `<li>${t(key)}</li>`).join('')}</ol>
+    <button class="primary" data-act="start">${t('arTest.start')}</button>`;
   $(app, '[data-act=start]').addEventListener('click', (event) => {
     const button = event.currentTarget as HTMLButtonElement;
     void withBusy(button, t('arTest.starting'), async () => {
@@ -92,6 +99,7 @@ interface Outcome {
 /** Runs one session: samples every frame until the user stops it, it ends, or `TEST_MS` passes. */
 async function runTest(xr: XRSystem, app: HTMLElement): Promise<Outcome> {
   const overlay = $(app, '#ar-overlay');
+  const stepLine = $(app, '[data-role=step]');
   const live = $(app, '[data-role=live]');
   const session = await xr.requestSession('immersive-ar', {
     requiredFeatures: ['local'],
@@ -127,12 +135,19 @@ async function runTest(xr: XRSystem, app: HTMLElement): Promise<Outcome> {
   const depthMap = $<HTMLCanvasElement>(app, '.depth-map');
   const markButton = $<HTMLButtonElement>(app, '[data-act=mark]');
   depthLive.hidden = !depthOn;
-  markButton.hidden = !depthOn;
-  live.textContent = t(depthOn ? 'arTest.depth.how' : 'arTest.how');
+  markButton.hidden = true;
+  stepLine.textContent = t('arTest.step.locate');
   let marking: DepthMark | null = null;
+  let markingSince = 0;
   let lastFrame: DepthFrame | null = null;
+  const endMark = () => {
+    marking = null;
+    markButton.disabled = false;
+    markButton.textContent = t('arTest.depth.mark');
+  };
   markButton.addEventListener('click', () => {
     marking = new DepthMark();
+    markingSince = performance.now();
     markButton.disabled = true;
     markButton.textContent = t('arTest.depth.marking');
   });
@@ -163,23 +178,27 @@ async function runTest(xr: XRSystem, app: HTMLElement): Promise<Outcome> {
         lastFrame = frame;
         if (marking?.add(frame)) {
           depth.marks.push(marking.summary());
-          marking = null;
-          markButton.disabled = false;
-          markButton.textContent = t('arTest.depth.mark');
+          endMark();
           toast(t('arTest.depth.marked', { count: depth.marks.length }));
         }
+      }
+      if (marking && performance.now() - markingSince > MARK_TIMEOUT_MS) {
+        endMark();
+        toast(t('arTest.depth.markFailed'), true);
       }
     }
     if (time - lastShown > SHOW_MS) {
       lastShown = time;
       const s = stats.summary();
-      if (!depth) {
-        live.textContent = t('arTest.live', {
-          tracked: Math.round(s.trackedShare * 100),
-          fps: Math.round(s.fps),
-          seconds: Math.round(s.seconds),
-        });
-      } else if (lastFrame) {
+      const step = testStep(s, depth && { marks: depth.marks.length, marking: marking !== null });
+      stepLine.textContent = t(step.key, step.values);
+      markButton.hidden = !step.canMark;
+      live.textContent = t('arTest.live', {
+        tracked: Math.round(s.trackedShare * 100),
+        fps: Math.round(s.fps),
+        seconds: Math.round(s.seconds),
+      });
+      if (depth && lastFrame) {
         depthLine.textContent = t('arTest.depth.live', {
           depth: cmOrDash(lastFrame.centerM),
           hit: cmOrDash(lastFrame.hitM),

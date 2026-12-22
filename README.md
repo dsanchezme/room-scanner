@@ -2,7 +2,7 @@
 
 Installable web app (PWA) to scan rooms with a phone camera and turn them into 3D models, floor plans and movable blocks for large furniture, so remodeling ideas can be explored on real data.
 
-Live app: https://room-scanner.pages.dev (deployed automatically from `main` by Cloudflare Pages). The installed app updates itself when opened online; Settings shows the version, the commit and the date of the build it runs.
+Live app: https://room-scanner.pages.dev (deployed automatically from `main` by Cloudflare Pages). The installed app updates itself when opened online; Settings shows the version, the commit and the date of the build it runs. Settings → For developers holds an AR test that walks the user through checking the phone's tracking and depth step by step.
 
 Everything is free: the app is a static site with no server, photos stay on the user's devices, and processing runs on the phone itself or on the user's own PC with open-source tools.
 
