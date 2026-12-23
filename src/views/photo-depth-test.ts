@@ -3,11 +3,13 @@ import { ArSession } from '../ar-session';
 import { DepthModel, MODEL_BYTES } from '../depth-model';
 import {
   checkWalls,
+  creaseHeight,
   FloorLevel,
   FLOOR_LINE,
   floorPoint,
   footPoints,
   lineDistance,
+  tapeWall,
   wallFromFloor,
   wallTestStep,
   type FloorWall,
@@ -15,7 +17,7 @@ import {
   type TapeMark,
 } from '../floor-line';
 import { $ } from '../html';
-import { t, type MessageKey } from '../i18n';
+import { getLocale, t } from '../i18n';
 import { PHOTO_DEPTH, photoMark, type PhotoMarkSummary } from '../photo-depth';
 import { href } from '../router';
 import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
@@ -28,11 +30,16 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
  * reticle on ARCore's floor height, and the same wall measured again from other spots (how much
  * it moves needs no tape). What each tap did shows in the overlay, the only part seen in AR.
  * The photo's depth fitted to the hits (`photo-depth.ts`) is kept in the copied numbers only.
- * Nothing is recorded or sent; the numbers stay on the screen until copied. Thin.
+ * A tiled skirting the model takes for floor puts the crease on its top: with the skirting's
+ * height (taped), each wall is also found with the creases cast that high, and the results say how
+ * high up the wall the creases were. Nothing is sent; the last test is kept on this phone only
+ * (`localStorage`), to see it again, until the user clears it. Thin.
  */
 
 /** The step is rewritten this often (ms). */
 const SHOW_MS = 300;
+/** Where the last test is kept on this phone. */
+const LAST_KEY = 'roomScanner.lastWallTest';
 /** The steps shown before the test starts. */
 const PREP_STEPS = ['wallTest.prep.1', 'wallTest.prep.2', 'wallTest.prep.3', 'wallTest.prep.4'] as const;
 
@@ -42,6 +49,8 @@ interface WallMeasure {
   place: ArPlace;
   floorY: number;
   floor: FloorWall;
+  /** The wall with the creases cast onto the skirting's top, when its height was given. */
+  skirting: FloorWall | null;
   photo: PhotoMarkSummary;
 }
 
@@ -66,6 +75,8 @@ interface Shot {
 }
 
 interface Outcome {
+  /** The skirting's height (meters, taped), or null when not given. */
+  skirtingM: number | null;
   tape: TapeTaken[];
   walls: WallMeasure[];
   misses: Miss[];
@@ -81,6 +92,7 @@ export async function showPhotoDepthTest(app: HTMLElement) {
       <p class="muted">${t('wallTest.intro')}</p>
       <div class="card" data-role="support">${loadingLine(t('arTest.checking'), 'muted')}</div>
       <div data-role="result"></div>
+      <div data-role="saved"></div>
       <div id="photo-overlay" class="ar-overlay" hidden>
         <div class="ar-reticle" aria-hidden="true"></div>
         <p class="ar-step" data-role="step" aria-live="polite"></p>
@@ -96,6 +108,8 @@ export async function showPhotoDepthTest(app: HTMLElement) {
       </div>
     </main>`,
   );
+  // The last test shows even where AR does not, to look at it again.
+  showSaved(app);
   const support = $(app, '[data-role=support]');
   if (!(await ArSession.supported())) {
     support.innerHTML = `<p>${t('arTest.unsupported')}</p>`;
@@ -103,6 +117,8 @@ export async function showPhotoDepthTest(app: HTMLElement) {
   }
   support.innerHTML = `<p>${t('wallTest.prep')}</p>
     <ol class="ar-prep">${PREP_STEPS.map((key) => `<li>${t(key)}</li>`).join('')}</ol>
+    <label class="field">${t('wallTest.skirting')}
+      <input type="number" inputmode="decimal" min="0" max="40" step="0.5" data-role="skirting"></label>
     <button class="primary" data-act="load">${t('wallTest.load')}</button>`;
   let model: DepthModel | null = null;
   addEventListener('hashchange', () => model?.release(), { once: true });
@@ -132,7 +148,11 @@ export async function showPhotoDepthTest(app: HTMLElement) {
         const startButton = start.currentTarget as HTMLButtonElement;
         void withBusy(startButton, t('arTest.starting'), async () => {
           try {
-            showResult(app, await runTest(app, model!));
+            const skirtingCm = Number($<HTMLInputElement>(app, '[data-role=skirting]').value);
+            const skirtingM = skirtingCm > 0 && skirtingCm <= 40 ? skirtingCm / 100 : null;
+            const outcome = await runTest(app, model!, skirtingM);
+            showResult($(app, '[data-role=result]'), outcome, null);
+            keep(app, outcome);
           } catch (error) {
             console.error('Wall test failed', error);
             $(app, '#photo-overlay').hidden = true;
@@ -152,7 +172,7 @@ const cm = (m: number) => (m * 100).toFixed(1);
 const signedCm = (m: number) => `${m > 0 ? '+' : ''}${cm(m)}`;
 
 /** Runs one session until the user finishes it. */
-async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
+async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | null): Promise<Outcome> {
   const overlay = $(app, '#photo-overlay');
   const stepLine = $(app, '[data-role=step]');
   const last = $(app, '[data-role=last]');
@@ -162,7 +182,7 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
   overlay.hidden = false;
   const ar = await ArSession.start(overlay);
   ar.trackSurfaces();
-  const outcome: Outcome = { tape: [], walls: [], misses: [], shots: [] };
+  const outcome: Outcome = { skirtingM, tape: [], walls: [], misses: [], shots: [] };
   let busy = false;
   let shown = 0;
   // The floor seen during the whole session, not only in the measured frame: its height is ARCore's best.
@@ -197,8 +217,7 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
   };
 
   /** What the last tap did: kept under the step (a toast goes away), and as a toast. */
-  const tell = (key: MessageKey, values: Record<string, string | number> = {}, isError = false) => {
-    const text = t(key, values);
+  const tell = (text: string, isError = false) => {
     last.textContent = text;
     last.classList.toggle('error-text', isError);
     toast(text, isError);
@@ -212,7 +231,7 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
     void work()
       .catch((error: unknown) => {
         console.error('A wall test step failed', error);
-        tell('wallTest.measureFailed', {}, true);
+        tell(t('wallTest.measureFailed'), true);
       })
       .finally(() => {
         busy = false;
@@ -225,12 +244,12 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
     step(async () => {
       const place = ar.now?.place;
       const floorY = floorNow();
-      if (!place || floorY === null) return tell('wallTest.noFloor', {}, true);
+      if (!place || floorY === null) return tell(t('wallTest.noFloor'), true);
       const point = floorPoint(place, floorY);
-      if (!point) return tell('wallTest.tapeNoFloor', {}, true);
+      if (!point) return tell(t('wallTest.tapeNoFloor'), true);
       const meters = outcome.tape.length + 1;
       outcome.tape.push({ meters, point, floorY });
-      tell('wallTest.tapeMarked', { meters });
+      tell(t('wallTest.tapeMarked', { meters }));
     }),
   );
 
@@ -250,7 +269,7 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
       const floorY = level.height();
       if (floorY === null) {
         outcome.misses.push({ reason: 'noFloor', place });
-        return tell('wallTest.noFloor', {}, true);
+        return tell(t('wallTest.noFloor'), true);
       }
       const floor = wallFromFloor(map, place, floorY);
       // The picture with where the wall's foot was seen, now and in the results.
@@ -260,7 +279,7 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
       outcome.shots.push({ wall: floor ? outcome.walls.length : null, url: canvas.toDataURL('image/jpeg', 0.8) });
       if (!floor) {
         outcome.misses.push({ reason: 'noWall', place, foot });
-        return tell('wallTest.noWall', {}, true);
+        return tell(t('wallTest.noWall'), true);
       }
       const photo = photoMark(
         map,
@@ -269,7 +288,8 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
         null,
         seconds,
       );
-      outcome.walls.push({ place, floorY, floor, photo });
+      const skirting = skirtingM === null ? null : wallFromFloor(map, place, floorY + skirtingM);
+      outcome.walls.push({ place, floorY, floor, skirting, photo });
       const values = {
         n: outcome.walls.length,
         straight: cm(floor.straightM),
@@ -279,9 +299,14 @@ async function runTest(app: HTMLElement, model: DepthModel): Promise<Outcome> {
       };
       // With the tape marked, the first mark's distance to this wall tells at once how it went.
       const mark = outcome.tape[0];
-      if (mark) {
-        tell('wallTest.lastTape', { ...values, meters: mark.meters, cm: cm(lineDistance(floor.line, mark.point)) });
-      } else tell('wallTest.last', values);
+      if (!mark) return tell(t('wallTest.last', values));
+      const withSkirting = skirting
+        ? t('wallTest.lastSkirting', { cm: cm(lineDistance(skirting.line, mark.point)) })
+        : '';
+      tell(
+        t('wallTest.lastTape', { ...values, meters: mark.meters, cm: cm(lineDistance(floor.line, mark.point)) }) +
+          withSkirting,
+      );
     }),
   );
 
@@ -323,21 +348,87 @@ function drawShot(canvas: HTMLCanvasElement, pixels: Uint8ClampedArray, foot: re
   }
 }
 
-function showResult(app: HTMLElement, { tape, walls, misses, shots }: Outcome) {
+/** A test kept on this phone. */
+interface Kept {
+  savedAt: string;
+  outcome: Outcome;
+}
+
+/** Keeps the test on this phone, to see it again (the photos too: they never leave it). */
+function keep(app: HTMLElement, outcome: Outcome) {
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ savedAt: new Date().toISOString(), outcome } satisfies Kept));
+  } catch (error) {
+    console.warn('The wall test could not be kept on this phone', error);
+    toast(t('wallTest.notSaved'), true);
+    return;
+  }
+  $(app, '[data-role=saved]').innerHTML = '';
+}
+
+/** The test kept on this phone, or null (none, or unreadable). */
+function readKept(): Kept | null {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as Kept | null;
+  } catch {
+    return null;
+  }
+}
+
+/** The last test kept on this phone, under the start, with a button to clear it. */
+function showSaved(app: HTMLElement) {
+  const host = $(app, '[data-role=saved]');
+  const saved = readKept();
+  if (!saved?.outcome) return;
+  showResult(host, saved.outcome, new Date(saved.savedAt));
+  host
+    .querySelector('.card')
+    ?.insertAdjacentHTML('beforeend', `<button class="ghost" data-act="forget">${t('wallTest.forget')}</button>`);
+  $(host, '[data-act=forget]').addEventListener('click', () => {
+    localStorage.removeItem(LAST_KEY);
+    host.innerHTML = '';
+  });
+}
+
+/** Errors of each tape mark against a wall's line (meters), found minus taped. */
+const markErrors = (line: { at: [number, number]; normal: [number, number] }, tape: readonly TapeMark[]) =>
+  tape.map((mark) => lineDistance(line, mark.point) - mark.meters);
+
+const errorList = (errors: readonly number[], tape: readonly TapeMark[]) =>
+  tape.map((mark, j) => t('wallTest.markError', { meters: mark.meters, cm: signedCm(errors[j]) })).join(' · ');
+
+/** The results of a test, just run (`savedAt` null) or kept from an earlier one. */
+function showResult(host: HTMLElement, outcome: Outcome, savedAt: Date | null) {
+  const { skirtingM, tape, walls, misses, shots } = outcome;
   const check = checkWalls(
     walls.map((w) => w.floor.line),
     tape,
   );
+  // With the skirting: the walls where its height found one.
+  const skirted = walls.flatMap((w) => (w.skirting ? [w.skirting] : []));
+  const skirtingCheck =
+    skirtingM !== null && skirted.length
+      ? checkWalls(
+          skirted.map((w) => w.line),
+          tape,
+        )
+      : null;
+  // How high up the wall (the one the tape gives) the creases the line kept were.
+  const taped = tapeWall(tape);
+  const dotsM = walls.map((w) => (taped ? creaseHeight(w.floor.foot, w.place, taped, w.floorY) : null));
   const seconds = walls.length ? walls.reduce((s, w) => s + w.photo.modelSeconds, 0) / walls.length : null;
   const report = JSON.stringify(
     {
       test: 'wallFromFloor',
       model: 'depth-anything-v2-small-uint8',
       input: { width: PHOTO_DEPTH.inputWidth, height: PHOTO_DEPTH.inputHeight },
+      skirtingM,
       tape,
       walls,
       misses,
       check,
+      skirtingCheck,
+      dotsM,
       userAgent: navigator.userAgent,
     },
     null,
@@ -345,16 +436,20 @@ function showResult(app: HTMLElement, { tape, walls, misses, shots }: Outcome) {
   );
   const rows = walls
     .map((wall, i) => {
-      const errors = tape.length
-        ? tape
-            .map((mark, j) => t('wallTest.markError', { meters: mark.meters, cm: signedCm(check.errors[i][j]) }))
-            .join(' · ')
-        : t('wallTest.noTape');
+      const errors = tape.length ? errorList(check.errors[i], tape) : t('wallTest.noTape');
       const straight = t('wallTest.straight', { cm: cm(wall.floor.straightM) });
+      const dots = dotsM[i] !== null ? ` · ${t('wallTest.dots', { cm: cm(dotsM[i]!) })}` : '';
+      const skirting =
+        skirtingM !== null && wall.skirting && tape.length
+          ? `<br><span class="muted small">${t('wallTest.result.skirting', {
+              cm: cm(skirtingM),
+              errors: errorList(markErrors(wall.skirting.line, tape), tape),
+            })}</span>`
+          : '';
       const shot = shots.find((s) => s.wall === i);
       return `<li class="wall-shot">${shot ? `<img src="${shot.url}" alt="">` : ''}
         <p><strong>${t('wallTest.result.measure', { n: i + 1 })}</strong>
-        <span class="muted small">${errors} · ${straight}</span></p></li>`;
+        <span class="muted small">${errors} · ${straight}${dots}</span>${skirting}</p></li>`;
     })
     .join('');
   const missed = shots
@@ -374,18 +469,23 @@ function showResult(app: HTMLElement, { tape, walls, misses, shots }: Outcome) {
     .filter((line): line is string => line !== null)
     .map((line) => `<p class="small">${line}</p>`)
     .join('');
-  $(app, '[data-role=result]').innerHTML = `
+  const title = savedAt ? t('wallTest.saved', { date: savedAt.toLocaleString(getLocale()) }) : t('arTest.result.title');
+  const skirtingVerdict = skirtingCheck
+    ? `<p>${t('wallTest.verdict.skirting', { cm: cm(skirtingM!), verdict: t(`wallTest.verdict.${skirtingCheck.verdict}`) })}</p>`
+    : '';
+  host.innerHTML = `
     <section class="group">
-      <h2 class="section-label">${t('arTest.result.title')}</h2>
+      <h2 class="section-label">${title}</h2>
       <div class="card">
         ${walls.length ? `<ol class="depth-marks">${rows}</ol>${lines}` : `<p>${t('wallTest.noWalls')}</p>`}
         ${missed ? `<ol class="depth-marks">${missed}</ol>` : ''}
         ${shots.length ? `<p class="muted small">${t('wallTest.shotsKey')}</p>` : ''}
         <p><strong>${t(`wallTest.verdict.${check.verdict}`)}</strong></p>
+        ${skirtingVerdict}
         <button class="secondary" data-act="copy">${t('arTest.copy')}</button>
       </div>
     </section>`;
-  $(app, '[data-act=copy]').addEventListener('click', () => {
+  $(host, '[data-act=copy]').addEventListener('click', () => {
     void navigator.clipboard.writeText(report).then(
       () => toast(t('arTest.copied')),
       () => toast(t('arTest.copyFailed'), true),

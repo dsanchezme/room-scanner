@@ -1,4 +1,5 @@
 import { cameraCenter, worldRay, type ArPlace } from './ar';
+import { median } from './depth-probe';
 import { sampleMap, type ValueMap } from './photo-depth';
 import type { SurfaceHit } from './surface';
 
@@ -307,6 +308,56 @@ export interface TapeMark {
   meters: number;
   /** The point of the floor (session space: x and z). */
   point: [number, number];
+}
+
+/**
+ * The wall where a tape laid on the floor square to it puts it: each mark moved back along the
+ * tape by its reading is a point of the wall's foot. Null with fewer than two marks.
+ */
+export function tapeWall(marks: readonly TapeMark[]): FloorLine | null {
+  if (marks.length < 2) return null;
+  const tape = fitLine(marks.map((m) => m.point));
+  // Along the tape, from its low readings to its high ones.
+  let along: [number, number] = [tape.normal[1], -tape.normal[0]];
+  const low = marks.reduce((a, b) => (a.meters <= b.meters ? a : b));
+  const high = marks.reduce((a, b) => (a.meters >= b.meters ? a : b));
+  if ((high.point[0] - low.point[0]) * along[0] + (high.point[1] - low.point[1]) * along[1] < 0) {
+    along = [-along[0], -along[1]];
+  }
+  const feet = marks.map((m) => [m.point[0] - along[0] * m.meters, m.point[1] - along[1] * m.meters]);
+  return {
+    at: [feet.reduce((s, p) => s + p[0], 0) / feet.length, feet.reduce((s, p) => s + p[1], 0) / feet.length],
+    normal: along,
+  };
+}
+
+/**
+ * How high above the floor (`floorY`) the ray through a point of the picture meets a wall standing
+ * on `wall` (meters); null when it runs along the wall or away from it.
+ */
+export function heightOnWall(place: ArPlace, x: number, y: number, wall: FloorLine, floorY: number): number | null {
+  const { origin: o, direction: d } = worldRay(place, x, y);
+  const across = d[0] * wall.normal[0] + d[2] * wall.normal[1];
+  if (Math.abs(across) < 1e-6) return null;
+  const s = ((wall.at[0] - o[0]) * wall.normal[0] + (wall.at[1] - o[2]) * wall.normal[1]) / across;
+  return s > 0 ? o[1] + s * d[1] - floorY : null;
+}
+
+/**
+ * The middle height above the floor of the creases a wall's line kept, on the wall the tape gives:
+ * how far up the wall the model took its foot to be (0 when it found the foot itself).
+ */
+export function creaseHeight(
+  foot: readonly FootCrease[],
+  place: ArPlace,
+  wall: FloorLine,
+  floorY: number,
+): number | null {
+  const heights = foot
+    .filter((c) => c.kept)
+    .map((c) => heightOnWall(place, c.x, c.y, wall, floorY))
+    .filter((h): h is number => h !== null);
+  return heights.length ? median(heights) : null;
 }
 
 /** The bounds of the wall check's verdict: decision criteria, not measurements. */

@@ -3,13 +3,16 @@ import type { ArPlace } from '../src/ar';
 import {
   checkWalls,
   creaseAt,
+  creaseHeight,
   FLOOR_LINE,
   floorHeight,
   FloorLevel,
   floorPoint,
   footPoints,
+  heightOnWall,
   lineDistance,
   TAPE_MARKS_ASKED,
+  tapeWall,
   wallFromFloor,
   WALLS_ASKED,
   wallTestStep,
@@ -256,5 +259,33 @@ describe('footPoints', () => {
     expect(wall.foot.filter((c) => c.kept)).toHaveLength(wall.used);
     expect(wall.foot[0].x).toBeCloseTo(FLOOR_LINE.fromX, 6);
     expect(wall.foot[0].y).toBeGreaterThan(0.5);
+  });
+});
+
+describe('tapeWall, heightOnWall and creaseHeight', () => {
+  it('puts the wall where the tape starts, and says how high up it the creases were', () => {
+    // A tape from the wall at z = −2 towards the camera, a little crooked in its points.
+    const marks: TapeMark[] = [
+      { meters: 3, point: [0.01, 1] },
+      { meters: 1, point: [0, -1] },
+      { meters: 2, point: [-0.01, 0] },
+    ];
+    const wall = tapeWall(marks)!;
+    expect(lineDistance(wall, [0, -2])).toBeLessThan(0.01);
+    expect(Math.abs(wall.normal[1])).toBeCloseTo(1, 3);
+    expect(tapeWall(marks.slice(0, 1))).toBeNull();
+
+    // Looking 20° down from 1.4 m: the middle of the picture meets the wall 2 m away at 1.4 − 2 tan 20°.
+    const place = camera(20);
+    const expected = HEIGHT - 2 * Math.tan((20 * Math.PI) / 180);
+    expect(heightOnWall(place, 0.5, 0.5, wall, 0)!).toBeCloseTo(expected, 2);
+    expect(heightOnWall(place, 0.5, 0.5, { at: [0, 2], normal: [0, 1] }, 0)).toBeNull();
+
+    // The model's creases at the wall's foot are at the floor; cast onto a plane 10 cm up, the wall comes nearer.
+    const map = modelMap(place, { wall: 2 });
+    const found = wallFromFloor(map, place, 0)!;
+    expect(Math.abs(creaseHeight(found.foot, place, wall, 0)!)).toBeLessThan(0.03);
+    const raised = wallFromFloor(map, place, 0.1)!;
+    expect(raised.distanceM).toBeLessThan(found.distanceM - 0.1);
   });
 });

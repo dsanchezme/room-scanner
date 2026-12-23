@@ -419,7 +419,7 @@ const es = {
   'settings.photoDepthTest': 'Probar las paredes desde fotos',
   'wallTest.title': 'Prueba de paredes desde fotos',
   'wallTest.intro':
-    'Esta prueba encuentra una pared en una foto, en la línea donde toca el piso, y la compara con una cinta puesta en el suelo y consigo misma, medida desde varios lugares. Sirve para los teléfonos cuya realidad aumentada no da profundidad. No se guarda ni se envía nada.',
+    'Esta prueba encuentra una pared en una foto, en la línea donde toca el piso, y la compara con una cinta puesta en el suelo y consigo misma, medida desde varios lugares. Sirve para los teléfonos cuya realidad aumentada no da profundidad. No se envía nada; la última prueba, con sus fotos, queda guardada solo en este teléfono para volver a verla.',
   'wallTest.prep':
     'Necesitas una cinta métrica y una pared lisa con unos 3 metros libres al frente, sin muebles al pie. Extiende la cinta en el suelo, recta y perpendicular a la pared, con el cero tocando la pared. La pantalla te dirá en cada momento qué hacer.',
   'wallTest.prep.1':
@@ -458,6 +458,14 @@ const es = {
   'wallTest.lastTape':
     'Medición {n}: la marca de {meters} m queda a {cm} cm de la pared · recta ±{straight} cm ({used} de {columns} columnas) · {seconds} s',
   'wallTest.result.measure': 'Medición {n}',
+  'wallTest.skirting': 'Altura del guardaescoba, medida con la cinta (cm; déjala vacía si no hay)',
+  'wallTest.lastSkirting': ' · contando el guardaescoba: {cm} cm',
+  'wallTest.dots': 'puntos a {cm} cm del piso',
+  'wallTest.result.skirting': 'Contando el guardaescoba de {cm} cm: {errors}',
+  'wallTest.verdict.skirting': 'Contando el guardaescoba de {cm} cm: {verdict}',
+  'wallTest.saved': 'Última prueba, del {date}',
+  'wallTest.forget': 'Borrar la última prueba',
+  'wallTest.notSaved': 'No se pudo guardar la prueba en el teléfono: no queda espacio.',
   'wallTest.result.miss': 'Medición sin pared',
   'wallTest.shotsKey':
     'En cada foto, los puntos son donde se vio el pie de la pared: verdes los que usó la línea, naranjas los que dejó fuera, rojos los que no caen en el suelo. Arriba de la línea punteada no se busca.',
@@ -1485,7 +1493,7 @@ const en: Record<MessageKey, string> = {
   'settings.photoDepthTest': 'Test walls from photos',
   'wallTest.title': 'Walls from photos test',
   'wallTest.intro':
-    'This test finds a wall in a photo, on the line where it meets the floor, and checks it against a tape laid on the floor and against itself, measured from several spots. It is for phones whose augmented reality gives no depth. Nothing is saved or sent.',
+    'This test finds a wall in a photo, on the line where it meets the floor, and checks it against a tape laid on the floor and against itself, measured from several spots. It is for phones whose augmented reality gives no depth. Nothing is sent; the last test, with its photos, is kept on this phone only, to see it again.',
   'wallTest.prep':
     'You need a tape measure and a plain wall with about 3 meters clear in front of it and no furniture at its foot. Lay the tape on the floor, straight and square to the wall, with its zero touching the wall. The screen tells you what to do at each moment.',
   'wallTest.prep.1': 'Tap Prepare: the phone downloads the depth model (27 MB, only once; Wi-Fi is better).',
@@ -1523,6 +1531,14 @@ const en: Record<MessageKey, string> = {
   'wallTest.lastTape':
     'Measurement {n}: the {meters} m mark is {cm} cm from the wall · straight to ±{straight} cm ({used} of {columns} columns) · {seconds} s',
   'wallTest.result.measure': 'Measurement {n}',
+  'wallTest.skirting': "Skirting board's height, taped (cm; leave it empty if there is none)",
+  'wallTest.lastSkirting': ' · counting the skirting board: {cm} cm',
+  'wallTest.dots': 'dots {cm} cm above the floor',
+  'wallTest.result.skirting': 'Counting the {cm} cm skirting board: {errors}',
+  'wallTest.verdict.skirting': 'Counting the {cm} cm skirting board: {verdict}',
+  'wallTest.saved': 'Last test, from {date}',
+  'wallTest.forget': 'Clear the last test',
+  'wallTest.notSaved': 'The test could not be kept on the phone: there is no room left.',
   'wallTest.result.miss': 'Measurement without a wall',
   'wallTest.shotsKey':
     "In each photo, the dots are where the wall's foot was seen: green the ones the line used, orange the ones it left out, red the ones that do not land on the floor. Nothing above the dashed line is searched.",
