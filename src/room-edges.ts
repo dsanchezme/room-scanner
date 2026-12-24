@@ -4,7 +4,9 @@
  * floor. Used by the edge test (`views/edge-test.ts`).
  *
  * - An edge along the floor is a wall's foot: cast onto ARCore's floor, one aim gives the whole
- *   wall's line. An edge along the ceiling gives the same once the ceiling's height is known, so a
+ *   wall's line. Where a skirting board of the floor's own tile meets the floor along a faint line
+ *   and the wall along a strong one, the edge found is the skirting's top, on the wall's face: with
+ *   the skirting's height (taped) it is cast that high instead. An edge along the ceiling gives the same once the ceiling's height is known, so a
  *   wall hidden by furniture down low is found from its top.
  * - An edge along the ceiling of a wall already found gives the ceiling's height.
  * - An upright edge (two walls meeting) is a corner seen: it checks the corner the walls give.
@@ -132,6 +134,8 @@ export function placeEdge(
   edge: { a: readonly [number, number]; b: readonly [number, number] },
   floorY: number,
   room: EdgeRoom,
+  /** A skirting board's height (meters): edges along the floor are its top, on the wall's face. */
+  skirtingM = 0,
   cfg: Config = ROOM_EDGES,
 ): PlacedEdge {
   const ra = worldRay(place, edge.a[0], edge.a[1]);
@@ -147,8 +151,9 @@ export function placeEdge(
     return { kind: 'upright', from: [ra.origin[0], ra.origin[2]], dir: unit2(along) };
   }
   if (da[1] < 0 && db[1] < 0) {
-    const a = floorPoint(place, floorY, edge.a[0], edge.a[1], { maxReachM: cfg.maxReachM });
-    const b = floorPoint(place, floorY, edge.b[0], edge.b[1], { maxReachM: cfg.maxReachM });
+    const footY = floorY + skirtingM;
+    const a = floorPoint(place, footY, edge.a[0], edge.a[1], { maxReachM: cfg.maxReachM });
+    const b = floorPoint(place, footY, edge.b[0], edge.b[1], { maxReachM: cfg.maxReachM });
     if (!a || !b) return { kind: 'none', reason: 'far' };
     if (Math.hypot(b[0] - a[0], b[1] - a[1]) < cfg.minPieceM) return { kind: 'none', reason: 'short' };
     return { kind: 'floor', a, b };

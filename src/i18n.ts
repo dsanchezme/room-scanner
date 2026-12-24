@@ -451,6 +451,11 @@ const es = {
   'edgeTest.next.done': 'Listo: el cuarto está cerrado y todas sus esquinas confirmadas.',
   'edgeTest.live.searching': 'Buscando un borde junto a la mira…',
   'edgeTest.live.floor': 'Borde entre el piso y una pared',
+  'edgeTest.live.skirting': 'Borde de arriba del guardaescoba ({cm} cm)',
+  'edgeTest.skirting':
+    'Altura del guardaescoba, medida con la cinta (cm; déjala vacía si no hay). Si es de la misma baldosa del piso, el borde que se ve es el de arriba.',
+  'edgeTest.result.skirting':
+    'Los bordes de abajo se tomaron en el borde de arriba del guardaescoba, a {cm} cm del piso.',
   'edgeTest.live.ceiling': 'Borde entre el techo y una pared',
   'edgeTest.live.ceilingHeight': 'Borde del techo: altura {m} m',
   'edgeTest.live.upright': 'Esquina entre dos paredes',
@@ -1621,6 +1626,10 @@ const en: Record<MessageKey, string> = {
   'edgeTest.next.done': 'Done: the room is closed and all its corners are confirmed.',
   'edgeTest.live.searching': 'Looking for an edge near the reticle…',
   'edgeTest.live.floor': 'Edge between the floor and a wall',
+  'edgeTest.live.skirting': 'Top of the skirting board ({cm} cm)',
+  'edgeTest.skirting':
+    "Skirting board's height, taped (cm; leave it empty if there is none). If it is of the floor's own tile, the edge seen is its top.",
+  'edgeTest.result.skirting': "The lower edges were taken at the skirting board's top, {cm} cm above the floor.",
   'edgeTest.live.ceiling': 'Edge between the ceiling and a wall',
   'edgeTest.live.ceilingHeight': 'Ceiling edge: height {m} m',
   'edgeTest.live.upright': 'Corner between two walls',
