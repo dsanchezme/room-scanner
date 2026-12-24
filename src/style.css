@@ -1730,6 +1730,25 @@ progress {
   font-size: 1.1rem;
   font-weight: 600;
 }
+/* What to aim at now, above the step (wall test): one word or two, big. */
+.ar-target {
+  justify-self: start;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.ar-target[hidden] {
+  display: none;
+}
+.wall-methods {
+  grid-template-columns: 1fr;
+  margin: 12px 0;
+}
 .ar-prep {
   margin: 12px 0;
   padding-left: 1.2em;
