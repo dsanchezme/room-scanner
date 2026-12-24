@@ -12,7 +12,7 @@ import type { RoomCloud } from './room-points';
  *    well below the cameras. Ceiling: the highest strong level above the cameras. A tape height
  *    replaces the ceiling when there is one.
  * 2. Walls' direction: the turn about Y that makes the points between knee and head height pile
- *    up most along the axes (as the PC engine does, `engine/src/walls.ts`).
+ *    up most along the axes (as the PC engine does, `room-planes.ts`).
  * 3. Candidate walls: along each axis, every strong peak of the points' coordinate is a plane;
  *    planes that do not reach most of the way up and are short are furniture, not walls.
  * 4. The candidate planes cut the floor into cells. The room is the cells grown from where the

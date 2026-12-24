@@ -2010,3 +2010,26 @@ progress {
   background: rgba(0, 0, 0, 0.55);
   pointer-events: none;
 }
+
+/* Developer test of a room measured from several photos' depth (`views/multi-view-test.ts`). */
+.multi-view-form {
+  display: grid;
+  gap: 14px;
+}
+.multi-view-form > :is(button, .multi-view-file) {
+  justify-self: start;
+}
+.multi-view-table {
+  width: 100%;
+  text-align: left;
+}
+.multi-view-table :is(th, td) {
+  padding: 0.35rem 0.5rem 0.35rem 0;
+}
+.multi-view-plan {
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  padding: 0;
+  background: #0e1116;
+}

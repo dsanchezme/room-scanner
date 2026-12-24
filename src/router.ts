@@ -15,6 +15,7 @@
  *   #/ar-test                 test of the phone's AR tracking (from Settings)
  *   #/photo-depth-test        test of depth measured from photos (from Settings)
  *   #/edge-test               test of the room's edges found live with AR (from Settings)
+ *   #/multi-view-test         test of a room measured from several photos' depth on a PC (from Settings)
  *   #/capture/<id>            guided capture (full screen)
  *   #/objects  #/measure  #/settings   the other tabs
  *
@@ -36,6 +37,7 @@ export type Route =
   | { name: 'arTest' }
   | { name: 'photoDepthTest' }
   | { name: 'edgeTest' }
+  | { name: 'multiViewTest' }
   | { name: 'capture'; id: string }
   | { name: 'objects' }
   | { name: 'measure' }
@@ -81,6 +83,8 @@ export function parseRoute(hash: string): Route {
       return { name: 'photoDepthTest' };
     case 'edge-test':
       return { name: 'edgeTest' };
+    case 'multi-view-test':
+      return { name: 'multiViewTest' };
   }
   return { name: 'projects' };
 }
@@ -116,6 +120,8 @@ export function href(route: Route): string {
       return '#/photo-depth-test';
     case 'edgeTest':
       return '#/edge-test';
+    case 'multiViewTest':
+      return '#/multi-view-test';
     default:
       return `#/${route.name}`;
   }
@@ -136,6 +142,7 @@ export function tabOf(route: Route): Tab | null {
     case 'arTest':
     case 'photoDepthTest':
     case 'edgeTest':
+    case 'multiViewTest':
       return 'settings';
     default:
       return 'projects';

@@ -13,7 +13,7 @@ import {
   type Vec3,
 } from './math';
 import type { ModelBox, ModelResult, WarningCode } from '../../src/model-format';
-import { findRoomPlanes, wallDirection, type PlaneFit } from './walls';
+import { findRoomPlanes, wallDirection, type PlaneFit } from '../../src/room-planes';
 import { dimension, scaleFromReference, solveScale, type ScaleSample, type TapeMeasure } from '../../src/scale';
 
 /**
@@ -227,14 +227,14 @@ export function analyze(input: AnalysisInput): Analysis {
   const up = estimateUp(input.cameras);
   const upright = rotationBetween(up, [0, 1, 0]);
   const p1 = rotatePoints(input.points, upright);
-  // A room's walls are found by their peaks, which stray points do not move (`walls.ts`).
+  // A room's walls are found by their peaks, which stray points do not move (`room-planes.ts`).
   let yaw = input.kind === 'room' ? wallDirection(p1) : wallAngle(p1);
   let p2 = rotatePoints(p1, rotY(yaw));
 
   const step = Math.max(1, Math.floor(p2.length / 3 / 200_000));
   let xs = sortedColumn(p2, 0, step);
   let zs = sortedColumn(p2, 2, step);
-  // A room is measured between its walls, floor and ceiling (`walls.ts`); a side where no plane
+  // A room is measured between its walls, floor and ceiling (`room-planes.ts`); a side where no plane
   // stands out, and other kinds of space, fall back to the spread of the points.
   let planes = input.kind === 'room' ? findRoomPlanes(p2, step) : null;
   const along = (low: PlaneFit | null | undefined, high: PlaneFit | null | undefined, sorted: Float64Array) =>

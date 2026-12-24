@@ -48,3 +48,9 @@ They all run entirely on the user's device; no photo is sent anywhere.
 - **This file:** the 8-bit quantized ONNX export by the onnx-community on Hugging Face, https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_uint8.onnx, unchanged, cut in two parts (Cloudflare Pages serves files up to 25 MiB). The app joins the parts in order and checks the result's SHA-256 before using it.
 - **SHA-256 (joined):** `fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d`
 - **Size (joined):** 27,258,801 bytes.
+
+## Depth Anything 3 (not served by the app)
+
+- **What:** Depth Anything 3 Small and Base, which give several photos of one place a depth map each. The depth test with several photos (`src/views/multi-view-test.ts`) downloads the chosen one from Hugging Face the first time it runs; no copy is kept in this repository or on the app's site.
+- **License:** Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0) for these two sizes.
+- **Files:** the ONNX exports by the onnx-community, https://huggingface.co/onnx-community/depth-anything-v3-small and https://huggingface.co/onnx-community/depth-anything-v3-base, unchanged. The exact revisions, sizes and SHA-256 are in `src/multi-view-model.ts` and are checked before use.
