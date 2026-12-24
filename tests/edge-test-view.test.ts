@@ -48,6 +48,7 @@ vi.mock('../src/ar-session', () => ({
 }));
 
 const { showEdgeTest } = await import('../src/views/edge-test');
+const { addEdge, emptyRoom } = await import('../src/room-edges');
 
 const { length: L, width: W, height: H } = ROOM;
 const EYE: Vec3 = [L / 2, 1.4, W / 2];
@@ -88,6 +89,40 @@ describe('the live edge test', () => {
     await showEdgeTest(app);
     expect((app.querySelector('[data-role=skirting]') as HTMLInputElement).value).toBe('10');
     localStorage.removeItem('roomScanner.skirtingCm');
+  });
+
+  it('names the wall marked over too short a stretch, and how much it needs', async () => {
+    // A 4 × 3 m room kept with its first wall marked over only 30 cm.
+    let room = emptyRoom();
+    for (const [a, b] of [
+      [
+        [1.8, 0],
+        [2.1, 0],
+      ],
+      [
+        [4, 0.5],
+        [4, 2.5],
+      ],
+      [
+        [3, 3],
+        [1, 3],
+      ],
+      [
+        [0, 2.5],
+        [0, 0.5],
+      ],
+    ] as [number, number][][])
+      room = addEdge(room, { kind: 'floor', a: a as [number, number], b: b as [number, number] }, [2, 1.5]);
+    localStorage.setItem(
+      'roomScanner.lastEdgeTest',
+      JSON.stringify({ savedAt: '2026-01-02T10:00:00.000Z', room, floorY: -1.4, skirtingM: null }),
+    );
+    const app = document.createElement('div');
+    await showEdgeTest(app);
+    expect(app.querySelector('[data-role=saved]')!.textContent).toMatch(
+      /(Wall 1 is marked over too short a stretch.*1\.00 m)|(La pared 1 está marcada en un tramo muy corto.*1\.00 m)/,
+    );
+    localStorage.removeItem('roomScanner.lastEdgeTest');
   });
 
   it(
