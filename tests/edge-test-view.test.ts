@@ -78,49 +78,68 @@ async function frames(n = 3) {
 
 afterEach(() => vi.restoreAllMocks());
 
+/** It renders the synthetic room for every search, about 3 s alone: more under the whole suite's load. */
+const RENDERING_MS = 20_000;
+
 describe('the live edge test', () => {
-  it('closes a room from four wall feet and a ceiling edge, aimed at with the reticle', async () => {
-    vi.spyOn(performance, 'now').mockImplementation(() => clock);
-    const app = document.createElement('div');
-    document.body.append(app);
-    await showEdgeTest(app);
-    (app.querySelector('[data-act=start]') as HTMLButtonElement).click();
-    await frames(1);
-    const mark = app.querySelector('[data-act=mark]') as HTMLButtonElement;
-    const step = () => app.querySelector('[data-role=step]')!.textContent;
+  it(
+    'closes a room from four wall feet and a ceiling edge, aimed at with the reticle',
+    async () => {
+      vi.spyOn(performance, 'now').mockImplementation(() => clock);
+      const app = document.createElement('div');
+      document.body.append(app);
+      await showEdgeTest(app);
+      (app.querySelector('[data-act=start]') as HTMLButtonElement).click();
+      await frames(1);
+      const mark = app.querySelector('[data-act=mark]') as HTMLButtonElement;
+      const step = () => app.querySelector('[data-role=step]')!.textContent;
 
-    // The floor first, while looking down.
-    lookAt([L / 2, 0, 0.6]);
-    await frames(6);
-    // Each wall's foot at the reticle; the one beyond the table off to its side, where the table
-    // does not hide it (its top's edge would be taken for the foot, farther away).
-    for (const target of [
-      [L / 2, 0, 0],
-      [L, 0, 0.6],
-      [L / 2, 0, W],
-      [0, 0, W / 2],
-    ] as Vec3[]) {
-      lookAt(target);
+      // The floor first, while looking down.
+      lookAt([L / 2, 0, 0.6]);
+      await frames(6);
+      // Each wall's foot at the reticle; the one beyond the table off to its side, where the table
+      // does not hide it (its top's edge would be taken for the foot, farther away).
+      for (const target of [
+        [L / 2, 0, 0],
+        [L, 0, 0.6],
+        [L / 2, 0, W],
+        [0, 0, W / 2],
+      ] as Vec3[]) {
+        lookAt(target);
+        await frames();
+        expect(app.querySelector('[data-role=live]')!.textContent).toMatch(/floor|piso/);
+        mark.click();
+      }
+      expect(step()).toMatch(/ceiling|techo/);
+      lookAt([L / 2, H, 0]);
       await frames();
-      expect(app.querySelector('[data-role=live]')!.textContent).toMatch(/floor|piso/);
       mark.click();
-    }
-    expect(step()).toMatch(/ceiling|techo/);
-    lookAt([L / 2, H, 0]);
-    await frames();
-    mark.click();
-    expect(step()).toMatch(/closed|cerrado/);
+      expect(step()).toMatch(/closed|cerrado/);
 
-    (app.querySelector('[data-act=stop]') as HTMLButtonElement).click();
-    for (let k = 0; k < 10; k++) await settle();
-    const result = app.querySelector('[data-role=result]')!.textContent!;
-    expect(result).toMatch(/4/);
-    // The sides come out the room's: 4.20 and 3.40 m, within a few centimeters.
-    const sides = [...result.matchAll(/(\d+\.\d\d) m/g)].map((m) => Number(m[1]));
-    expect(sides).toHaveLength(5); // four sides and the height
-    const height = sides.pop()!;
-    const want = [W, W, L, L];
-    sides.sort((x, y) => x - y).forEach((got, i) => expect(Math.abs(got - want[i])).toBeLessThan(0.05));
-    expect(Math.abs(height - H)).toBeLessThan(0.05);
-  });
+      (app.querySelector('[data-act=stop]') as HTMLButtonElement).click();
+      for (let k = 0; k < 10; k++) await settle();
+      const result = app.querySelector('[data-role=result]')!.textContent!;
+      expect(result).toMatch(/4/);
+      // The sides come out the room's: 4.20 and 3.40 m, within a few centimeters.
+      const sides = [...result.matchAll(/(\d+\.\d\d) m/g)].map((m) => Number(m[1]));
+      expect(sides).toHaveLength(5); // four sides and the height
+      const height = sides.pop()!;
+      const want = [W, W, L, L];
+      sides.sort((x, y) => x - y).forEach((got, i) => expect(Math.abs(got - want[i])).toBeLessThan(0.05));
+      expect(Math.abs(height - H)).toBeLessThan(0.05);
+
+      // The result is kept on this phone: it shows again on the test's page, until cleared.
+      expect(localStorage.getItem('roomScanner.lastEdgeTest')).toContain('walls');
+      const again = document.createElement('div');
+      document.body.append(again);
+      await showEdgeTest(again);
+      const saved = again.querySelector('[data-role=saved]')!;
+      expect(saved.textContent).toMatch(/Last test|Última prueba/);
+      expect([...saved.textContent!.matchAll(/(\d+\.\d\d) m/g)]).toHaveLength(5);
+      (saved.querySelector('[data-act=forget]') as HTMLButtonElement).click();
+      expect(saved.textContent).toBe('');
+      expect(localStorage.getItem('roomScanner.lastEdgeTest')).toBeNull();
+    },
+    RENDERING_MS,
+  );
 });

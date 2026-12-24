@@ -430,7 +430,7 @@ const es = {
   'settings.edgeTest': 'Probar las aristas del cuarto en vivo',
   'edgeTest.title': 'Prueba de aristas del cuarto en vivo',
   'edgeTest.intro':
-    'Busca en la imagen de la cámara, varias veces por segundo, el borde recto más cercano a la mira: donde una pared se junta con el piso, con el techo o con otra pared. Con las paredes marcadas, las esquinas son sus cruces, así que las tapadas por muebles se calculan. No se guarda ni se envía nada.',
+    'Busca en la imagen de la cámara, varias veces por segundo, el borde recto más cercano a la mira: donde una pared se junta con el piso, con el techo o con otra pared. Con las paredes marcadas, las esquinas son sus cruces, así que las tapadas por muebles se calculan. No se envía nada; el resultado de la última prueba queda guardado solo en este teléfono para volver a verlo.',
   'edgeTest.prep': 'Antes de empezar:',
   'edgeTest.prep.1': 'Prende las luces del cuarto: los bordes se ven por la diferencia de luz entre dos superficies.',
   'edgeTest.prep.2':
@@ -470,6 +470,9 @@ const es = {
   'edgeTest.left.height': 'Falta la altura: una marca en el borde del techo.',
   'edgeTest.left.none': 'Tienes lo mínimo: {corners} esquinas, {seen} vistas y {computed} calculadas.',
   'edgeTest.result.title': 'Resultado',
+  'edgeTest.saved': 'Última prueba, del {date}',
+  'edgeTest.forget': 'Borrar la última prueba',
+  'edgeTest.notSaved': 'No se pudo guardar la prueba en el teléfono: no queda espacio.',
   'edgeTest.result.closed': 'El cuarto cerró con {corners} esquinas. Lados, desde cada esquina:',
   'edgeTest.result.side': '{m} m',
   'edgeTest.result.height': 'Altura del techo: {m} m.',
@@ -1580,7 +1583,7 @@ const en: Record<MessageKey, string> = {
   'settings.edgeTest': 'Test the room edges live',
   'edgeTest.title': 'Live room edges test',
   'edgeTest.intro':
-    'Looks in the camera picture, several times a second, for the straight edge nearest the reticle: where a wall meets the floor, the ceiling or another wall. With the walls marked, the corners are where they cross, so the ones hidden by furniture are computed. Nothing is kept or sent.',
+    "Looks in the camera picture, several times a second, for the straight edge nearest the reticle: where a wall meets the floor, the ceiling or another wall. With the walls marked, the corners are where they cross, so the ones hidden by furniture are computed. Nothing is sent; the last test's result is kept on this phone only, to see it again.",
   'edgeTest.prep': 'Before you start:',
   'edgeTest.prep.1': 'Turn on the room lights: edges show as the difference in light between two surfaces.',
   'edgeTest.prep.2': 'Stand near the middle and move the phone slowly over the floor until it finds it.',
@@ -1621,6 +1624,9 @@ const en: Record<MessageKey, string> = {
   'edgeTest.left.height': 'The height is missing: one mark on the ceiling edge.',
   'edgeTest.left.none': 'You have the minimum: {corners} corners, {seen} seen and {computed} computed.',
   'edgeTest.result.title': 'Result',
+  'edgeTest.saved': 'Last test, from {date}',
+  'edgeTest.forget': 'Clear the last test',
+  'edgeTest.notSaved': 'The test could not be kept on the phone: there is no room left.',
   'edgeTest.result.closed': 'The room closed with {corners} corners. Sides, from each corner:',
   'edgeTest.result.side': '{m} m',
   'edgeTest.result.height': 'Ceiling height: {m} m.',
