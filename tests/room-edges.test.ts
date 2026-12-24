@@ -10,6 +10,7 @@ import {
   emptyRoom,
   placeEdge,
   roomOutline,
+  squaredLines,
   type EdgeRoom,
   type PlacedEdge,
 } from '../src/room-edges';
@@ -124,6 +125,14 @@ describe('placeEdge', () => {
     if (placed.kind === 'ceilingHeight') expect(placed.heightM).toBeCloseTo(H, 2);
   });
 
+  it('takes the height only where the ceiling edge meets the wall near its marks', () => {
+    // The wall's mark covers 1.6–2.6 m along it; this ceiling edge is over 1.1 m away from it.
+    const room = aim(emptyRoom(), ...FEET[0]).room;
+    expect(aim(room, [0.05, H, 0], [0.45, H, 0]).placed).toEqual({ kind: 'none', reason: 'farFromMark' });
+    // Within a meter of the mark it gives the height.
+    expect(aim(room, [0.8, H, 0], [1.3, H, 0]).placed.kind).toBe('ceilingHeight');
+  });
+
   it('turns down an edge that runs from below the eyes to above them', () => {
     expect(aim(emptyRoom(), [L / 2 - 0.5, 0, 0], [L / 2 + 0.5, 2, 0]).placed).toEqual({
       kind: 'none',
@@ -193,6 +202,100 @@ describe('a room from its edges', () => {
     expect(near(seen[0].at, CORNERS[0])).toBeLessThan(0.02);
     // The other three were computed, never aimed at.
     expect(corners.filter((c) => !c.seen)).toHaveLength(3);
+  });
+
+  it('asks for another mark on a wall marked over too short a stretch before closing', () => {
+    let room = aim(emptyRoom(), [L / 2 - 0.15, 0, 0], [L / 2 + 0.2, 0, 0]).room;
+    for (const foot of FEET.slice(1)) room = aim(room, ...foot).room;
+    let outline = roomOutline(room);
+    expect(outline.missingWalls).toBe(0);
+    expect(outline.corners).toBeNull();
+    expect(outline.shortWalls).toEqual([{ wall: 0, spanM: expect.closeTo(0.35, 2), neededM: 1 }]);
+    expect(outline.aimsLeft).toBe(2);
+    expect(edgeNext(true, outline)).toBe('span');
+    // A mark near the wall's other end makes the stretch long enough.
+    room = aim(room, [0.4, 0, 0], [0.8, 0, 0]).room;
+    outline = roomOutline(room);
+    expect(outline.shortWalls).toEqual([]);
+    expect(outline.corners).toHaveLength(4);
+  });
+
+  it('asks a short wall for a third of its length only', () => {
+    // A 4 × 1.2 m room: on its 1.2 m wall, 0.42 m of marks is enough and 0.3 m is not.
+    const box = (piece: number) => {
+      const pieces: [Vec2, Vec2][] = [
+        [
+          [0, 0],
+          [4, 0],
+        ],
+        [
+          [4, 0.6 - piece / 2],
+          [4, 0.6 + piece / 2],
+        ],
+        [
+          [4, 1.2],
+          [0, 1.2],
+        ],
+        [
+          [0, 1.2],
+          [0, 0],
+        ],
+      ];
+      let room = emptyRoom();
+      for (const [a, b] of pieces) room = addEdge(room, { kind: 'floor', a, b }, [2, 0.6]);
+      return roomOutline(room);
+    };
+    expect(box(0.42).shortWalls).toEqual([]);
+    expect(box(0.3).shortWalls).toEqual([{ wall: 1, spanM: expect.closeTo(0.3, 6), neededM: expect.closeTo(0.4, 6) }]);
+  });
+
+  it('squares walls that are nearly square and leaves a slanted one as it is', () => {
+    // A 4 × 3 m room aimed at with one wall 3° off, and a fifth wall cutting a corner at 45°.
+    const turn = (p: Vec2, deg: number, about: Vec2): Vec2 => {
+      const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+      const d = [p[0] - about[0], p[1] - about[1]];
+      return [about[0] + c * d[0] - s * d[1], about[1] + s * d[0] + c * d[1]];
+    };
+    const pieces: [Vec2, Vec2][] = [
+      [
+        [0.5, 0],
+        [3, 0],
+      ],
+      [turn([4, 0.8], 3, [4, 1.5]), turn([4, 2.2], 3, [4, 1.5])],
+      [
+        [3, 3],
+        [1.5, 3],
+      ],
+      [
+        [0, 2.5],
+        [0, 0.5],
+      ],
+      [
+        [0.1, 2.4],
+        [0.6, 2.9],
+      ],
+    ];
+    let room = emptyRoom();
+    for (const [a, b] of pieces) room = addEdge(room, { kind: 'floor', a, b }, [2, 1.5]);
+    const lines = squaredLines(room.walls);
+    const cross = (i: number, j: number) =>
+      lines[i].normal[0] * lines[j].normal[1] - lines[i].normal[1] * lines[j].normal[0];
+    const dot = (i: number, j: number) =>
+      lines[i].normal[0] * lines[j].normal[0] + lines[i].normal[1] * lines[j].normal[1];
+    // The four main walls are square with each other, each turned about the middle of its piece.
+    for (const [i, j] of [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+    ])
+      expect(Math.abs(dot(i, j))).toBeLessThan(1e-9);
+    expect(Math.abs(cross(0, 2))).toBeLessThan(1e-9);
+    expect(lines[1].at).toEqual(room.walls[1].line.at);
+    // The slanted wall keeps its 45°.
+    expect(lines[4]).toEqual(room.walls[4].line);
+    // Five walls, five corners: no number of walls is assumed.
+    const corners = roomOutline(room).corners!.map((c) => c.at);
+    expect(corners).toHaveLength(5);
   });
 
   it('asks for the floor first and is done when every corner was seen', () => {

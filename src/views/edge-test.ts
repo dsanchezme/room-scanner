@@ -1,7 +1,7 @@
 import type { ArPlace } from '../ar';
 import { ArSession } from '../ar-session';
-import { FloorLevel } from '../floor-line';
-import { segmentOnScreen } from '../floor-plan';
+import { FloorLevel, type FloorLine } from '../floor-line';
+import { segmentOnScreen, type Vec2 } from '../floor-plan';
 import { $, escapeHtml } from '../html';
 import type { Vec3 } from '../hull';
 import { getLocale, t } from '../i18n';
@@ -12,8 +12,10 @@ import {
   emptyRoom,
   placeEdge,
   roomOutline,
+  spanOf,
   type EdgeOutline,
   type EdgeRoom,
+  type MarkedWall,
   type PlacedEdge,
 } from '../room-edges';
 import { href } from '../router';
@@ -173,7 +175,10 @@ async function runTest(app: HTMLElement, skirtingM: number | null): Promise<{ ro
     if (placed.kind === 'upright') tell(t('edgeTest.marked.upright'));
     else if (placed.kind === 'ceilingHeight') tell(t('edgeTest.marked.height', { m: meters(placed.heightM) }));
     else if (room.walls.length > before.walls.length) tell(t('edgeTest.marked.wall', { n: room.walls.length }));
-    else tell(t('edgeTest.marked.same'));
+    else {
+      const n = room.walls.findIndex((w, i) => w.ends.length !== before.walls[i].ends.length) + 1;
+      tell(t('edgeTest.marked.same', { n }));
+    }
     show();
   };
 
@@ -248,6 +253,9 @@ function needText(known: EdgeOutline): string {
     const key = walls === 1 ? 'wall' : 'walls';
     return t(`edgeTest.left.${key}${height ? 'Height' : ''}`, { n: walls });
   }
+  const short = known.shortWalls;
+  if (short.length === 1) return t('edgeTest.left.span', { walls: short[0].wall + 1, m: meters(short[0].neededM) });
+  if (short.length) return t('edgeTest.left.spans', { walls: short.map((s) => s.wall + 1).join(', ') });
   if (!known.corners) return t('edgeTest.left.open');
   if (height) return t('edgeTest.left.height');
   const seen = known.corners.filter((c) => c.seen).length;
@@ -303,14 +311,12 @@ function draw(
         if (top !== null) line([p[0], floorY + top, p[2]], [q[0], floorY + top, q[2]], '#63b3ed', 2);
       });
     } else {
-      // The walls marked so far: the pieces aimed at, on the floor.
-      for (const wall of room.walls) {
-        const along: [number, number] = [-wall.line.normal[1], wall.line.normal[0]];
-        const s = wall.ends.map((e) => (e[0] - wall.line.at[0]) * along[0] + (e[1] - wall.line.at[1]) * along[1]);
-        const [s0, s1] = [Math.min(...s) - 0.5, Math.max(...s) + 0.5];
-        const at = (k: number): Vec3 => [wall.line.at[0] + k * along[0], floorY, wall.line.at[1] + k * along[1]];
-        line(at(s0), at(s1), '#48bb78', 3);
-      }
+      // The walls marked so far: the pieces aimed at, on the floor (orange when too short).
+      room.walls.forEach((wall, i) => {
+        const [a, b] = wallPiece(wall, known.lines[i]);
+        const color = known.shortWalls.some((s) => s.wall === i) ? SHORT_COLOR : '#48bb78';
+        line([a[0], floorY, a[1]], [b[0], floorY, b[1]], color, 3);
+      });
     }
   }
   if (live)
@@ -365,19 +371,24 @@ function drawMap(canvas: HTMLCanvasElement, known: EdgeOutline, room: EdgeRoom, 
       else g.stroke();
     }
   } else {
-    g.strokeStyle = '#48bb78';
-    for (const wall of room.walls) {
-      const along: [number, number] = [-wall.line.normal[1], wall.line.normal[0]];
-      const s = wall.ends.map((e) => (e[0] - wall.line.at[0]) * along[0] + (e[1] - wall.line.at[1]) * along[1]);
-      const ends = [Math.min(...s) - 0.5, Math.max(...s) + 0.5].map((k) => [
-        wall.line.at[0] + k * along[0],
-        wall.line.at[1] + k * along[1],
-      ]);
+    // Each wall marked so far, numbered as the marks name them (orange when too short).
+    g.font = `${12 * ratio}px sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    room.walls.forEach((wall, i) => {
+      const line = known.lines[i];
+      const [a, b] = wallPiece(wall, line);
+      const color = known.shortWalls.some((s) => s.wall === i) ? SHORT_COLOR : '#48bb78';
+      g.strokeStyle = color;
       g.beginPath();
-      g.moveTo(...at(ends[0]));
-      g.lineTo(...at(ends[1]));
+      g.moveTo(...at(a));
+      g.lineTo(...at(b));
       g.stroke();
-    }
+      const middle = at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      // The number goes on the room's side of the wall.
+      g.fillStyle = color;
+      g.fillText(String(i + 1), middle[0] + line.normal[0] * 10 * ratio, middle[1] + line.normal[1] * 10 * ratio);
+    });
   }
   if (place) {
     g.beginPath();
@@ -385,6 +396,17 @@ function drawMap(canvas: HTMLCanvasElement, known: EdgeOutline, room: EdgeRoom, 
     g.fillStyle = '#fff';
     g.fill();
   }
+}
+
+/** The color of a wall marked over too short a stretch. */
+const SHORT_COLOR = '#ffb020';
+
+/** A wall as drawn: its line over the stretch its pieces cover, half a meter more each way. */
+function wallPiece(wall: MarkedWall, line: FloorLine): [Vec2, Vec2] {
+  const [s0, s1] = spanOf(wall.ends, line);
+  const along: Vec2 = [-line.normal[1], line.normal[0]];
+  const at = (k: number): Vec2 => [line.at[0] + k * along[0], line.at[1] + k * along[1]];
+  return [at(s0 - 0.5), at(s1 + 0.5)];
 }
 
 /** A test kept on this phone. */

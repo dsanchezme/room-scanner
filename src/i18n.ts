@@ -436,9 +436,9 @@ const es = {
   'edgeTest.prep.2':
     'Párate más o menos en el centro y mueve el teléfono despacio mirando el piso hasta que lo encuentre.',
   'edgeTest.prep.3':
-    'Pon la mira sobre el borde entre el piso y cada pared y toca Marcar, o toca el borde en la pantalla. Si un mueble lo tapa, usa el borde con el techo.',
+    'Pon la mira sobre el borde entre el piso y cada pared y toca Marcar, o toca el borde en la pantalla: márcalo cerca de cada extremo de la pared, no solo en el medio. Si un mueble lo tapa, usa el borde con el techo.',
   'edgeTest.prep.4':
-    'Para la altura, apunta al borde entre el techo y una pared ya marcada. Las esquinas entre dos paredes que veas sirven para confirmar.',
+    'Para la altura, apunta al borde entre el techo y una pared ya marcada, justo encima de donde la marcaste. Las esquinas entre dos paredes que veas sirven para confirmar.',
   'edgeTest.mark': 'Marcar este borde',
   'edgeTest.undo': 'Deshacer',
   'edgeTest.undone': 'Se quitó la última marca.',
@@ -446,7 +446,9 @@ const es = {
   'edgeTest.next.floor': 'Mueve el teléfono despacio mirando el piso hasta que lo encuentre.',
   'edgeTest.next.wall':
     'Apunta al borde entre el piso y otra pared (o entre el techo y la pared, si un mueble la tapa).',
-  'edgeTest.next.height': 'Apunta al borde entre el techo y una pared ya marcada para tomar la altura.',
+  'edgeTest.next.span': 'Marca otra vez la pared que se indica abajo, cerca de su otro extremo.',
+  'edgeTest.next.height':
+    'Apunta al borde entre el techo y una pared ya marcada, justo encima de donde la marcaste, para tomar la altura.',
   'edgeTest.next.check': 'Cuarto cerrado. Si quieres, apunta a las esquinas entre dos paredes para confirmarlas.',
   'edgeTest.next.done': 'Listo: el cuarto está cerrado y todas sus esquinas confirmadas.',
   'edgeTest.live.searching': 'Buscando un borde junto a la mira…',
@@ -463,14 +465,19 @@ const es = {
   'edgeTest.live.far': 'Borde demasiado lejos para medirlo',
   'edgeTest.live.short': 'Borde demasiado corto',
   'edgeTest.live.noWall': 'Borde del techo: marca antes el borde de abajo de esa pared',
+  'edgeTest.live.farFromMark': 'Borde del techo lejos de donde marcaste la pared: apunta justo encima de una marca',
   'edgeTest.marked.wall': 'Pared {n} marcada.',
-  'edgeTest.marked.same': 'Se sumó a una pared ya marcada.',
+  'edgeTest.marked.same': 'Se sumó a la pared {n}.',
   'edgeTest.marked.height': 'Altura del techo: {m} m.',
   'edgeTest.marked.upright': 'Esquina vista: confirma la esquina que dan las paredes.',
   'edgeTest.left.walls': 'Faltan al menos {n} paredes.',
   'edgeTest.left.wall': 'Falta al menos 1 pared.',
   'edgeTest.left.wallsHeight': 'Faltan al menos {n} paredes y la altura (mínimo: 4 paredes y 1 marca en el techo).',
   'edgeTest.left.wallHeight': 'Falta al menos 1 pared y la altura (mínimo: 4 paredes y 1 marca en el techo).',
+  'edgeTest.left.span':
+    'La pared {walls} está marcada en un tramo muy corto: márcala otra vez cerca de su otro extremo (al menos {m} m entre marcas).',
+  'edgeTest.left.spans':
+    'Las paredes {walls} están marcadas en tramos muy cortos: márcalas otra vez cerca de su otro extremo (al menos 1 m entre marcas, o un tercio de la pared si es corta).',
   'edgeTest.left.open': 'Las paredes no cierran el cuarto; marca otra vez las que estén mal o deshaz la última.',
   'edgeTest.left.height': 'Falta la altura: una marca en el borde del techo.',
   'edgeTest.left.none': 'Tienes lo mínimo: {corners} esquinas, {seen} vistas y {computed} calculadas.',
@@ -1611,9 +1618,9 @@ const en: Record<MessageKey, string> = {
   'edgeTest.prep.1': 'Turn on the room lights: edges show as the difference in light between two surfaces.',
   'edgeTest.prep.2': 'Stand near the middle and move the phone slowly over the floor until it finds it.',
   'edgeTest.prep.3':
-    'Put the reticle on the edge between the floor and each wall and tap Mark, or tap the edge on the screen. If furniture hides it, use the edge with the ceiling.',
+    'Put the reticle on the edge between the floor and each wall and tap Mark, or tap the edge on the screen: mark it near each end of the wall, not only in the middle. If furniture hides it, use the edge with the ceiling.',
   'edgeTest.prep.4':
-    'For the height, aim at the edge between the ceiling and a wall already marked. Corners between two walls that you can see help confirm.',
+    'For the height, aim at the edge between the ceiling and a wall already marked, right above where you marked it. Corners between two walls that you can see help confirm.',
   'edgeTest.mark': 'Mark this edge',
   'edgeTest.undo': 'Undo',
   'edgeTest.undone': 'The last mark was removed.',
@@ -1621,7 +1628,9 @@ const en: Record<MessageKey, string> = {
   'edgeTest.next.floor': 'Move the phone slowly over the floor until it finds it.',
   'edgeTest.next.wall':
     'Aim at the edge between the floor and another wall (or between the ceiling and the wall, if furniture hides it).',
-  'edgeTest.next.height': 'Aim at the edge between the ceiling and a wall already marked to take the height.',
+  'edgeTest.next.span': 'Mark the wall named below again, near its other end.',
+  'edgeTest.next.height':
+    'Aim at the edge between the ceiling and a wall already marked, right above where you marked it, to take the height.',
   'edgeTest.next.check': 'Room closed. If you like, aim at the corners between two walls to confirm them.',
   'edgeTest.next.done': 'Done: the room is closed and all its corners are confirmed.',
   'edgeTest.live.searching': 'Looking for an edge near the reticle…',
@@ -1637,8 +1646,9 @@ const en: Record<MessageKey, string> = {
   'edgeTest.live.far': 'Edge too far away to measure',
   'edgeTest.live.short': 'Edge too short',
   'edgeTest.live.noWall': 'Ceiling edge: mark the bottom edge of that wall first',
+  'edgeTest.live.farFromMark': 'Ceiling edge far from where you marked the wall: aim right above a mark',
   'edgeTest.marked.wall': 'Wall {n} marked.',
-  'edgeTest.marked.same': 'Added to a wall already marked.',
+  'edgeTest.marked.same': 'Added to wall {n}.',
   'edgeTest.marked.height': 'Ceiling height: {m} m.',
   'edgeTest.marked.upright': 'Corner seen: it confirms the corner the walls give.',
   'edgeTest.left.walls': 'At least {n} walls are missing.',
@@ -1647,6 +1657,10 @@ const en: Record<MessageKey, string> = {
     'At least {n} walls and the height are missing (minimum: 4 walls and 1 mark on the ceiling).',
   'edgeTest.left.wallHeight':
     'At least 1 wall and the height are missing (minimum: 4 walls and 1 mark on the ceiling).',
+  'edgeTest.left.span':
+    'Wall {walls} is marked over too short a stretch: mark it again near its other end (at least {m} m between marks).',
+  'edgeTest.left.spans':
+    'Walls {walls} are marked over too short stretches: mark them again near their other end (at least 1 m between marks, or a third of the wall if it is short).',
   'edgeTest.left.open': 'The walls do not close the room; mark the wrong ones again or undo the last one.',
   'edgeTest.left.height': 'The height is missing: one mark on the ceiling edge.',
   'edgeTest.left.none': 'You have the minimum: {corners} corners, {seen} seen and {computed} computed.',
