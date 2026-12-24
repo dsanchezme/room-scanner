@@ -4,7 +4,7 @@ import { FloorLevel } from '../floor-line';
 import { segmentOnScreen } from '../floor-plan';
 import { $ } from '../html';
 import type { Vec3 } from '../hull';
-import { t } from '../i18n';
+import { getLocale, t } from '../i18n';
 import { findEdge, toGrey, type ImageEdge } from '../image-edges';
 import {
   addEdge,
@@ -26,9 +26,12 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
  * a wall meets the floor, the ceiling or another wall. Marking edges gives the walls; the corners
  * are where they meet, so those hidden by furniture are computed, and an upright edge aimed at
  * confirms a corner. The step line says what to aim at next and how many marks are still needed.
- * Nothing is sent or kept. Thin.
+ * Nothing is sent; the last test's result is kept on this phone only (`localStorage`), shown
+ * under the start even where AR is not offered, until the user clears it or runs another. Thin.
  */
 
+/** Where the last test is kept on this phone. */
+const LAST_KEY = 'roomScanner.lastEdgeTest';
 /** How often the camera picture is searched (ms). */
 const SEARCH_MS = 250;
 /** The size the camera picture is searched at: enough for an edge, small enough to be quick. */
@@ -59,6 +62,7 @@ export async function showEdgeTest(app: HTMLElement) {
       <p class="muted">${t('edgeTest.intro')}</p>
       <div class="card" data-role="support">${loadingLine(t('arTest.checking'), 'muted')}</div>
       <div data-role="result"></div>
+      <div data-role="saved"></div>
       <div id="edge-overlay" class="ar-overlay" hidden>
         <canvas class="edge-live" aria-hidden="true"></canvas>
         <canvas class="edge-map" aria-hidden="true"></canvas>
@@ -75,6 +79,8 @@ export async function showEdgeTest(app: HTMLElement) {
       </div>
     </main>`,
   );
+  // The last test shows even where AR does not, to look at it again.
+  showSaved(app);
   const support = $(app, '[data-role=support]');
   if (!(await ArSession.supported())) {
     support.innerHTML = `<p>${t('arTest.unsupported')}</p>`;
@@ -88,7 +94,8 @@ export async function showEdgeTest(app: HTMLElement) {
     void withBusy(button, t('arTest.starting'), async () => {
       try {
         const { room, floorY } = await runTest(app);
-        showResult($(app, '[data-role=result]'), room, floorY);
+        showResult($(app, '[data-role=result]'), room, floorY, null);
+        keep(app, room, floorY);
       } catch (error) {
         console.error('Edge test failed', error);
         $(app, '#edge-overlay').hidden = true;
@@ -369,8 +376,56 @@ function drawMap(canvas: HTMLCanvasElement, known: EdgeOutline, room: EdgeRoom, 
   }
 }
 
-/** What the test found: the corners (seen or computed) and the sides between them, to copy. */
-function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null) {
+/** A test kept on this phone. */
+interface Kept {
+  savedAt: string;
+  room: EdgeRoom;
+  floorY: number | null;
+}
+
+/** Keeps the test on this phone, to see it again. */
+function keep(app: HTMLElement, room: EdgeRoom, floorY: number | null) {
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ savedAt: new Date().toISOString(), room, floorY } satisfies Kept));
+  } catch (error) {
+    console.warn('The edge test could not be kept on this phone', error);
+    toast(t('edgeTest.notSaved'), true);
+    return;
+  }
+  // The one just run shows above: the older one it replaced goes.
+  $(app, '[data-role=saved]').innerHTML = '';
+}
+
+/** The test kept on this phone, or null (none, or unreadable). */
+function readKept(): Kept | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as Kept | null;
+    return kept && Array.isArray(kept.room?.walls) ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The last test kept on this phone, under the start, with a button to clear it. */
+function showSaved(app: HTMLElement) {
+  const host = $(app, '[data-role=saved]');
+  const kept = readKept();
+  if (!kept) return;
+  showResult(host, kept.room, kept.floorY, new Date(kept.savedAt));
+  host
+    .querySelector('.card')
+    ?.insertAdjacentHTML('beforeend', `<button class="ghost" data-act="forget">${t('edgeTest.forget')}</button>`);
+  $(host, '[data-act=forget]').addEventListener('click', () => {
+    localStorage.removeItem(LAST_KEY);
+    host.innerHTML = '';
+  });
+}
+
+/**
+ * What the test found: the corners (seen or computed) and the sides between them, to copy. Just
+ * run (`savedAt` null) or kept from an earlier one.
+ */
+function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null, savedAt: Date | null) {
   const known = roomOutline(room);
   const corners = known.corners;
   const sides = corners
@@ -386,6 +441,8 @@ function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null) {
     heights: room.heights,
     corners,
     sides,
+    savedAt: savedAt?.toISOString() ?? null,
+    userAgent: navigator.userAgent,
   });
   const body = corners
     ? `<p>${t('edgeTest.result.closed', { corners: corners.length })}</p>
@@ -402,7 +459,9 @@ function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null) {
     : `<p>${needText(known)}</p>`;
   host.innerHTML = `
     <section class="group">
-      <h2 class="section-label">${t('edgeTest.result.title')}</h2>
+      <h2 class="section-label">${
+        savedAt ? t('edgeTest.saved', { date: savedAt.toLocaleString(getLocale()) }) : t('edgeTest.result.title')
+      }</h2>
       <div class="card">
         ${body}
         <button class="secondary" data-act="copy">${t('arTest.copy')}</button>
