@@ -132,25 +132,31 @@ describe('room corners from photos', () => {
   });
 
   it('finds the four corners, the one behind the wardrobe and the wall behind the sofa included', () => {
-    const room = findRoomCorners({
+    const search = findRoomCorners({
       creases,
       floorY: 0,
       ceilingY: null,
       cameras: places.map((p) => [p.view[12], p.view[13], p.view[14]] as Vec3),
-    })!;
+    });
+    const room = search.room!;
     expect(room).not.toBeNull();
     expect(room.corners).toHaveLength(4);
     for (const error of cornerErrors(room.corners)) expect(error).toBeLessThan(0.08);
-    expect(room.ceilingY!).toBeCloseTo(ROOM.height, 1);
-    const trace = foundTrace(room, 0, room.ceilingY);
+    expect(search.ceilingY!).toBeCloseTo(ROOM.height, 1);
+    expect(search.walls).toBeGreaterThanOrEqual(4);
+    const trace = foundTrace(room, 0, search.ceilingY);
     expect(trace.corners.every((c) => c[1] === 0)).toBe(true);
     expect(trace.openingsMarked).toBe(false);
   });
 
   it('gives no room from a walk that saw nothing', () => {
-    expect(
-      findRoomCorners({ creases: [], floorY: 0, ceilingY: null, cameras: places.map(() => [0, 1.4, 0] as Vec3) }),
-    ).toBeNull();
+    const search = findRoomCorners({
+      creases: [],
+      floorY: 0,
+      ceilingY: null,
+      cameras: places.map(() => [0, 1.4, 0] as Vec3),
+    });
+    expect(search).toMatchObject({ room: null, samples: 0, walls: 0 });
   });
 });
 
@@ -247,5 +253,15 @@ describe('walls and outline', () => {
     }
     expect(room.seenShare).toBeCloseTo(1, 6);
     expect(outlineFromWalls(walls.slice(0, 2), [0, 0])).toBeNull();
+
+    // A wall seen nowhere: its neighbors' ends are joined across the gap.
+    const three = outlineFromWalls([walls[0], walls[1], walls[2]], [0, 0])!;
+    expect(three.corners).toHaveLength(4);
+    const missing = three.corners.filter(([x]) => x < 0);
+    expect(missing.map(([x, z]) => [x, Math.abs(z)])).toEqual([
+      [-2, 1.5],
+      [-2, 1.5],
+    ]);
+    expect(three.seenShare).toBeLessThan(1);
   });
 });

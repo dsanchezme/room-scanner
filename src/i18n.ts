@@ -304,6 +304,14 @@ const es = {
   'phase.walls': 'buscando el piso, el techo y las paredes',
   'phase.openings': 'buscando puertas y ventanas',
   'error.noFloor': 'no se encontró el piso; escanea de nuevo apuntando también hacia el piso',
+  'error.cornersNoFloor':
+    'no se encontraron las paredes: la realidad aumentada no halló el piso para ubicarlas; escanea de nuevo apuntando también al piso, o traza el cuarto al empezar',
+  'error.cornersNoModel':
+    'no se encontraron las paredes: no se pudo cargar el modelo que busca las esquinas en las fotos (se descarga una vez, unos 27 MB); conéctate a internet e inténtalo de nuevo, o traza el cuarto al empezar',
+  'error.cornersFewWalls':
+    'no se encontraron las paredes: en las fotos casi no se ve dónde el piso o el techo se juntan con las paredes; escanea de nuevo inclinando el teléfono un poco hacia abajo y luego hacia arriba en cada pared, o traza el cuarto al empezar',
+  'error.cornersNoRoom':
+    'no se encontraron las paredes: se vieron algunas en las fotos, pero no alcanzaron para cerrar el cuarto; escanea de nuevo mostrando cada pared con su borde con el piso y el techo, o traza el cuarto al empezar',
   'error.wallsNotFound':
     'no se encontraron las paredes; escanea de nuevo caminando despacio y apuntando a las esquinas y al borde entre la pared y el piso',
   'model.warning.ceilingNotSeen':
@@ -1400,6 +1408,14 @@ const en: Record<MessageKey, string> = {
   'phase.walls': 'finding the floor, the ceiling and the walls',
   'phase.openings': 'finding doors and windows',
   'error.noFloor': 'the floor was not found; scan again, pointing at the floor too',
+  'error.cornersNoFloor':
+    'the walls were not found: augmented reality did not find the floor to place them on; scan again pointing at the floor too, or trace the room at the start',
+  'error.cornersNoModel':
+    'the walls were not found: the model that finds the corners in the photos could not be loaded (downloaded once, about 27 MB); connect to the internet and try again, or trace the room at the start',
+  'error.cornersFewWalls':
+    'the walls were not found: the photos barely show where the floor or the ceiling meets the walls; scan again tilting the phone a little down and then up at each wall, or trace the room at the start',
+  'error.cornersNoRoom':
+    'the walls were not found: some showed in the photos, but not enough to close the room; scan again showing each wall with its edges at the floor and the ceiling, or trace the room at the start',
   'error.wallsNotFound':
     'the walls were not found; scan again walking slowly and pointing at the corners and where the walls meet the floor',
   'model.warning.ceilingNotSeen':

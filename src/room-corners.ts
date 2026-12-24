@@ -480,6 +480,13 @@ function crossing(center: Vec2, u: Vec2, wall: WallLine): { t: number; s: number
   return { t, s: dot(sub(point, wall.at), wall.dir) };
 }
 
+/** The end of what was seen of a wall that lies more towards direction `u` from `center`. */
+function endTowards(wall: WallLine, center: Vec2, u: Vec2): Vec2 {
+  const ends = [wall.from, wall.to].map((s): Vec2 => [wall.at[0] + s * wall.dir[0], wall.at[1] + s * wall.dir[1]]);
+  const toward = (p: Vec2) => dot(sub(p, center), u) / Math.max(1e-9, Math.hypot(p[0] - center[0], p[1] - center[1]));
+  return toward(ends[0]) >= toward(ends[1]) ? ends[0] : ends[1];
+}
+
 /** Where two walls' lines meet, or null when they are near parallel. */
 function meet(a: WallLine, b: WallLine): Vec2 | null {
   const det = a.dir[0] * b.dir[1] - a.dir[1] * b.dir[0];
@@ -496,7 +503,8 @@ function meet(a: WallLine, b: WallLine): Vec2 | null {
  * no top and the wall behind it does. With no top seen at all the outline follows the nearest
  * feet, furniture included, as the points do. Going round, runs of one wall narrower than `minRunDeg`
  * are dropped, and each change of wall is a corner where the two meet (two corners and a short
- * step between them when they are near parallel). Null when that is not a room.
+ * step between them when they are near parallel). Directions where no wall stands are bridged:
+ * the walls on either side meet across them. Null when that is not a room.
  */
 export function outlineFromWalls(walls: readonly WallLine[], center: Vec2, cfg: Config = CORNERS): FoundRoom | null {
   if (walls.length < 3) return null;
@@ -516,13 +524,17 @@ export function outlineFromWalls(walls: readonly WallLine[], center: Vec2, cfg: 
       return [{ wall: i, t: hit.t, top: wall.tops >= cfg.minTopPoints, seen: hit.s >= wall.from && hit.s <= wall.to }];
     });
     const chosen = choose(hits.filter((h) => h.top || !anyTops));
-    if (!chosen) return null;
+    // A direction where no wall stands (one seen nowhere) is bridged by its neighbors.
+    if (!chosen) {
+      picks.push(-1);
+      continue;
+    }
     picks.push(chosen.wall);
     if (chosen.seen) seen++;
   }
 
   // Runs of one wall round the circle, the narrow ones merged into their neighbors.
-  let runs = toRuns(picks);
+  let runs = mergeSame(toRuns(picks).filter((r) => r.wall >= 0));
   for (;;) {
     if (runs.length <= 3) break;
     const narrow = runs.reduce((m, r, i) => (r.length < runs[m].length ? i : m), 0);
@@ -544,8 +556,16 @@ export function outlineFromWalls(walls: readonly WallLine[], center: Vec2, cfg: 
       corners.push(at);
       continue;
     }
-    // Near parallel: a step where the direction between the two runs meets each wall.
     const edge = runs[i].start + runs[i].length;
+    const next = runs[(i + 1) % runs.length];
+    if (edge % steps !== next.start) {
+      // Near parallel across directions where no wall stood (a wall seen nowhere): each ends
+      // where it was last seen towards the gap, and the missing wall joins those ends.
+      const gap = ray(Math.round(edge + ((((next.start - edge) % steps) + steps) % steps) / 2) % steps);
+      corners.push(endTowards(a, center, gap), endTowards(b, center, gap));
+      continue;
+    }
+    // Near parallel: a step where the direction between the two runs meets each wall.
     const u = ray(edge % steps);
     const ha = crossing(center, u, a);
     const hb = crossing(center, u, b);
@@ -618,11 +638,17 @@ export interface CornerInput {
   hits?: readonly { hits: readonly SurfaceHit[] | null }[];
 }
 
-/** The room found from the walk's photos, and the ceiling used; null when no room comes out. */
-export function findRoomCorners(
-  input: CornerInput,
-  cfg: Config = CORNERS,
-): (FoundRoom & { ceilingY: number | null }) | null {
+/** What the search found: the room (null when none came out), the ceiling used, and how much it had to go on. */
+export interface CornerSearch {
+  room: FoundRoom | null;
+  ceilingY: number | null;
+  /** Points of walls seen (creases cast, AR hits), and walls found from them. */
+  samples: number;
+  walls: number;
+}
+
+/** The room found from the walk's photos, the ceiling used, and how much evidence there was. */
+export function findRoomCorners(input: CornerInput, cfg: Config = CORNERS): CornerSearch {
   const ceilingY =
     input.ceilingY ??
     ceilingFromCreases(input.creases, input.floorY, cfg) ??
@@ -632,13 +658,12 @@ export function findRoomCorners(
     ...hitSamples(input.hits ?? [], input.floorY, cfg),
   ];
   const walls = findWallLines(samples, cfg);
-  if (!input.cameras.length) return null;
-  const center: Vec2 = [
-    input.cameras.reduce((s, c) => s + c[0], 0) / input.cameras.length,
-    input.cameras.reduce((s, c) => s + c[2], 0) / input.cameras.length,
-  ];
-  const room = outlineFromWalls(walls, center, cfg);
-  return room ? { ...room, ceilingY } : null;
+  const n = input.cameras.length;
+  const center: Vec2 = n
+    ? [input.cameras.reduce((s, c) => s + c[0], 0) / n, input.cameras.reduce((s, c) => s + c[2], 0) / n]
+    : [0, 0];
+  const room = n ? outlineFromWalls(walls, center, cfg) : null;
+  return { room, ceilingY, samples: samples.length, walls: walls.length };
 }
 
 /**
