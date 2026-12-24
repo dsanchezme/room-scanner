@@ -8,7 +8,7 @@ import type { RoomStep } from './room-model';
  * phase is `process` and the step (`phase.<step>` in i18n) says what the phone is doing. Pure.
  */
 
-export type PhoneRunStep = PhoneStep | RoomStep | 'segment' | 'features' | 'detect';
+export type PhoneRunStep = PhoneStep | RoomStep | 'segment' | 'features' | 'detect' | 'corners';
 
 /**
  * Share of the whole run each step takes [ESTIMATED]: cutting the object out runs the model on
@@ -38,10 +38,21 @@ const ROOM_SPANS: Partial<Record<PhoneRunStep, [number, number]>> = {
   analyze: [0.96, 1],
 };
 
-/** Progress of the whole run (0–1) from the step and its own progress; `room` for a space. */
-export function phoneProgress(step: PhoneRunStep, fraction: number, room = false): number {
+/** Share of a room's run spent finding its corners in the photos, when that is done first. */
+const CORNERS_SHARE = 0.4;
+
+/**
+ * Progress of the whole run (0–1) from the step and its own progress; `room` for a space, and
+ * `corners` when its corners are found in the photos first (the depth model runs before the rest).
+ */
+export function phoneProgress(step: PhoneRunStep, fraction: number, room = false, corners = false): number {
+  const f = Math.min(1, Math.max(0, fraction));
+  if (room && corners) {
+    if (step === 'corners') return CORNERS_SHARE * f;
+    return CORNERS_SHARE + (1 - CORNERS_SHARE) * phoneProgress(step, f, true);
+  }
   const [from, to] = (room ? ROOM_SPANS : OBJECT_SPANS)[step] ?? [0, 1];
-  return from + (to - from) * Math.min(1, Math.max(0, fraction));
+  return from + (to - from) * f;
 }
 
 /** The app's one tracker of phone runs; `process` updates carry `phoneProgress` already. */

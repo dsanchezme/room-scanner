@@ -19,7 +19,7 @@ First real room walked with AR on the Galaxy A22 and processed on the phone (v0.
 
 ## Ideas: capture
 
-1. **Trace the room.** Before or after the walk, the user taps each corner where a wall meets the floor (AR hit test, a few centimetres of error each). That gives exact walls in any shape and removes the main cause of smearing. Optional: tap the ceiling once for the height.
+1. **Trace the room.** Before or after the walk, the user taps each corner where a wall meets the floor (AR hit test, a few centimetres of error each). That gives exact walls in any shape and removes the main cause of smearing. Optional: tap the ceiling once for the height. Built (#29); since v0.15.0 a room walked without a trace gets its corners from the photos instead (creases of the floor and the ceiling with the walls, `room-corners.ts`), so tapping is the fallback.
 2. **Mark doors and windows by tapping.** While walking, tap two opposite corners of each door or window (hit tests on the wall plane); the processing then only refines them. Pictures are never confused, and curtains do not matter.
 3. **Use AR plane detection.** Chrome's WebXR `plane-detection` gives vertical planes as polygons; where available they are direct evidence of walls. Check on the A22 first.
 4. **Live coverage map.** Show a small plan with the walls found so far and ask to point at walls with no evidence, so `wallsNotFound` is fixed while the user is still in the room.

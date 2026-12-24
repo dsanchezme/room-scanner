@@ -4,6 +4,7 @@ import { profileOf } from '../kinds';
 import { phoneProgress, phoneRuns } from '../phone-run';
 import type { PhoneJob, PhoneWorkerMessage } from '../phone-worker';
 import { parseTrace } from '../room-trace';
+import { findCornersInPhotos } from './corner-search';
 import { SEGMENT_MODEL_PATH } from '../segment';
 import { DETECTOR_MODEL_PATH } from '../selector';
 import { toast } from '../ui';
@@ -35,6 +36,22 @@ export function processOnPhone(room: Room): Promise<boolean> | false {
 
 async function run(room: Room): Promise<void> {
   const shots = await listShots(room.id);
+  const pattern = profileOf(room).pattern;
+  const isRoom = pattern === 'walk';
+  // A room walked without tracing it: its corners are looked for in the photos first.
+  let trace = parseTrace(room.walkTrace);
+  const searchCorners = isRoom && !trace;
+  if (searchCorners) {
+    phoneRuns.update(room.id, 'process', 0, 'corners');
+    const tapeHeight = room.measures.find((m) => m.key === 'height')?.valueCm ?? null;
+    trace = await findCornersInPhotos(shots, tapeHeight, (f) =>
+      phoneRuns.update(room.id, 'process', phoneProgress('corners', f, true, true), 'corners'),
+    ).catch((error: unknown) => {
+      // Without them the walls are found in the points, as before.
+      console.warn('The corners could not be found in the photos', error);
+      return null;
+    });
+  }
   const job: PhoneJob = {
     roomId: room.id,
     roomName: room.name,
@@ -51,21 +68,26 @@ async function run(room: Room): Promise<void> {
       surface: surface ?? null,
     })),
     arTarget: room.arTarget ?? null,
-    trace: parseTrace(room.walkTrace),
-    pattern: profileOf(room).pattern,
+    trace,
+    traceFound: searchCorners && trace !== null,
+    pattern,
     modelUrl: new URL(SEGMENT_MODEL_PATH, location.href).href,
     detectorModelUrl: new URL(DETECTOR_MODEL_PATH, location.href).href,
     generator: `Room Scanner ${__APP_VERSION__} (phone)`,
     engineVersion: `phone-${__APP_VERSION__}`,
   };
-  const isRoom = job.pattern === 'walk';
   const worker = new Worker(new URL('../phone-worker.ts', import.meta.url), { type: 'module' });
   try {
     const done = await new Promise<Extract<PhoneWorkerMessage, { type: 'done' }>>((resolve, reject) => {
       worker.addEventListener('message', (event: MessageEvent<PhoneWorkerMessage>) => {
         const message = event.data;
         if (message.type === 'progress') {
-          phoneRuns.update(room.id, 'process', phoneProgress(message.step, message.fraction, isRoom), message.step);
+          phoneRuns.update(
+            room.id,
+            'process',
+            phoneProgress(message.step, message.fraction, isRoom, searchCorners),
+            message.step,
+          );
         } else if (message.type === 'done') {
           resolve(message);
         } else {

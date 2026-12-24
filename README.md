@@ -84,6 +84,7 @@ Project layout:
 | `src/object-kinds.ts`            | Pure: what a box is (user, photos or size) and its layer       |
 | `src/photo-kinds.ts`             | Pure: box kinds voted from the object detector across photos   |
 | `src/room-layout.ts`             | Pure: floor, ceiling and wall outline of a walked room         |
+| `src/room-corners.ts`            | Pure: a walked room's corners from its photos (depth creases)  |
 | `src/room-openings.ts`           | Pure: doors and windows found in a room's walls                |
 | `src/room-trace.ts`              | Pure: a room traced at the start of its walk, for processing   |
 | `src/room-texture.ts`            | Pure: wall, floor and ceiling pictures from the photos         |

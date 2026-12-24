@@ -205,6 +205,8 @@ export function buildRoomModel(
     onProgress?: (step: RoomStep, fraction: number) => void;
     /** The room traced at the start of the walk, if it was: its corners and openings win. */
     trace?: SessionTrace | null;
+    /** The trace's corners were found in the photos, not tapped: the plan asks to be checked. */
+    traceFound?: boolean;
   },
 ): PhoneModel {
   const report = options.onProgress ?? (() => {});
@@ -431,6 +433,7 @@ export function buildRoomModel(
   // Walls placed from the floor's edge, or barely backed by points, may be off.
   if (layout.wallsFromFloor || layout.wallSupport < WALL_SUPPORT) warnings.push('wallsNotFound');
   if (!layout.ceilingSeen && !layout.heightTaped) warnings.push('ceilingNotSeen');
+  if (traced && options.traceFound) warnings.push('cornersFound');
   if ((scale.spread ?? 0) > 0.1) warnings.push('scaleDisagrees');
   // Openings the user marked are the room's own, even none; only found ones may be unsure.
   const openingsMarked = traced?.openings != null;

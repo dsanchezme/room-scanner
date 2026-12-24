@@ -145,6 +145,7 @@ export const WARNING_CODES = [
   'wallsNotFound',
   'ceilingNotSeen',
   'openingsUnsure',
+  'cornersFound',
 ] as const;
 export type WarningCode = (typeof WARNING_CODES)[number];
 
