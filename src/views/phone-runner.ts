@@ -4,7 +4,7 @@ import { profileOf } from '../kinds';
 import { phoneProgress, phoneRuns } from '../phone-run';
 import type { PhoneJob, PhoneWorkerMessage } from '../phone-worker';
 import { parseTrace } from '../room-trace';
-import { findCornersInPhotos } from './corner-search';
+import { findCornersInPhotos, type CornerMiss, type CornerOutcome } from './corner-search';
 import { SEGMENT_MODEL_PATH } from '../segment';
 import { DETECTOR_MODEL_PATH } from '../selector';
 import { toast } from '../ui';
@@ -41,16 +41,19 @@ async function run(room: Room): Promise<void> {
   // A room walked without tracing it: its corners are looked for in the photos first.
   let trace = parseTrace(room.walkTrace);
   const searchCorners = isRoom && !trace;
+  // Why the corners were not found, shown instead if the walls are not found in the points either.
+  let miss: CornerMiss | null = null;
   if (searchCorners) {
     phoneRuns.update(room.id, 'process', 0, 'corners');
     const tapeHeight = room.measures.find((m) => m.key === 'height')?.valueCm ?? null;
-    trace = await findCornersInPhotos(shots, tapeHeight, (f) =>
+    const outcome = await findCornersInPhotos(shots, tapeHeight, (f) =>
       phoneRuns.update(room.id, 'process', phoneProgress('corners', f, true, true), 'corners'),
-    ).catch((error: unknown) => {
-      // Without them the walls are found in the points, as before.
+    ).catch((error: unknown): CornerOutcome => {
       console.warn('The corners could not be found in the photos', error);
-      return null;
+      return { trace: null, miss: 'cornersNoRoom' };
     });
+    trace = outcome.trace;
+    miss = outcome.miss;
   }
   const job: PhoneJob = {
     roomId: room.id,
@@ -91,7 +94,9 @@ async function run(room: Room): Promise<void> {
         } else if (message.type === 'done') {
           resolve(message);
         } else {
-          reject(Object.assign(new Error(message.message), { code: message.code }));
+          // Walls found neither in the photos nor in the points: say why the photos gave none.
+          const code = message.code === 'wallsNotFound' && miss ? miss : message.code;
+          reject(Object.assign(new Error(message.message), { code }));
         }
       });
       // A worker that cannot even start (out of memory, script blocked) ends up here.
