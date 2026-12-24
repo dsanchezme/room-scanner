@@ -1955,6 +1955,14 @@ progress {
   border-radius: 6px;
   flex: none;
 }
+/* The wall test's results, one part per way of measuring (the reticle, the photos). */
+.wall-way {
+  font-size: 1.05rem;
+  margin: 16px 0 0;
+}
+.wall-way:first-child {
+  margin-top: 0;
+}
 .depth-marks {
   list-style: none;
   padding: 0;

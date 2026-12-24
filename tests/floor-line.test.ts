@@ -9,6 +9,7 @@ import {
   FloorLevel,
   floorPoint,
   footPoints,
+  footWall,
   heightOnWall,
   lineDistance,
   TAPE_MARKS_ASKED,
@@ -207,6 +208,8 @@ describe('wallTestStep', () => {
     floorFound: true,
     tapeMarks: 0,
     walls: 0,
+    feet: 0,
+    footPending: false,
     busy: false,
     ...state,
   });
@@ -216,21 +219,50 @@ describe('wallTestStep', () => {
       key: 'wallTest.step.locate',
       canTape: false,
       canWall: false,
+      canFoot: false,
     });
     expect(wallTestStep(at({ floorFound: false }))).toMatchObject({
       key: 'wallTest.step.floor',
       canTape: false,
       canWall: false,
     });
-    expect(wallTestStep(at({}))).toMatchObject({ key: 'wallTest.step.tape', values: { meters: 1 }, canTape: true });
+    expect(wallTestStep(at({}))).toMatchObject({
+      key: 'wallTest.step.tape',
+      values: { meters: 1 },
+      canTape: true,
+      canWall: true,
+      canFoot: true,
+    });
     expect(wallTestStep(at({ tapeMarks: 1, busy: true }))).toMatchObject({ key: 'wallTest.step.busy', canWall: false });
     expect(wallTestStep(at({ tapeMarks: TAPE_MARKS_ASKED }))).toMatchObject({
       key: 'wallTest.step.wall',
       canTape: false,
     });
-    // Measuring the wall first skips the tape.
-    expect(wallTestStep(at({ walls: 1 }))).toMatchObject({ key: 'wallTest.step.wall', values: { done: 1 } });
-    expect(wallTestStep(at({ tapeMarks: 3, walls: WALLS_ASKED })).key).toBe('wallTest.step.done');
+    // Measuring the wall first, either way, skips the tape.
+    expect(wallTestStep(at({ walls: 1 }))).toMatchObject({
+      key: 'wallTest.step.wall',
+      values: { photos: 1, feet: 0, asked: WALLS_ASKED },
+    });
+    expect(wallTestStep(at({ feet: 1 }))).toMatchObject({ key: 'wallTest.step.wall', canTape: false });
+    // Both ways are asked for: photos alone do not finish it.
+    expect(wallTestStep(at({ tapeMarks: 3, walls: WALLS_ASKED })).key).toBe('wallTest.step.wall');
+    expect(wallTestStep(at({ tapeMarks: 3, walls: WALLS_ASKED, feet: WALLS_ASKED })).key).toBe('wallTest.step.done');
+    // More than asked are counted as the number asked.
+    expect(wallTestStep(at({ walls: 1, feet: WALLS_ASKED + 1 })).values).toEqual({
+      photos: 1,
+      feet: WALLS_ASKED,
+      asked: WALLS_ASKED,
+    });
+  });
+
+  it('asks only for the second point once the first point of a foot is marked', () => {
+    expect(wallTestStep(at({ tapeMarks: 1, footPending: true }))).toMatchObject({
+      key: 'wallTest.step.footSecond',
+      canTape: false,
+      canWall: false,
+      canFoot: true,
+    });
+    expect(wallTestStep(at({ footPending: true, busy: true })).key).toBe('wallTest.step.busy');
   });
 });
 
@@ -244,6 +276,22 @@ describe('floorPoint', () => {
     expect(floorPoint(camera(45), 0.1)![1]).toBeCloseTo(-1.3, 6);
     expect(floorPoint(camera(-10), 0)).toBeNull();
     expect(floorPoint(camera(5), 0)).toBeNull();
+  });
+});
+
+describe('footWall', () => {
+  it('puts the wall through two points of its foot, and none through points too close', () => {
+    const wall = footWall([-0.5, -2], [0.5, -2])!;
+    expect(lineDistance(wall, [0, 1])).toBeCloseTo(3, 6);
+    expect(lineDistance(wall, [3, 0])).toBeCloseTo(2, 6);
+    // A slanted foot: the tape square to it reads the same either way round.
+    const slanted = footWall([0, 0], [1, 1])!;
+    expect(lineDistance(slanted, [0, 2])).toBeCloseTo(Math.SQRT2, 6);
+    expect(lineDistance(footWall([1, 1], [0, 0])!, [0, 2])).toBeCloseTo(Math.SQRT2, 6);
+    expect(footWall([0, 0], [FLOOR_LINE.footGapM - 0.01, 0])).toBeNull();
+    // Marked with the reticle, the foot agrees with the tape.
+    const marks: TapeMark[] = [1, 2, 3].map((meters) => ({ meters, point: [0.2, -2 + meters] }));
+    expect(checkWalls([wall], marks).worstM).toBeCloseTo(0, 6);
   });
 });
 

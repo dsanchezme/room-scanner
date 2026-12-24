@@ -51,6 +51,8 @@ export const FLOOR_LINE = {
   minPoints: 4,
   /** A point of the floor under the reticle counts up to this far along the ray (meters). */
   maxReachM: 5,
+  /** Two points of a wall's foot marked with the reticle must be at least this far apart (meters). */
+  footGapM: 0.3,
 } as const;
 
 /**
@@ -298,6 +300,15 @@ function fitLine(points: readonly [number, number][]): Line {
   return { at: [mx, mz], normal: [-Math.sin(angle), Math.cos(angle)] };
 }
 
+/**
+ * The wall through two points of its foot marked with the reticle on ARCore's floor: the user
+ * sees where the floor meets the wall and aims at it, so no model is needed. Null when the points
+ * are too close for their direction to be trusted.
+ */
+export function footWall(a: [number, number], b: [number, number], cfg = FLOOR_LINE): FloorLine | null {
+  return Math.hypot(b[0] - a[0], b[1] - a[1]) >= cfg.footGapM ? lineThrough(a, b) : null;
+}
+
 /** How far a point of the floor (x and z) is from a wall's foot, square to it (meters). */
 export function lineDistance(line: FloorLine, point: readonly [number, number]): number {
   return Math.abs(offset(line, [point[0], point[1]]));
@@ -450,11 +461,13 @@ export interface WallTestStep {
     | 'wallTest.step.busy'
     | 'wallTest.step.tape'
     | 'wallTest.step.wall'
+    | 'wallTest.step.footSecond'
     | 'wallTest.step.done';
   values?: Record<string, number>;
-  /** The buttons offered: mark the tape, measure the wall. */
+  /** The buttons offered: mark the tape, measure the wall from a photo, mark a point of its foot. */
   canTape: boolean;
   canWall: boolean;
+  canFoot: boolean;
 }
 
 /** Where the wall check stands. */
@@ -464,30 +477,42 @@ export interface WallTestState {
   /** ARCore's floor height is known: the tape marks and the wall's foot are taken on it. */
   floorFound: boolean;
   tapeMarks: number;
+  /** Walls measured from photos. */
   walls: number;
+  /** Walls marked with the reticle (two points of the foot each). */
+  feet: number;
+  /** The first point of a wall's foot is marked and the second is awaited. */
+  footPending: boolean;
   /** A mark or a measurement is being taken. */
   busy: boolean;
 }
 
 /**
  * What the user should do now: get located; find the floor; mark the tape at 1, 2 and 3 meters
- * with the reticle (optional: measuring the wall skips it); measure the wall from several spots;
- * then finish.
+ * with the reticle (optional: measuring the wall skips it); measure the wall from several spots,
+ * both ways (two points of its foot with the reticle, and a photo); then finish. Once the first
+ * point of a foot is marked, only the second one is asked for.
  */
-export function wallTestStep({ located, floorFound, tapeMarks, walls, busy }: WallTestState): WallTestStep {
-  if (busy) return { key: 'wallTest.step.busy', canTape: false, canWall: false };
-  if (!located) return { key: 'wallTest.step.locate', canTape: false, canWall: false };
-  if (!floorFound) return { key: 'wallTest.step.floor', canTape: false, canWall: false };
-  if (walls === 0 && tapeMarks < TAPE_MARKS_ASKED) {
-    return { key: 'wallTest.step.tape', values: { meters: tapeMarks + 1 }, canTape: true, canWall: true };
+export function wallTestStep({
+  located,
+  floorFound,
+  tapeMarks,
+  walls,
+  feet,
+  footPending,
+  busy,
+}: WallTestState): WallTestStep {
+  const none = { canTape: false, canWall: false, canFoot: false };
+  if (busy) return { key: 'wallTest.step.busy', ...none };
+  if (!located) return { key: 'wallTest.step.locate', ...none };
+  if (!floorFound) return { key: 'wallTest.step.floor', ...none };
+  if (footPending) return { key: 'wallTest.step.footSecond', ...none, canFoot: true };
+  const measure = { canTape: false, canWall: true, canFoot: true };
+  if (walls === 0 && feet === 0 && tapeMarks < TAPE_MARKS_ASKED) {
+    return { key: 'wallTest.step.tape', values: { meters: tapeMarks + 1 }, ...measure, canTape: true };
   }
-  if (walls < WALLS_ASKED) {
-    return {
-      key: 'wallTest.step.wall',
-      values: { done: walls, left: WALLS_ASKED - walls },
-      canTape: false,
-      canWall: true,
-    };
-  }
-  return { key: 'wallTest.step.done', values: { done: walls }, canTape: false, canWall: true };
+  // Counted up to the number asked for: more are welcome, but "5 of 4" reads wrong.
+  const values = { photos: Math.min(walls, WALLS_ASKED), feet: Math.min(feet, WALLS_ASKED), asked: WALLS_ASKED };
+  if (walls < WALLS_ASKED || feet < WALLS_ASKED) return { key: 'wallTest.step.wall', values, ...measure };
+  return { key: 'wallTest.step.done', values, ...measure };
 }
