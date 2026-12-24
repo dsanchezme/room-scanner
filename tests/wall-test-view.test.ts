@@ -35,7 +35,7 @@ vi.mock('../src/ar-session', () => ({
   },
 }));
 
-// Measuring with the phone's edge needs no depth model: it must not be downloaded.
+// Measuring with the reticle needs no depth model: it must not be downloaded.
 const load = vi.hoisted(() => vi.fn());
 vi.mock('../src/depth-model', () => ({ DepthModel: { load }, MODEL_BYTES: 27_000_000 }));
 
@@ -57,12 +57,6 @@ function lookAt(target: Vec3, eye: Vec3 = EYE) {
   fake.hits = hitsFor(scene, fake.place, rng);
 }
 
-/** The phone upright with its right edge 2 cm from a wall: `yaw` turns its camera along the wall. */
-function edgeOn(at: Vec3, yaw: number) {
-  fake.place = placeAt(at, yaw, 0);
-  fake.hits = [];
-}
-
 const settle = async () => {
   for (let k = 0; k < 5; k++) await new Promise((resolve) => setTimeout(resolve, 0));
 };
@@ -80,11 +74,11 @@ async function frames(n = 3) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('the guided wall test', () => {
-  it('asks how to measure, the phone’s edge first', async () => {
+  it('asks how to measure, the reticle first', async () => {
     const app = document.createElement('div');
     await showPhotoDepthTest(app);
     const methods = [...app.querySelectorAll<HTMLInputElement>('[name=wall-method]')];
-    expect(methods.map((m) => m.value)).toEqual(['touch', 'foot', 'photo']);
+    expect(methods.map((m) => m.value)).toEqual(['foot', 'photo']);
     expect(methods[0].checked).toBe(true);
   });
 
@@ -110,34 +104,34 @@ describe('the guided wall test', () => {
       await frames(1);
       expect(target()).toMatch(/TAPE|CINTA/);
       expect(button('tape').hidden).toBe(false);
-      expect(button('touch').hidden).toBe(true);
+      expect(button('foot').hidden).toBe(true);
       button('tape').click();
       await settle();
     }
 
-    // The tape's wall, touched with the phone's edge: two touches per measurement, named.
-    expect(target()).toMatch(/TAPE.S WALL|PARED DE LA CINTA/);
+    // The foot of the tape's wall, with the reticle: two points per measurement, named.
+    expect(target()).toMatch(/FOOT OF THE TAPE.S WALL|PIE DE LA PARED DE LA CINTA/);
     expect(step()).toMatch(/1 (of|de) 4/);
     expect(button('tape').hidden).toBe(true);
     for (let n = 0; n < 4; n++) {
-      edgeOn([0.8 + n * 0.3, 1.2, 0.02], -90);
+      lookAt([0.8 + n * 0.3, 0, 0]);
       await frames(1);
-      button('touch').click();
+      button('foot').click();
       await settle();
-      expect(step()).toMatch(/(touch|apoyo) 2 (of|de) 2/);
-      edgeOn([1.5 + n * 0.3, 1.2, 0.02], -90);
-      button('touch').click();
+      expect(step()).toMatch(/(point|punto) 2 (of|de) 2/);
+      lookAt([1.5 + n * 0.3, 0, 0]);
+      button('foot').click();
       await settle();
-      // The side wall at x = 0, touched by mistake once: refused, and the measurement starts again.
+      // The foot of the side wall at x = 0, marked by mistake once: refused, and the measurement starts again.
       if (n === 1) {
-        edgeOn([0.02, 1.2, 1], 180);
-        button('touch').click();
+        lookAt([0, 0, 1]);
+        button('foot').click();
         await settle();
-        edgeOn([0.02, 1.2, 2], 180);
-        button('touch').click();
+        lookAt([0, 0, 2]);
+        button('foot').click();
         await settle();
         expect(last()).toMatch(/Not saved|No se guardó/);
-        expect(step()).toMatch(/3 (of|de) 4, (touch|apoyo) 1 (of|de) 2/);
+        expect(step()).toMatch(/3 (of|de) 4, (point|punto) 1 (of|de) 2/);
       }
     }
     await frames(1);
@@ -146,7 +140,7 @@ describe('the guided wall test', () => {
     button('stop').click();
     await settle();
     const result = app.querySelector('[data-role=result]')!.textContent!;
-    expect(result).toMatch(/phone.s edge|canto del teléfono/);
+    expect(result).toMatch(/With the reticle|Con la mira/);
     expect(result).toMatch(/Good|Buena/);
   });
 
