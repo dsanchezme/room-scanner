@@ -24,6 +24,7 @@ describe('router', () => {
     ['#/ar-test', { name: 'arTest' }],
     ['#/photo-depth-test', { name: 'photoDepthTest' }],
     ['#/edge-test', { name: 'edgeTest' }],
+    ['#/multi-view-test', { name: 'multiViewTest' }],
     ['#/capture/s1', { name: 'capture', id: 's1' }],
     ['#/settings', { name: 'settings' }],
     ['#/objects', { name: 'objects' }],
@@ -51,6 +52,7 @@ describe('router', () => {
       { name: 'arTest' },
       { name: 'photoDepthTest' },
       { name: 'edgeTest' },
+      { name: 'multiViewTest' },
       { name: 'settings' },
     ];
     for (const route of routes) expect(parseRoute(href(route))).toEqual(route);

@@ -18,7 +18,8 @@ Room Scanner has to be safe to install on a managed work computer: it must not e
 
 ## The web app
 
-- `public/_headers` sets a strict Content Security Policy: scripts only from the app itself and Google's sign-in library; network only to the app, Google's Drive API and sign-in, and the engine on `127.0.0.1:47613`; no framing. Camera, location and motion sensors are allowed for the app itself only; microphone, payments and USB are off.
+- `public/_headers` sets a strict Content Security Policy: scripts only from the app itself and Google's sign-in library; network only to the app, Google's Drive API and sign-in, the engine on `127.0.0.1:47613`, and Hugging Face (`huggingface.co`, `*.hf.co`) for one developer test's model; no framing. Camera, location and motion sensors are allowed for the app itself only; microphone, payments and USB are off.
+- The depth test with several photos (Settings → For developers) downloads its model from Hugging Face only when the user runs it. The address names an exact revision and the file's size and SHA-256 are checked before use. Hugging Face sees the computer's IP address, as any website does, and the screen says so; no photo or measurement is sent.
 - No inline scripts in any page.
 - Processing an object on the phone runs WebAssembly (ONNX Runtime Web) and a segmentation model, both served by the app itself from its own origin; the policy allows `'wasm-unsafe-eval'` so the browser may compile that WebAssembly, which does not allow JavaScript `eval`. The photos never leave the device.
 

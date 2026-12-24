@@ -1,6 +1,6 @@
 {
   "name": "room-scanner",
-  "version": "0.16.5",
+  "version": "0.17.0",
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",

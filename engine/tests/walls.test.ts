@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CameraPose } from '../src/colmap';
 import { mulMatVec, type Vec3 } from '../src/math';
 import { analyze, wallAngle } from '../src/analysis';
-import { findRoomPlanes, findWalls, wallDirection } from '../src/walls';
+import { findRoomPlanes, findWalls, wallDirection } from '../../src/room-planes';
 import { random, syntheticRoom, TILTED } from './helpers';
 
 /**
