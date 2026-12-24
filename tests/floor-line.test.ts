@@ -4,9 +4,6 @@ import {
   checkWalls,
   creaseAt,
   creaseHeight,
-  EDGE_TOUCH,
-  edgeTouch,
-  fitTouchOffset,
   FLOOR_LINE,
   floorHeight,
   FloorLevel,
@@ -20,8 +17,6 @@ import {
   TAPE_MARKS_ASKED,
   tapeGaps,
   tapeWall,
-  touchPoint,
-  touchWall,
   wallFromFloor,
   WALLS_ASKED,
   wallTestStep,
@@ -214,7 +209,7 @@ describe('wallTestStep', () => {
   const at = (state: Partial<WallTestState>): WallTestState => ({
     located: true,
     floorFound: true,
-    method: 'touch',
+    method: 'foot',
     tapeMarks: TAPE_MARKS_ASKED,
     measured: 0,
     pending: false,
@@ -245,16 +240,16 @@ describe('wallTestStep', () => {
 
   it("then measures the tape's wall the chosen way, naming the measurement and the point", () => {
     expect(wallTestStep(at({}))).toEqual({
-      key: 'wallTest.step.touch.first',
+      key: 'wallTest.step.foot.first',
       values: { n: 1, asked: WALLS_ASKED },
-      target: 'wall',
-      action: 'touch',
+      target: 'foot',
+      action: 'foot',
     });
     expect(wallTestStep(at({ pending: true }))).toMatchObject({
-      key: 'wallTest.step.touch.second',
+      key: 'wallTest.step.foot.second',
       values: { n: 1, asked: WALLS_ASKED },
     });
-    expect(wallTestStep(at({ measured: 1 }))).toMatchObject({ key: 'wallTest.step.touch.again', values: { n: 2 } });
+    expect(wallTestStep(at({ measured: 1 }))).toMatchObject({ key: 'wallTest.step.foot.again', values: { n: 2 } });
     expect(wallTestStep(at({ method: 'foot', measured: 2, pending: true }))).toEqual({
       key: 'wallTest.step.foot.second',
       values: { n: 3, asked: WALLS_ASKED },
@@ -277,7 +272,7 @@ describe('wallTestStep', () => {
       action: 'foot',
     });
     // A measurement begun after that still asks for its second point.
-    expect(wallTestStep(at({ measured: WALLS_ASKED, pending: true })).key).toBe('wallTest.step.touch.second');
+    expect(wallTestStep(at({ measured: WALLS_ASKED, pending: true })).key).toBe('wallTest.step.foot.second');
   });
 });
 
@@ -358,56 +353,6 @@ describe('footWall', () => {
     // Marked with the reticle, the foot agrees with the tape.
     const marks: TapeMark[] = [1, 2, 3].map((meters) => ({ meters, point: [0.2, -2 + meters] }));
     expect(checkWalls([wall], marks).worstM).toBeCloseTo(0, 6);
-  });
-});
-
-describe('the phone edge against a wall', () => {
-  /**
-   * A phone held upright with its right edge on the wall's foot line z = -2 at x, turned `turnDeg`
-   * from square to the wall and tilted `tiltDeg` sideways, its camera `offsetM` from that edge.
-   */
-  function touching(x: number, offsetM: number, turnDeg = 0, tiltDeg = 0): ArPlace {
-    const q = (turnDeg * Math.PI) / 180;
-    const r = (tiltDeg * Math.PI) / 180;
-    // Right axis towards the wall (-z) when square; up axis tilted sideways about the view axis.
-    const right: Vec3 = [Math.sin(q) * Math.cos(r), -Math.sin(r), -Math.cos(q) * Math.cos(r)];
-    const up: Vec3 = [Math.sin(q) * Math.sin(r), Math.cos(r), -Math.cos(q) * Math.sin(r)];
-    const back: Vec3 = [
-      right[1] * up[2] - right[2] * up[1],
-      right[2] * up[0] - right[0] * up[2],
-      right[0] * up[1] - right[1] * up[0],
-    ];
-    // The camera is the edge's point moved back along the right axis.
-    const p: Vec3 = [x - right[0] * offsetM, 1.2, -2 - right[2] * offsetM];
-    return { view: [...right, 0, ...up, 0, ...back, 0, ...p, 1], projection: [] } as unknown as ArPlace;
-  }
-  const marks: TapeMark[] = [1, 2, 3].map((meters) => ({ meters, point: [0.3, -2 + meters] }));
-
-  it('puts the wall at the edge, however the phone is turned', () => {
-    const a = edgeTouch(touching(-0.4, 0.025, 12))!;
-    const b = edgeTouch(touching(0.6, 0.025, -8))!;
-    expect(touchPoint(a, 0.025)[1]).toBeCloseTo(-2, 6);
-    const wall = touchWall(a, b, 0.025)!;
-    expect(lineDistance(wall, [0, 1])).toBeCloseTo(3, 6);
-    // Taken at the camera itself, the wall comes out the offset nearer.
-    expect(lineDistance(touchWall(a, b, 0)!, [0, 1])).toBeLessThan(2.99);
-    expect(touchWall(a, edgeTouch(touching(-0.3, 0.025))!, 0.025)).toBeNull();
-  });
-
-  it('takes no touch with the phone lying or sideways', () => {
-    expect(edgeTouch(touching(0, 0.02, 0, 10))).not.toBeNull();
-    expect(edgeTouch(touching(0, 0.02, 0, EDGE_TOUCH.maxTiltDeg + 5))).toBeNull();
-  });
-
-  it("finds the phone's camera-to-edge offset from the tape", () => {
-    const pairs = [
-      [edgeTouch(touching(-0.5, 0.031, 5))!, edgeTouch(touching(0.5, 0.031, -5))!],
-      [edgeTouch(touching(-0.2, 0.031, 15))!, edgeTouch(touching(0.7, 0.031))!],
-    ] as const;
-    const fit = fitTouchOffset(pairs, marks)!;
-    expect(fit.offsetM).toBeCloseTo(0.031, 3);
-    expect(fit.worstM).toBeLessThan(0.002);
-    expect(fitTouchOffset(pairs, [])).toBeNull();
   });
 });
 

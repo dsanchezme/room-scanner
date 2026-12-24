@@ -227,7 +227,7 @@ export function placeEdge(
 }
 
 /** The line through some plan points with the least spread across it, facing `inside`. */
-function fitWall(points: readonly Vec2[], inside: Vec2): FloorLine {
+export function fitWall(points: readonly Vec2[], inside: Vec2): FloorLine {
   const n = points.length;
   const mx = points.reduce((s, p) => s + p[0], 0) / n;
   const mz = points.reduce((s, p) => s + p[1], 0) / n;
@@ -343,7 +343,7 @@ export function addEdge(room: EdgeRoom, placed: PlacedEdge, camera: Vec2, cfg: C
 }
 
 /** Where two wall lines cross (x and z), or null when (nearly) parallel. */
-function meet(a: FloorLine, b: FloorLine): Vec2 | null {
+export function meet(a: FloorLine, b: FloorLine): Vec2 | null {
   const det = a.normal[0] * b.normal[1] - a.normal[1] * b.normal[0];
   if (Math.abs(det) < 1e-9) return null;
   const ca = dot2(a.normal, a.at as Vec2);
