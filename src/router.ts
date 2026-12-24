@@ -14,6 +14,7 @@
  *   #/pc                      process captures on this PC (engine, Drive, models)
  *   #/ar-test                 test of the phone's AR tracking (from Settings)
  *   #/photo-depth-test        test of depth measured from photos (from Settings)
+ *   #/edge-test               test of the room's edges found live with AR (from Settings)
  *   #/capture/<id>            guided capture (full screen)
  *   #/objects  #/measure  #/settings   the other tabs
  *
@@ -34,6 +35,7 @@ export type Route =
   | { name: 'pc' }
   | { name: 'arTest' }
   | { name: 'photoDepthTest' }
+  | { name: 'edgeTest' }
   | { name: 'capture'; id: string }
   | { name: 'objects' }
   | { name: 'measure' }
@@ -77,6 +79,8 @@ export function parseRoute(hash: string): Route {
       return { name: 'arTest' };
     case 'photo-depth-test':
       return { name: 'photoDepthTest' };
+    case 'edge-test':
+      return { name: 'edgeTest' };
   }
   return { name: 'projects' };
 }
@@ -110,6 +114,8 @@ export function href(route: Route): string {
       return '#/ar-test';
     case 'photoDepthTest':
       return '#/photo-depth-test';
+    case 'edgeTest':
+      return '#/edge-test';
     default:
       return `#/${route.name}`;
   }
@@ -129,6 +135,7 @@ export function tabOf(route: Route): Tab | null {
     case 'pc':
     case 'arTest':
     case 'photoDepthTest':
+    case 'edgeTest':
       return 'settings';
     default:
       return 'projects';

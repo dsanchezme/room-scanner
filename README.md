@@ -2,7 +2,7 @@
 
 Installable web app (PWA) to scan rooms with a phone camera and turn them into 3D models, floor plans and movable blocks for large furniture, so remodeling ideas can be explored on real data.
 
-Live app: https://room-scanner.pages.dev (deployed automatically from `main` by Cloudflare Pages). The installed app updates itself when opened online; Settings shows the version, the commit and the date of the build it runs. Settings → For developers holds an AR test that walks the user through checking the phone's tracking and depth step by step, and a wall test for phones without ARCore depth: the same wall measured two ways (two points of its foot marked with the reticle, and from a photo), each checked against a tape laid on the floor and against the same wall measured from several spots.
+Live app: https://room-scanner.pages.dev (deployed automatically from `main` by Cloudflare Pages). The installed app updates itself when opened online; Settings shows the version, the commit and the date of the build it runs. Settings → For developers holds an AR test that walks the user through checking the phone's tracking and depth step by step, and a wall test for phones without ARCore depth: the same wall measured two ways (two points of its foot marked with the reticle, and from a photo), each checked against a tape laid on the floor and against the same wall measured from several spots. A live edges test finds, in the camera picture, the edge under the reticle (floor, ceiling or corner between walls), builds the walls from the marked ones, computes the corners hidden by furniture and says how many marks are still missing.
 
 Everything is free: the app is a static site with no server, photos stay on the user's devices, and processing runs on the phone itself or on the user's own PC with open-source tools.
 
@@ -85,6 +85,8 @@ Project layout:
 | `src/photo-kinds.ts`             | Pure: box kinds voted from the object detector across photos   |
 | `src/room-layout.ts`             | Pure: floor, ceiling and wall outline of a walked room         |
 | `src/room-corners.ts`            | Pure: a walked room's corners from its photos (depth creases)  |
+| `src/image-edges.ts`             | Pure: the straight edge nearest a point of a camera picture    |
+| `src/room-edges.ts`              | Pure: a room from its edges aimed at live (walls, corners)     |
 | `src/room-openings.ts`           | Pure: doors and windows found in a room's walls                |
 | `src/room-trace.ts`              | Pure: a room traced at the start of its walk, for processing   |
 | `src/room-texture.ts`            | Pure: wall, floor and ceiling pictures from the photos         |
