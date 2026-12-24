@@ -1,0 +1,417 @@
+import type { ArPlace } from '../ar';
+import { ArSession } from '../ar-session';
+import { FloorLevel } from '../floor-line';
+import { segmentOnScreen } from '../floor-plan';
+import { $ } from '../html';
+import type { Vec3 } from '../hull';
+import { t } from '../i18n';
+import { findEdge, toGrey, type ImageEdge } from '../image-edges';
+import {
+  addEdge,
+  edgeNext,
+  emptyRoom,
+  placeEdge,
+  roomOutline,
+  type EdgeOutline,
+  type EdgeRoom,
+  type PlacedEdge,
+} from '../room-edges';
+import { href } from '../router';
+import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
+
+/**
+ * A test of the room's edges found live with AR, with no model and no photos kept: the edge nearest
+ * the reticle (or a tapped point) is looked for in the camera picture several times a second
+ * (`image-edges.ts`) and shown over it, colored by what it is in the room (`room-edges.ts`): where
+ * a wall meets the floor, the ceiling or another wall. Marking edges gives the walls; the corners
+ * are where they meet, so those hidden by furniture are computed, and an upright edge aimed at
+ * confirms a corner. The step line says what to aim at next and how many marks are still needed.
+ * Nothing is sent or kept. Thin.
+ */
+
+/** How often the camera picture is searched (ms). */
+const SEARCH_MS = 250;
+/** The size the camera picture is searched at: enough for an edge, small enough to be quick. */
+const SEARCH_SIZE = { width: 240, height: 480 };
+/** The steps shown before the test starts. */
+const PREP_STEPS = ['edgeTest.prep.1', 'edgeTest.prep.2', 'edgeTest.prep.3', 'edgeTest.prep.4'] as const;
+const COLORS: Record<PlacedEdge['kind'], string> = {
+  floor: '#48bb78',
+  ceiling: '#63b3ed',
+  ceilingHeight: '#63b3ed',
+  upright: '#ffb020',
+  none: 'rgba(255,255,255,0.6)',
+};
+
+/** The edge last found under the reticle, with where the camera was. */
+interface LiveEdge {
+  edge: ImageEdge;
+  place: ArPlace;
+  placed: PlacedEdge;
+}
+
+export async function showEdgeTest(app: HTMLElement) {
+  app.innerHTML = frame(
+    'settings',
+    `${topBar({ back: { href: href({ name: 'settings' }), label: t('settings.title') } })}
+    <header class="page-head"><h1>${t('edgeTest.title')}</h1></header>
+    <main class="content">
+      <p class="muted">${t('edgeTest.intro')}</p>
+      <div class="card" data-role="support">${loadingLine(t('arTest.checking'), 'muted')}</div>
+      <div data-role="result"></div>
+      <div id="edge-overlay" class="ar-overlay" hidden>
+        <canvas class="edge-live" aria-hidden="true"></canvas>
+        <canvas class="edge-map" aria-hidden="true"></canvas>
+        <div class="ar-reticle" aria-hidden="true"></div>
+        <p class="ar-step" data-role="step" aria-live="polite"></p>
+        <p data-role="live"></p>
+        <p class="small" data-role="need"></p>
+        <p class="small" data-role="last"></p>
+        <div class="actions-row">
+          <button class="primary" data-act="mark">${t('edgeTest.mark')}</button>
+          <button class="secondary" data-act="undo" disabled>${t('edgeTest.undo')}</button>
+          <button class="secondary" data-act="stop">${t('arTest.stop')}</button>
+        </div>
+      </div>
+    </main>`,
+  );
+  const support = $(app, '[data-role=support]');
+  if (!(await ArSession.supported())) {
+    support.innerHTML = `<p>${t('arTest.unsupported')}</p>`;
+    return;
+  }
+  support.innerHTML = `<p>${t('edgeTest.prep')}</p>
+    <ol class="ar-prep">${PREP_STEPS.map((key) => `<li>${t(key)}</li>`).join('')}</ol>
+    <button class="primary" data-act="start">${t('arTest.start')}</button>`;
+  $(app, '[data-act=start]').addEventListener('click', (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    void withBusy(button, t('arTest.starting'), async () => {
+      try {
+        const { room, floorY } = await runTest(app);
+        showResult($(app, '[data-role=result]'), room, floorY);
+      } catch (error) {
+        console.error('Edge test failed', error);
+        $(app, '#edge-overlay').hidden = true;
+        toast(t('arTest.failed'), true);
+      }
+    });
+  });
+}
+
+/** Runs one session until the user finishes it. */
+async function runTest(app: HTMLElement): Promise<{ room: EdgeRoom; floorY: number | null }> {
+  const overlay = $(app, '#edge-overlay');
+  const stepLine = $(app, '[data-role=step]');
+  const liveLine = $(app, '[data-role=live]');
+  const needLine = $(app, '[data-role=need]');
+  const last = $(app, '[data-role=last]');
+  const markButton = $<HTMLButtonElement>(app, '[data-act=mark]');
+  const undoButton = $<HTMLButtonElement>(app, '[data-act=undo]');
+  const liveCanvas = $<HTMLCanvasElement>(app, '.edge-live');
+  const mapCanvas = $<HTMLCanvasElement>(app, '.edge-map');
+  overlay.hidden = false;
+  const ar = await ArSession.start(overlay);
+  ar.trackSurfaces();
+  const level = new FloorLevel();
+  let room = emptyRoom();
+  const history: EdgeRoom[] = [];
+  let live: LiveEdge | null = null;
+  let searching = false;
+  let searched = 0;
+
+  const outline = () => roomOutline(room);
+  const show = () => {
+    const known = outline();
+    stepLine.textContent = t(`edgeTest.next.${edgeNext(level.height() !== null, known)}`);
+    needLine.textContent = needText(known);
+    liveLine.textContent = live ? liveText(live.placed) : t('edgeTest.live.searching');
+    markButton.disabled = !live || live.placed.kind === 'none';
+    undoButton.disabled = !history.length;
+  };
+
+  /** What a mark did: kept under the step (a toast goes away), and as a toast. */
+  const tell = (text: string, isError = false) => {
+    last.textContent = text;
+    last.classList.toggle('error-text', isError);
+    toast(text, isError);
+  };
+
+  /** Looks for the edge near a point of the picture (shares; the reticle by default). */
+  const search = async (at: [number, number] = [0.5, 0.5]): Promise<LiveEdge | null> => {
+    const floorY = level.height();
+    if (floorY === null) return null;
+    const shot = await ar.grab(SEARCH_SIZE);
+    const edge = findEdge(toGrey(shot.pixels, shot.width, shot.height), at);
+    return edge ? { edge, place: shot.place, placed: placeEdge(shot.place, edge, floorY, room) } : null;
+  };
+
+  const mark = (found: LiveEdge | null) => {
+    if (!found) return tell(t('edgeTest.nothing'), true);
+    const { placed, place } = found;
+    if (placed.kind === 'none') return tell(liveText(placed), true);
+    const before = room;
+    const camera: [number, number] = [place.view[12], place.view[14]];
+    const after = addEdge(room, placed, camera);
+    if (after === before) return;
+    history.push(before);
+    room = after;
+    if (placed.kind === 'upright') tell(t('edgeTest.marked.upright'));
+    else if (placed.kind === 'ceilingHeight') tell(t('edgeTest.marked.height', { m: meters(placed.heightM) }));
+    else if (room.walls.length > before.walls.length) tell(t('edgeTest.marked.wall', { n: room.walls.length }));
+    else tell(t('edgeTest.marked.same'));
+    show();
+  };
+
+  ar.onFrame = () => {
+    const place = ar.now?.place;
+    if (place) level.add(ar.surfaceHits, place.view[13]);
+    draw(liveCanvas, place ?? null, live, room, outline(), level.height());
+    drawMap(mapCanvas, outline(), room, place ?? null);
+    const now = performance.now();
+    if (searching || now - searched < SEARCH_MS) return;
+    searched = now;
+    searching = true;
+    void search()
+      .then((found) => {
+        live = found;
+      })
+      .catch((error: unknown) => console.error('The edge search failed', error))
+      .finally(() => {
+        searching = false;
+        show();
+      });
+  };
+  show();
+
+  markButton.addEventListener('click', () => mark(live));
+  undoButton.addEventListener('click', () => {
+    const previous = history.pop();
+    if (!previous) return;
+    room = previous;
+    tell(t('edgeTest.undone'));
+    show();
+  });
+  // A tap on the camera picture looks for the edge there and marks it.
+  overlay.addEventListener('click', (event) => {
+    if ((event.target as HTMLElement).closest('button, .actions-row')) return;
+    const at: [number, number] = [event.clientX / innerWidth, event.clientY / innerHeight];
+    void search(at)
+      .then((found) => {
+        if (level.height() === null) return tell(t('edgeTest.next.floor'), true);
+        if (found) live = found;
+        mark(found);
+      })
+      .catch((error: unknown) => {
+        console.error('The edge search failed', error);
+        tell(t('edgeTest.nothing'), true);
+      });
+  });
+  $(app, '[data-act=stop]').addEventListener('click', () => ar.end(), { once: true });
+  await ar.ended;
+  overlay.hidden = true;
+  return { room, floorY: level.height() };
+}
+
+/** Meters with two decimals. */
+const meters = (m: number) => m.toFixed(2);
+
+/** What the edge under the reticle is. */
+function liveText(placed: PlacedEdge): string {
+  if (placed.kind === 'none') return t(`edgeTest.live.${placed.reason}`);
+  if (placed.kind === 'ceilingHeight') return t('edgeTest.live.ceilingHeight', { m: meters(placed.heightM) });
+  return t(`edgeTest.live.${placed.kind}`);
+}
+
+/** The marks still needed for the room, or what it has when nothing is missing. */
+function needText(known: EdgeOutline): string {
+  const walls = known.missingWalls;
+  const height = known.heightM === null;
+  if (walls > 0) {
+    const key = walls === 1 ? 'wall' : 'walls';
+    return t(`edgeTest.left.${key}${height ? 'Height' : ''}`, { n: walls });
+  }
+  if (!known.corners) return t('edgeTest.left.open');
+  if (height) return t('edgeTest.left.height');
+  const seen = known.corners.filter((c) => c.seen).length;
+  return t('edgeTest.left.none', { corners: known.corners.length, seen, computed: known.corners.length - seen });
+}
+
+/** The edge under the reticle and the room found so far, drawn over the camera picture. */
+function draw(
+  canvas: HTMLCanvasElement,
+  place: ArPlace | null,
+  live: LiveEdge | null,
+  room: EdgeRoom,
+  known: EdgeOutline,
+  floorY: number | null,
+) {
+  const ratio = devicePixelRatio || 1;
+  const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
+  if (!w || !h) return;
+  if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, w, h);
+  const stroke = (
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    color: string,
+    width: number,
+    dash: number[] = [],
+  ) => {
+    g.setLineDash(dash.map((d) => d * ratio));
+    g.strokeStyle = color;
+    g.lineWidth = width * ratio;
+    g.beginPath();
+    g.moveTo(a.x * w, a.y * h);
+    g.lineTo(b.x * w, b.y * h);
+    g.stroke();
+  };
+  if (place && floorY !== null) {
+    const line = (a: Vec3, b: Vec3, color: string, width: number, dash: number[] = []) => {
+      const seg = segmentOnScreen(place, a, b);
+      if (seg) stroke(seg[0], seg[1], color, width, dash);
+    };
+    const top = known.heightM;
+    if (known.corners) {
+      // The room closed: its outline on the floor, its corners as posts (dashed where computed).
+      const corners = known.corners;
+      corners.forEach((c, i) => {
+        const next = corners[(i + 1) % corners.length];
+        const p: Vec3 = [c.at[0], floorY, c.at[1]];
+        const q: Vec3 = [next.at[0], floorY, next.at[1]];
+        line(p, q, '#48bb78', 3);
+        line(p, [p[0], floorY + (top ?? 1), p[2]], '#ffb020', 3, c.seen ? [] : [8, 6]);
+        if (top !== null) line([p[0], floorY + top, p[2]], [q[0], floorY + top, q[2]], '#63b3ed', 2);
+      });
+    } else {
+      // The walls marked so far: the pieces aimed at, on the floor.
+      for (const wall of room.walls) {
+        const along: [number, number] = [-wall.line.normal[1], wall.line.normal[0]];
+        const s = wall.ends.map((e) => (e[0] - wall.line.at[0]) * along[0] + (e[1] - wall.line.at[1]) * along[1]);
+        const [s0, s1] = [Math.min(...s) - 0.5, Math.max(...s) + 0.5];
+        const at = (k: number): Vec3 => [wall.line.at[0] + k * along[0], floorY, wall.line.at[1] + k * along[1]];
+        line(at(s0), at(s1), '#48bb78', 3);
+      }
+    }
+  }
+  if (live)
+    stroke(
+      pointOf(live.edge.a),
+      pointOf(live.edge.b),
+      COLORS[live.placed.kind],
+      5,
+      live.placed.kind === 'none' ? [6, 6] : [],
+    );
+}
+
+const pointOf = (p: readonly [number, number]) => ({ x: p[0], y: p[1] });
+
+/** The room from above: the walls marked, the corners (hollow where computed) and the phone. */
+function drawMap(canvas: HTMLCanvasElement, known: EdgeOutline, room: EdgeRoom, place: ArPlace | null) {
+  const ratio = devicePixelRatio || 1;
+  const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
+  if (!w || !h) return;
+  if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+  const g = canvas.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, w, h);
+  const points = [
+    ...room.walls.flatMap((wall) => wall.ends),
+    ...(known.corners ?? []).map((c) => c.at),
+    ...(place ? [[place.view[12], place.view[14]] as [number, number]] : []),
+  ];
+  if (!points.length) return;
+  const pad = 12 * ratio;
+  const xs = points.map((p) => p[0]);
+  const zs = points.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const scale = Math.min((w - 2 * pad) / Math.max(x1 - x0, 2), (h - 2 * pad) / Math.max(z1 - z0, 2));
+  const at = (p: readonly number[]): [number, number] => [
+    w / 2 + (p[0] - (x0 + x1) / 2) * scale,
+    h / 2 + (p[1] - (z0 + z1) / 2) * scale,
+  ];
+  g.lineWidth = 2 * ratio;
+  if (known.corners) {
+    g.strokeStyle = '#48bb78';
+    g.beginPath();
+    known.corners.forEach((c, i) => (i ? g.lineTo(...at(c.at)) : g.moveTo(...at(c.at))));
+    g.closePath();
+    g.stroke();
+    for (const c of known.corners) {
+      g.beginPath();
+      g.arc(...at(c.at), 4 * ratio, 0, 2 * Math.PI);
+      g.fillStyle = '#ffb020';
+      g.strokeStyle = '#ffb020';
+      if (c.seen) g.fill();
+      else g.stroke();
+    }
+  } else {
+    g.strokeStyle = '#48bb78';
+    for (const wall of room.walls) {
+      const along: [number, number] = [-wall.line.normal[1], wall.line.normal[0]];
+      const s = wall.ends.map((e) => (e[0] - wall.line.at[0]) * along[0] + (e[1] - wall.line.at[1]) * along[1]);
+      const ends = [Math.min(...s) - 0.5, Math.max(...s) + 0.5].map((k) => [
+        wall.line.at[0] + k * along[0],
+        wall.line.at[1] + k * along[1],
+      ]);
+      g.beginPath();
+      g.moveTo(...at(ends[0]));
+      g.lineTo(...at(ends[1]));
+      g.stroke();
+    }
+  }
+  if (place) {
+    g.beginPath();
+    g.arc(...at([place.view[12], place.view[14]]), 4 * ratio, 0, 2 * Math.PI);
+    g.fillStyle = '#fff';
+    g.fill();
+  }
+}
+
+/** What the test found: the corners (seen or computed) and the sides between them, to copy. */
+function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null) {
+  const known = roomOutline(room);
+  const corners = known.corners;
+  const sides = corners
+    ? corners.map((c, i) => {
+        const next = corners[(i + 1) % corners.length];
+        return Math.hypot(next.at[0] - c.at[0], next.at[1] - c.at[1]);
+      })
+    : [];
+  const report = JSON.stringify({
+    floorY,
+    walls: room.walls.map((wall) => ({ ...wall.line, ends: wall.ends, fromCeiling: wall.fromCeiling })),
+    uprights: room.uprights,
+    heights: room.heights,
+    corners,
+    sides,
+  });
+  const body = corners
+    ? `<p>${t('edgeTest.result.closed', { corners: corners.length })}</p>
+       <ol>${sides
+         .map(
+           (m, i) =>
+             `<li>${t('edgeTest.result.side', { m: meters(m) })} · ${t(
+               corners[i].seen ? 'edgeTest.corner.seen' : 'edgeTest.corner.computed',
+             )}</li>`,
+         )
+         .join('')}</ol>
+       ${known.heightM !== null ? `<p>${t('edgeTest.result.height', { m: meters(known.heightM) })}</p>` : ''}
+       <p class="muted small">${t('edgeTest.result.estimated')}</p>`
+    : `<p>${needText(known)}</p>`;
+  host.innerHTML = `
+    <section class="group">
+      <h2 class="section-label">${t('edgeTest.result.title')}</h2>
+      <div class="card">
+        ${body}
+        <button class="secondary" data-act="copy">${t('arTest.copy')}</button>
+      </div>
+    </section>`;
+  $(host, '[data-act=copy]').addEventListener('click', () => {
+    void navigator.clipboard.writeText(report).then(
+      () => toast(t('arTest.copied')),
+      () => toast(t('arTest.copyFailed'), true),
+    );
+  });
+}

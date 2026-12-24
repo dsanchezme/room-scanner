@@ -1970,3 +1970,24 @@ progress {
   display: grid;
   gap: 12px;
 }
+
+/* ---------- Live room edges test (`views/edge-test.ts`) ---------- */
+/* The edge under the reticle and the room found, over the whole camera picture. */
+.edge-live {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* The room from above, top right. */
+.edge-map {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top));
+  right: 12px;
+  width: 120px;
+  height: 120px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}

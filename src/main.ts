@@ -25,6 +25,7 @@ import { showFloor } from './views/floor';
 import { openFloorDraw } from './views/floor-draw';
 import { openPlanDraw } from './views/plan-draw';
 import { showArTest } from './views/ar-test';
+import { showEdgeTest } from './views/edge-test';
 import { showPhotoDepthTest } from './views/photo-depth-test';
 import { showPc } from './views/pc';
 import { startAutoMode } from './views/pc-runner';
@@ -111,6 +112,8 @@ async function drawRoute() {
       return showArTest(app);
     case 'photoDepthTest':
       return showPhotoDepthTest(app);
+    case 'edgeTest':
+      return showEdgeTest(app);
     case 'capture': {
       const room = await getRoom(current.id);
       if (room) return openCapture(app, room, () => (location.hash = href({ name: 'space', id: current.id })));
