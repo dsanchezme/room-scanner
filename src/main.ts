@@ -33,6 +33,7 @@ import { startAutoMode } from './views/pc-runner';
 import { pcRuns, type PcRunTracker } from './pc-queue';
 import { phoneRuns } from './phone-run';
 import { uploads } from './uploads';
+import { autoSaveAfterCapture, startAutoSave } from './views/auto-save';
 import { startAutoSync, subscribeSync } from './views/sync-runner';
 
 /**
@@ -53,6 +54,7 @@ const updateSW = registerSW({
 mountUploadStatus();
 startAutoMode();
 startAutoSync();
+startAutoSave();
 
 /** Resolves once no processing run is active (a reload would stop or lose track of it). */
 function waitForRuns(runs: PcRunTracker): Promise<void> {
@@ -119,7 +121,13 @@ async function drawRoute() {
       return showMultiViewTest(app);
     case 'capture': {
       const room = await getRoom(current.id);
-      if (room) return openCapture(app, room, () => (location.hash = href({ name: 'space', id: current.id })));
+      if (room) {
+        const ended = await autoSaveAfterCapture(room.id);
+        return openCapture(app, room, () => {
+          location.hash = href({ name: 'space', id: current.id });
+          void ended().catch((error) => console.error('Saving the capture failed', error));
+        });
+      }
       location.hash = href({ name: 'projects' });
       return;
     }

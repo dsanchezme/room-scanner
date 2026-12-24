@@ -11,6 +11,7 @@ import { uploads, type UploadState } from '../uploads';
 import { phoneRuns } from '../phone-run';
 import { pcRuns } from '../pc-queue';
 import { activityRoute, backgroundActivity, type Activity } from '../activity';
+import { pendingUpload } from './pending-saves';
 import { subscribeSync } from './sync-runner';
 
 /**
@@ -26,6 +27,7 @@ import { subscribeSync } from './sync-runner';
  */
 export function startDriveUpload(room: Room): Promise<boolean> | false {
   return uploads.start(room.id, room.name, async (report) => {
+    const saved = pendingUpload(room.id);
     await organizeDrive().catch((error) => console.error('Organizing Drive failed', error));
     const folder = driveFolderOf(room, await getProject(room.projectId));
     const file = await buildRoomZip(room);
@@ -33,6 +35,7 @@ export function startDriveUpload(room: Room): Promise<boolean> | false {
       report.progress(sentBytes, totalBytes),
     );
     await markDriveSaved(room.id);
+    saved();
   });
 }
 

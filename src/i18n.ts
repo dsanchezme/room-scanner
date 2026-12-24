@@ -406,6 +406,10 @@ const es = {
   'space.photos.none': 'No se encontraron fotos de este espacio en tu Drive.',
   'space.photos.failed': 'No se pudieron descargar las fotos. Revisa la conexión e intenta de nuevo.',
 
+  'autoSave.title': 'Guardar las capturas en Drive al terminar',
+  'autoSave.hint':
+    'Al terminar una captura, sus fotos se suben solas a tu Drive para tenerlas en el PC. Usa la conexión que haya, también los datos móviles. Deja la app abierta mientras sube.',
+  'autoSave.waiting': 'La captura se subirá a Drive cuando toques Sincronizar en Proyectos.',
   'sync.title': 'Proyectos en todos tus dispositivos',
   'sync.now': 'Sincronizar',
   'sync.signIn': 'Conectar Google',
@@ -444,6 +448,19 @@ const es = {
   'multiView.download':
     'El modelo se descarga de Hugging Face, que ve la dirección IP de este computador, como cualquier sitio web. Queda guardado en este navegador hasta que lo borres.',
   'multiView.file': 'Elegir la captura del cuarto (.zip)',
+  'multiView.watch.title': 'Recibir del teléfono',
+  'multiView.watch.hint':
+    'Baja de tu Google Drive la captura más nueva y la mide; después espera las siguientes mientras esta página siga abierta. En el teléfono, activa «Guardar las capturas en Drive al terminar» en Ajustes, con la misma cuenta.',
+  'multiView.watch.start': 'Conectar y esperar',
+  'multiView.watch.stop': 'Dejar de esperar',
+  'multiView.watch.connecting': 'Conectando con Google…',
+  'multiView.watch.looking': 'Buscando capturas en tu Drive…',
+  'multiView.watch.waiting': 'Esperando una captura del teléfono…',
+  'multiView.watch.offline': 'No se pudo leer tu Drive. Se intenta de nuevo en unos segundos…',
+  'multiView.watch.downloading': 'Bajando {name} ({size})…',
+  'multiView.watch.received': 'Llegó {name}.',
+  'multiView.watch.expired': 'El permiso de Google venció. Conéctate otra vez para seguir recibiendo capturas.',
+  'multiView.watch.failed': 'No se pudo conectar con Google. Intenta de nuevo.',
   'multiView.reading': 'Leyendo la captura…',
   'multiView.found': 'Fotos con posición: {photos}. Sin usar: {skipped}.',
   'multiView.tape': '{side} con cinta (cm)',
@@ -1666,6 +1683,10 @@ const en: Record<MessageKey, string> = {
   'space.photos.none': 'No photos of this space were found in your Drive.',
   'space.photos.failed': 'Could not download the photos. Check the connection and try again.',
 
+  'autoSave.title': 'Save captures to Drive when they end',
+  'autoSave.hint':
+    'When a capture ends, its photos go to your Drive by themselves, ready for the PC. It uses whatever connection there is, mobile data included. Keep the app open while it uploads.',
+  'autoSave.waiting': 'The capture will go to Drive when you tap Sync in Projects.',
   'sync.title': 'Projects on all your devices',
   'sync.now': 'Sync',
   'sync.signIn': 'Connect Google',
@@ -1700,6 +1721,19 @@ const en: Record<MessageKey, string> = {
   'multiView.download':
     'The model is downloaded from Hugging Face, which sees the IP address of this computer, as any website does. It is kept in this browser until you delete it.',
   'multiView.file': 'Choose the room capture (.zip)',
+  'multiView.watch.title': 'Receive from the phone',
+  'multiView.watch.hint':
+    'Downloads the newest capture from your Google Drive and measures it, then waits for the next ones while this page stays open. On the phone, turn on "Save captures to Drive when they end" in Settings, with the same account.',
+  'multiView.watch.start': 'Connect and wait',
+  'multiView.watch.stop': 'Stop waiting',
+  'multiView.watch.connecting': 'Connecting to Google…',
+  'multiView.watch.looking': 'Looking for captures in your Drive…',
+  'multiView.watch.waiting': 'Waiting for a capture from the phone…',
+  'multiView.watch.offline': 'Could not read your Drive. Trying again in a few seconds…',
+  'multiView.watch.downloading': 'Downloading {name} ({size})…',
+  'multiView.watch.received': '{name} arrived.',
+  'multiView.watch.expired': "Google's permission ran out. Connect again to keep receiving captures.",
+  'multiView.watch.failed': 'Could not connect to Google. Try again.',
   'multiView.reading': 'Reading the capture…',
   'multiView.found': 'Photos with a position: {photos}. Not used: {skipped}.',
   'multiView.tape': '{side} by tape (cm)',
