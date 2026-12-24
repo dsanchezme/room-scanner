@@ -4,6 +4,9 @@ import { DepthModel, MODEL_BYTES } from '../depth-model';
 import {
   checkWalls,
   creaseHeight,
+  EDGE_TOUCH,
+  edgeTouch,
+  fitTouchOffset,
   FloorLevel,
   FLOOR_LINE,
   floorPoint,
@@ -11,8 +14,10 @@ import {
   footWall,
   lineDistance,
   tapeWall,
+  touchWall,
   wallFromFloor,
   wallTestStep,
+  type EdgeTouch,
   type FloorLine,
   type FloorWall,
   type FootCrease,
@@ -37,7 +42,9 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
  * high up the wall the creases were. The same wall is also marked by hand: two points of its foot
  * with the reticle on ARCore's floor (no model), checked against the same tape, to compare both
  * ways. How high the phone was is shown too: held low, the floor is seen nearly edgewise and
- * small errors grow. Nothing is sent; the last test is kept on this phone only
+ * small errors grow. And the wall is touched with the phone's edge, twice (`edgeTouch`): the camera
+ * looks along the wall, so only where ARCore puts the phone counts, and the tape fits how far the
+ * camera is from that edge. Nothing is sent; the last test is kept on this phone only
  * (`localStorage`), to see it again, until the user clears it. Thin.
  */
 
@@ -46,7 +53,13 @@ const SHOW_MS = 300;
 /** Where the last test is kept on this phone. */
 const LAST_KEY = 'roomScanner.lastWallTest';
 /** The steps shown before the test starts. */
-const PREP_STEPS = ['wallTest.prep.1', 'wallTest.prep.2', 'wallTest.prep.3', 'wallTest.prep.4'] as const;
+const PREP_STEPS = [
+  'wallTest.prep.1',
+  'wallTest.prep.2',
+  'wallTest.prep.3',
+  'wallTest.prep.4',
+  'wallTest.prep.5',
+] as const;
 
 /** One wall measurement: the wall found from its foot, and the photo's own depth for the record. */
 interface WallMeasure {
@@ -66,6 +79,13 @@ interface FootTaken {
   line: FloorLine;
   /** How high above the floor the phone was at each point (meters). */
   phoneM: [number, number];
+}
+
+/** A wall touched twice with the phone's edge, and the camera-to-edge offset its line was drawn with. */
+interface TouchTaken {
+  touches: [EdgeTouch, EdgeTouch];
+  offsetM: number;
+  line: FloorLine;
 }
 
 /** A tape mark and the floor height it was taken on. */
@@ -94,6 +114,7 @@ interface Outcome {
   tape: TapeTaken[];
   walls: WallMeasure[];
   feet: FootTaken[];
+  touches: TouchTaken[];
   misses: Miss[];
   shots: Shot[];
 }
@@ -118,6 +139,7 @@ export async function showPhotoDepthTest(app: HTMLElement) {
         <div class="actions-row">
           <button class="primary" data-act="tape" hidden></button>
           <button class="primary" data-act="foot" hidden></button>
+          <button class="primary" data-act="touch" hidden></button>
           <button class="primary" data-act="wall" hidden>${t('wallTest.wall')}</button>
           <button class="secondary" data-act="stop">${t('arTest.stop')}</button>
         </div>
@@ -201,13 +223,16 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
   const tapeButton = $<HTMLButtonElement>(app, '[data-act=tape]');
   const wallButton = $<HTMLButtonElement>(app, '[data-act=wall]');
   const footButton = $<HTMLButtonElement>(app, '[data-act=foot]');
+  const touchButton = $<HTMLButtonElement>(app, '[data-act=touch]');
   overlay.hidden = false;
   const ar = await ArSession.start(overlay);
   ar.trackSurfaces();
-  const outcome: Outcome = { skirtingM, tape: [], walls: [], feet: [], misses: [], shots: [] };
+  const outcome: Outcome = { skirtingM, tape: [], walls: [], feet: [], touches: [], misses: [], shots: [] };
   let busy = false;
   /** The first point of a wall's foot, while the second is awaited. */
   let firstFoot: { point: [number, number]; phoneM: number } | null = null;
+  /** The first touch of a wall with the phone's edge, while the second is awaited. */
+  let firstTouch: EdgeTouch | null = null;
   let shown = 0;
   // The floor seen during the whole session, not only in the measured frame: its height is ARCore's best.
   const level = new FloorLevel();
@@ -225,6 +250,8 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
       walls: outcome.walls.length,
       feet: outcome.feet.length,
       footPending: firstFoot !== null,
+      touches: outcome.touches.length,
+      touchPending: firstTouch !== null,
       busy,
     });
     stepLine.textContent = t(step.key, step.values);
@@ -233,6 +260,8 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
     wallButton.hidden = !step.canWall;
     footButton.hidden = !step.canFoot;
     footButton.textContent = t(firstFoot ? 'wallTest.footSecond' : 'wallTest.foot');
+    touchButton.hidden = !step.canTouch;
+    touchButton.textContent = t(firstTouch ? 'wallTest.touchSecond' : 'wallTest.touch');
   };
   show();
   ar.onFrame = () => {
@@ -307,6 +336,35 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
         mark
           ? t('wallTest.footTape', { n, meters: mark.meters, cm: cm(lineDistance(line, mark.point)) })
           : t('wallTest.footSaved', { n }),
+      );
+    }),
+  );
+
+  // Two touches of the wall with the phone's right edge (the camera's side), the camera looking along it.
+  touchButton.addEventListener('click', () =>
+    step(async () => {
+      const place = ar.now?.place;
+      if (!place) return tell(t('wallTest.touchLost'), true);
+      const touch = edgeTouch(place);
+      if (!touch) return tell(t('wallTest.touchUpright'), true);
+      if (!firstTouch) {
+        firstTouch = touch;
+        return tell(t('wallTest.touchFirst', { cm: footGapCm }));
+      }
+      const offsetM = EDGE_TOUCH.offsetM;
+      const line = touchWall(firstTouch, touch, offsetM);
+      if (!line) {
+        const gap = Math.hypot(touch.camera[0] - firstTouch.camera[0], touch.camera[1] - firstTouch.camera[1]);
+        return tell(t('wallTest.footTooClose', { cm: cm(gap), min: footGapCm }), true);
+      }
+      outcome.touches.push({ touches: [firstTouch, touch], offsetM, line });
+      firstTouch = null;
+      const n = outcome.touches.length;
+      const mark = outcome.tape[0];
+      tell(
+        mark
+          ? t('wallTest.touchTape', { n, meters: mark.meters, cm: cm(lineDistance(line, mark.point)) })
+          : t('wallTest.touchSaved', { n }),
       );
     }),
   );
@@ -406,10 +464,10 @@ function drawShot(canvas: HTMLCanvasElement, pixels: Uint8ClampedArray, foot: re
   }
 }
 
-/** A test kept on this phone (those kept before the reticle was added have no `feet`). */
+/** A test kept on this phone (those kept before the reticle or the edge were added have no `feet` or `touches`). */
 interface Kept {
   savedAt: string;
-  outcome: Omit<Outcome, 'feet'> & { feet?: FootTaken[] };
+  outcome: Omit<Outcome, 'feet' | 'touches'> & { feet?: FootTaken[]; touches?: TouchTaken[] };
 }
 
 /** Keeps the test on this phone, to see it again (the photos too: they never leave it). */
@@ -438,7 +496,11 @@ function showSaved(app: HTMLElement) {
   const host = $(app, '[data-role=saved]');
   const saved = readKept();
   if (!saved?.outcome) return;
-  showResult(host, { ...saved.outcome, feet: saved.outcome.feet ?? [] }, new Date(saved.savedAt));
+  showResult(
+    host,
+    { ...saved.outcome, feet: saved.outcome.feet ?? [], touches: saved.outcome.touches ?? [] },
+    new Date(saved.savedAt),
+  );
   host
     .querySelector('.card')
     ?.insertAdjacentHTML('beforeend', `<button class="ghost" data-act="forget">${t('wallTest.forget')}</button>`);
@@ -470,7 +532,16 @@ const errorList = (errors: readonly number[], tape: readonly TapeMark[]) =>
 
 /** The results of a test, just run (`savedAt` null) or kept from an earlier one. */
 function showResult(host: HTMLElement, outcome: Outcome, savedAt: Date | null) {
-  const { skirtingM, tape, walls, feet, misses, shots } = outcome;
+  const { skirtingM, tape, walls, feet, touches, misses, shots } = outcome;
+  const touchCheck = checkWalls(
+    touches.map((w) => w.line),
+    tape,
+  );
+  // The camera-to-edge offset the tape gives, and how the walls come out with it.
+  const touchFit = fitTouchOffset(
+    touches.map((w) => w.touches),
+    tape,
+  );
   const footCheck = checkWalls(
     feet.map((f) => f.line),
     tape,
@@ -506,6 +577,9 @@ function showResult(host: HTMLElement, outcome: Outcome, savedAt: Date | null) {
       dotsM,
       feet,
       footCheck,
+      touches,
+      touchCheck,
+      touchFit,
       userAgent: navigator.userAgent,
     },
     null,
@@ -557,6 +631,25 @@ function showResult(host: HTMLElement, outcome: Outcome, savedAt: Date | null) {
       <ol class="depth-marks">${footRows}</ol>${paragraphs([spreadLine(footCheck, feet.length)])}
       <p><strong>${t(`wallTest.verdict.${footCheck.verdict}`)}</strong></p>`
     : '';
+  const touchRows = touches
+    .map((wall, i) => {
+      const errors = tape.length ? errorList(touchCheck.errors[i], tape) : t('wallTest.noTape');
+      const [a, b] = wall.touches;
+      const gap = t('wallTest.touchGap', { cm: cm(Math.hypot(b.camera[0] - a.camera[0], b.camera[1] - a.camera[1])) });
+      return `<li><p><strong>${t('wallTest.result.foot', { n: i + 1 })}</strong>
+        <span class="muted small">${errors} · ${gap}</span></p></li>`;
+    })
+    .join('');
+  const offsetUsed = touches.length ? touches[0].offsetM : EDGE_TOUCH.offsetM;
+  const touchSection = touches.length
+    ? `<h3 class="wall-way">${t('wallTest.result.touches')}</h3>
+      <p class="muted small">${t('wallTest.touchOffset', { cm: cm(offsetUsed) })}</p>
+      <ol class="depth-marks">${touchRows}</ol>${paragraphs([
+        spreadLine(touchCheck, touches.length),
+        touchFit ? t('wallTest.touchFit', { cm: cm(touchFit.offsetM), worst: cm(touchFit.worstM) }) : null,
+      ])}
+      <p><strong>${t(`wallTest.verdict.${touchCheck.verdict}`)}</strong></p>`
+    : '';
   const title = savedAt ? t('wallTest.saved', { date: savedAt.toLocaleString(getLocale()) }) : t('arTest.result.title');
   const skirtingVerdict = skirtingCheck
     ? `<p>${t('wallTest.verdict.skirting', { cm: cm(skirtingM!), verdict: t(`wallTest.verdict.${skirtingCheck.verdict}`) })}</p>`
@@ -574,7 +667,11 @@ function showResult(host: HTMLElement, outcome: Outcome, savedAt: Date | null) {
     <section class="group">
       <h2 class="section-label">${title}</h2>
       <div class="card">
-        ${footSection || photoSection ? footSection + photoSection : `<p>${t('wallTest.noWalls')}</p>`}
+        ${
+          footSection || touchSection || photoSection
+            ? footSection + touchSection + photoSection
+            : `<p>${t('wallTest.noWalls')}</p>`
+        }
         <button class="secondary" data-act="copy">${t('arTest.copy')}</button>
       </div>
     </section>`;

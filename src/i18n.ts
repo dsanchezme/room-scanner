@@ -479,9 +479,9 @@ const es = {
   'edgeTest.result.estimated': 'Medidas ESTIMADAS con realidad aumentada; la cinta siempre manda.',
   'edgeTest.corner.seen': 'esquina vista',
   'edgeTest.corner.computed': 'esquina calculada',
-  'wallTest.title': 'Prueba de paredes: con la mira y con fotos',
+  'wallTest.title': 'Prueba de paredes: mira, canto del teléfono y fotos',
   'wallTest.intro':
-    'Esta prueba mide una pared de dos formas, en la línea donde toca el piso: marcando dos puntos de esa línea con la mira, y con una foto que analiza un modelo de profundidad. Compara cada forma con una cinta puesta en el suelo y consigo misma, medida desde varios lugares. Sirve para los teléfonos cuya realidad aumentada no da profundidad. No se envía nada; la última prueba, con sus fotos, queda guardada solo en este teléfono para volver a verla.',
+    'Esta prueba mide una pared de tres formas: marcando con la mira dos puntos de la línea donde toca el piso, apoyando dos veces el canto del teléfono en la pared, y con una foto que analiza un modelo de profundidad. Compara cada forma con una cinta puesta en el suelo y consigo misma, medida desde varios lugares. Sirve para los teléfonos cuya realidad aumentada no da profundidad. No se envía nada; la última prueba, con sus fotos, queda guardada solo en este teléfono para volver a verla.',
   'wallTest.prep':
     'Necesitas una cinta métrica y una pared lisa con unos 3 metros libres al frente, sin muebles al pie. Extiende la cinta en el suelo, recta y perpendicular a la pared, con el cero tocando la pared. La pantalla te dirá en cada momento qué hacer.',
   'wallTest.prep.1':
@@ -491,7 +491,9 @@ const es = {
   'wallTest.prep.3':
     'Pon la mira del centro de la pantalla sobre la marca de 1 m de la cinta y toca Marcar 1 m. Haz lo mismo con 2 y 3 m. Da igual dónde estés parado.',
   'wallTest.prep.4':
-    'Luego mide la pared desde 4 lugares distintos, a entre 1 y 2 m de ella y con el teléfono a la altura del pecho, de las dos formas. Con la mira: ponla justo donde el piso toca la pared (abajo del guardaescoba, si hay) y toca Marcar el pie; luego otro punto del pie, a más de 30 cm, y toca Marcar el 2.º punto. Con foto: inclina el teléfono para que esa línea quede en la mitad de abajo de la imagen, quédate quieto y toca Medir con foto. Al final toca Terminar y Copiar resultados para compartirlos.',
+    'Luego mide la pared desde 4 lugares distintos, a entre 1 y 2 m de ella y con el teléfono a la altura del pecho, de las dos formas. Con la mira: ponla justo donde el piso toca la pared (abajo del guardaescoba, si hay) y toca Marcar el pie; luego otro punto del pie, a más de 30 cm, y toca Marcar el 2.º punto. Con foto: inclina el teléfono para que esa línea quede en la mitad de abajo de la imagen, quédate quieto y toca Medir con foto (opcional). Al final toca Terminar y Copiar resultados para compartirlos.',
+  'wallTest.prep.5':
+    'Con el canto del teléfono: con la pared a tu derecha, apoya en ella el costado derecho del teléfono (el del lado de la cámara, mirando la pantalla), vertical, con la cámara mirando a lo largo de la pared hacia el cuarto, sin que tu cuerpo la tape. Toca Apoyar aquí; luego apóyalo en otro punto de la pared, a más de 30 cm, y toca Apoyar el 2.º punto. Hazlo desde 4 lugares.',
   'wallTest.load': 'Preparar (descargar el modelo)',
   'wallTest.downloading': 'Descargando el modelo… {done} de {total} MB',
   'wallTest.preparing': 'Preparando el modelo…',
@@ -509,10 +511,26 @@ const es = {
   'wallTest.step.tape':
     'Pon la mira sobre la marca de {meters} m de la cinta, en el suelo, y toca Marcar {meters} m. Si no pusiste la cinta, puedes pasar directo a medir la pared.',
   'wallTest.step.wall':
-    'Ponte en otro lugar, a entre 1 y 2 m de la pared, con el teléfono a la altura del pecho. Con la mira ({feet} de {asked}): ponla donde el piso toca la pared y toca Marcar el pie. Con foto ({photos} de {asked}): deja esa línea en la mitad de abajo, quédate quieto y toca Medir con foto.',
+    'Con la mira ({feet} de {asked}): desde otro lugar, a 1–2 m de la pared y con el teléfono a la altura del pecho, ponla donde el piso toca la pared y toca Marcar el pie. Con el canto ({touches} de {asked}): apoya el costado derecho del teléfono en la pared, vertical, y toca Apoyar aquí. Con foto (opcional, llevas {photos}): toca Medir con foto.',
+  'wallTest.step.touchSecond':
+    'Ahora apoya el costado derecho del teléfono en otro punto de la pared, a más de 30 cm del primero, vertical y con la cámara mirando a lo largo de la pared, y toca Apoyar el 2.º punto.',
   'wallTest.step.footSecond':
     'Ahora pon la mira en otro punto donde el piso toca la pared, a más de 30 cm del primero, y toca Marcar el 2.º punto.',
-  'wallTest.step.done': 'Listo: {feet} con la mira y {photos} con foto. Puedes medir más o tocar Terminar.',
+  'wallTest.step.done':
+    'Listo: {feet} con la mira, {touches} con el canto y {photos} con foto. Puedes medir más o tocar Terminar.',
+  'wallTest.touch': 'Apoyar aquí',
+  'wallTest.touchSecond': 'Apoyar el 2.º punto',
+  'wallTest.touchLost':
+    'El teléfono perdió su ubicación: despega un poco el teléfono para que la cámara vea el cuarto e inténtalo de nuevo.',
+  'wallTest.touchUpright': 'Pon el teléfono vertical, con su costado derecho contra la pared, e inténtalo de nuevo.',
+  'wallTest.touchFirst': 'Primer apoyo guardado. Apóyalo en otro punto de la pared, a más de {cm} cm.',
+  'wallTest.touchTape': 'Pared con el canto {n}: la marca de {meters} m queda a {cm} cm de la pared',
+  'wallTest.touchSaved': 'Pared con el canto {n} guardada',
+  'wallTest.touchGap': 'apoyos a {cm} cm uno del otro',
+  'wallTest.touchOffset': 'Calculado con la cámara a {cm} cm del canto del teléfono.',
+  'wallTest.touchFit':
+    'Según la cinta, la cámara queda a {cm} cm del canto del teléfono; con eso, el peor error sería {worst} cm.',
+  'wallTest.result.touches': 'Con el canto del teléfono',
   'wallTest.footNoFloor':
     'La mira no apunta al suelo cerca (a menos de 5 m). Ponla donde el piso toca la pared e inténtalo de nuevo.',
   'wallTest.footFirst': 'Primer punto del pie guardado. Marca otro, a más de {cm} cm.',
@@ -553,7 +571,7 @@ const es = {
   'wallTest.seconds': 'El modelo tardó {seconds} s por foto, en promedio.',
   'wallTest.misses': 'Mediciones en las que no se encontró la pared: {n}.',
   'wallTest.noWalls':
-    'No mediste la pared: vuelve a hacer la prueba y, frente a una pared, toca Marcar el pie o Medir con foto.',
+    'No mediste la pared: vuelve a hacer la prueba y, frente a una pared, toca Marcar el pie, Apoyar aquí o Medir con foto.',
   'wallTest.verdict.good':
     'Buena: coincide con la cinta dentro de 2 cm y la pared se mueve menos de 2 cm entre mediciones. Sirve para medir paredes.',
   'wallTest.verdict.usable':
@@ -1633,9 +1651,9 @@ const en: Record<MessageKey, string> = {
   'edgeTest.result.estimated': 'Sizes ESTIMATED with augmented reality; the tape always wins.',
   'edgeTest.corner.seen': 'corner seen',
   'edgeTest.corner.computed': 'corner computed',
-  'wallTest.title': 'Wall test: with the reticle and with photos',
+  'wallTest.title': "Wall test: reticle, the phone's edge and photos",
   'wallTest.intro':
-    'This test measures a wall two ways, on the line where it meets the floor: by marking two points of that line with the reticle, and from a photo a depth model reads. It checks each way against a tape laid on the floor and against itself, measured from several spots. It is for phones whose augmented reality gives no depth. Nothing is sent; the last test, with its photos, is kept on this phone only, to see it again.',
+    "This test measures a wall three ways: by marking with the reticle two points of the line where it meets the floor, by laying the phone's edge against the wall twice, and from a photo a depth model reads. It checks each way against a tape laid on the floor and against itself, measured from several spots. It is for phones whose augmented reality gives no depth. Nothing is sent; the last test, with its photos, is kept on this phone only, to see it again.",
   'wallTest.prep':
     'You need a tape measure and a plain wall with about 3 meters clear in front of it and no furniture at its foot. Lay the tape on the floor, straight and square to the wall, with its zero touching the wall. The screen tells you what to do at each moment.',
   'wallTest.prep.1': 'Tap Prepare: the phone downloads the depth model (27 MB, only once; Wi-Fi is better).',
@@ -1644,7 +1662,9 @@ const en: Record<MessageKey, string> = {
   'wallTest.prep.3':
     "Put the screen's center reticle on the tape's 1 m mark and tap Mark 1 m. Do the same with 2 and 3 m. Where you stand does not matter.",
   'wallTest.prep.4':
-    'Then measure the wall from 4 different spots, between 1 and 2 m from it and with the phone at chest height, both ways. With the reticle: put it right where the floor meets the wall (below the skirting board, if there is one) and tap Mark the foot; then another point of the foot, more than 30 cm away, and tap Mark the 2nd point. With a photo: tilt the phone so that line is in the lower half of the picture, hold still and tap Measure with a photo. At the end tap Finish and Copy results to share them.',
+    'Then measure the wall from 4 different spots, between 1 and 2 m from it and with the phone at chest height, both ways. With the reticle: put it right where the floor meets the wall (below the skirting board, if there is one) and tap Mark the foot; then another point of the foot, more than 30 cm away, and tap Mark the 2nd point. With a photo: tilt the phone so that line is in the lower half of the picture, hold still and tap Measure with a photo (optional). At the end tap Finish and Copy results to share them.',
+  'wallTest.prep.5':
+    "With the phone's edge: with the wall on your right, lay the phone's right side against it (the camera's side, looking at the screen), upright, the camera looking along the wall into the room, without your body in its way. Tap Touch here; then lay it on another point of the wall, more than 30 cm away, and tap Touch the 2nd point. Do it from 4 spots.",
   'wallTest.load': 'Prepare (download the model)',
   'wallTest.downloading': 'Downloading the model… {done} of {total} MB',
   'wallTest.preparing': 'Preparing the model…',
@@ -1662,10 +1682,26 @@ const en: Record<MessageKey, string> = {
   'wallTest.step.tape':
     "Put the reticle on the tape's {meters} m mark on the floor and tap Mark {meters} m. If you did not lay the tape, you can go straight to measuring the wall.",
   'wallTest.step.wall':
-    'Move to another spot between 1 and 2 m from the wall, with the phone at chest height. With the reticle ({feet} of {asked}): put it where the floor meets the wall and tap Mark the foot. With a photo ({photos} of {asked}): keep that line in the lower half, hold still and tap Measure with a photo.',
+    "With the reticle ({feet} of {asked}): from another spot, 1–2 m from the wall and with the phone at chest height, put it where the floor meets the wall and tap Mark the foot. With the edge ({touches} of {asked}): lay the phone's right side against the wall, upright, and tap Touch here. With a photo (optional, {photos} so far): tap Measure with a photo.",
+  'wallTest.step.touchSecond':
+    "Now lay the phone's right side on another point of the wall, more than 30 cm from the first, upright and with the camera looking along the wall, and tap Touch the 2nd point.",
   'wallTest.step.footSecond':
     'Now put the reticle on another point where the floor meets the wall, more than 30 cm from the first, and tap Mark the 2nd point.',
-  'wallTest.step.done': 'Done: {feet} with the reticle and {photos} with a photo. You can measure more or tap Finish.',
+  'wallTest.step.done':
+    'Done: {feet} with the reticle, {touches} with the edge and {photos} with a photo. You can measure more or tap Finish.',
+  'wallTest.touch': 'Touch here',
+  'wallTest.touchSecond': 'Touch the 2nd point',
+  'wallTest.touchLost':
+    'The phone lost its place: move it a little off the wall so the camera sees the room, and try again.',
+  'wallTest.touchUpright': 'Hold the phone upright with its right side against the wall, and try again.',
+  'wallTest.touchFirst': 'First touch saved. Lay it on another point of the wall, more than {cm} cm away.',
+  'wallTest.touchTape': 'Wall with the edge {n}: the {meters} m mark is {cm} cm from the wall',
+  'wallTest.touchSaved': 'Wall with the edge {n} saved',
+  'wallTest.touchGap': 'touches {cm} cm apart',
+  'wallTest.touchOffset': "Worked out with the camera {cm} cm from the phone's edge.",
+  'wallTest.touchFit':
+    "By the tape, the camera is {cm} cm from the phone's edge; with that, the worst error would be {worst} cm.",
+  'wallTest.result.touches': "With the phone's edge",
   'wallTest.footNoFloor':
     'The reticle is not on the floor nearby (within 5 m). Put it where the floor meets the wall and try again.',
   'wallTest.footFirst': 'First point of the foot saved. Mark another, more than {cm} cm away.',
@@ -1706,7 +1742,7 @@ const en: Record<MessageKey, string> = {
   'wallTest.seconds': 'The model took {seconds} s per photo, on average.',
   'wallTest.misses': 'Measurements where the wall was not found: {n}.',
   'wallTest.noWalls':
-    'You did not measure the wall: run the test again and, facing a wall, tap Mark the foot or Measure with a photo.',
+    'You did not measure the wall: run the test again and, facing a wall, tap Mark the foot, Touch here or Measure with a photo.',
   'wallTest.verdict.good':
     'Good: it matches the tape within 2 cm and the wall moves less than 2 cm between measurements. It can measure walls.',
   'wallTest.verdict.usable':
