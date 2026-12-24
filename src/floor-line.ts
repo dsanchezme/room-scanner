@@ -77,6 +77,12 @@ export class FloorLevel {
     }
   }
 
+  /** Forgets the floor seen so far, to find it again (when the one found cannot be right). */
+  reset() {
+    this.counts.clear();
+    this.total = 0;
+  }
+
   /** The floor's height, or null with too few hits yet. */
   height(): number | null {
     const cfg = this.cfg;
@@ -558,6 +564,67 @@ function deviation(values: readonly number[]): number {
 export const TAPE_MARKS_ASKED = 3;
 export const WALLS_ASKED = 4;
 
+/** How the wall is measured in one test: the phone's edge laid on it, the reticle on its foot, or a photo. */
+export type WallMethod = 'touch' | 'foot' | 'photo';
+export const WALL_METHODS: readonly WallMethod[] = ['touch', 'foot', 'photo'];
+
+/**
+ * Bounds that tell a measurement of another wall, a tape misread and a floor height that cannot be:
+ * decision criteria, not measurements. A wall measured well is within centimeters and a degree or
+ * two of the tape's; on the phone, walls measured by mistake (another wall, or the curtain in front
+ * of it) were 17° or more off, or 0.9 m away and more.
+ */
+export const WALL_GUARD = {
+  /** The wall measured must be this close to square with the tape (degrees)… */
+  maxTurnDeg: 10,
+  /** …and pass this close to where the tape starts (meters). */
+  maxOffM: 0.4,
+  /** A meter of the tape read between two pairs of marks may differ by this much (meters). */
+  maxGapDiffM: 0.06,
+  /** A phone held more than this above the floor found means the floor is wrong (meters). */
+  maxPhoneM: 2,
+} as const;
+
+/** Whether a wall measured is the one where the tape starts, and if not, why not. */
+export type TapeWallFit =
+  { ok: true } | { ok: false; reason: 'turned'; deg: number } | { ok: false; reason: 'far'; offM: number };
+
+/**
+ * Checks that a wall measured is the one where the tape starts (`tapeWall`): square with the tape
+ * and passing near the tape's zero. Null with fewer than two tape marks (nothing to check against).
+ */
+export function onTapeWall(line: FloorLine, marks: readonly TapeMark[], cfg = WALL_GUARD): TapeWallFit | null {
+  const taped = tapeWall(marks);
+  if (!taped) return null;
+  const cos = Math.abs(line.normal[0] * taped.normal[0] + line.normal[1] * taped.normal[1]);
+  const deg = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+  if (deg > cfg.maxTurnDeg) return { ok: false, reason: 'turned', deg };
+  const offM = lineDistance(line, taped.at);
+  if (offM > cfg.maxOffM) return { ok: false, reason: 'far', offM };
+  return { ok: true };
+}
+
+/**
+ * The length one meter of the tape reads between each pair of neighboring marks (meters), and
+ * whether they agree: marks misread (the reticle beside a mark, or a floor height off) do not.
+ * Null with fewer than three marks.
+ */
+export function tapeGaps(marks: readonly TapeMark[], cfg = WALL_GUARD): { gapsM: number[]; even: boolean } | null {
+  if (marks.length < 3) return null;
+  const sorted = [...marks].sort((a, b) => a.meters - b.meters);
+  const gapsM = sorted.slice(1).map((m, i) => {
+    const prev = sorted[i];
+    return Math.hypot(m.point[0] - prev.point[0], m.point[1] - prev.point[1]) / (m.meters - prev.meters);
+  });
+  return { gapsM, even: Math.max(...gapsM) - Math.min(...gapsM) <= cfg.maxGapDiffM };
+}
+
+/** Whether the phone's height above the floor found cannot be right: the floor found is wrong. */
+export const floorLooksWrong = (phoneM: number, cfg = WALL_GUARD) => phoneM > cfg.maxPhoneM;
+
+/** What to aim at now, shown above the step: the floor, the tape, the tape's wall or its foot. */
+export type WallTarget = 'floor' | 'tape' | 'wall' | 'foot';
+
 /** The one instruction shown over the camera in the wall check, as an i18n key and its values. */
 export interface WallTestStep {
   key:
@@ -565,19 +632,19 @@ export interface WallTestStep {
     | 'wallTest.step.floor'
     | 'wallTest.step.busy'
     | 'wallTest.step.tape'
-    | 'wallTest.step.wall'
-    | 'wallTest.step.footSecond'
-    | 'wallTest.step.touchSecond'
+    | 'wallTest.step.touch.first'
+    | 'wallTest.step.touch.again'
+    | 'wallTest.step.touch.second'
+    | 'wallTest.step.foot.first'
+    | 'wallTest.step.foot.again'
+    | 'wallTest.step.foot.second'
+    | 'wallTest.step.photo.first'
+    | 'wallTest.step.photo.again'
     | 'wallTest.step.done';
   values?: Record<string, number>;
-  /**
-   * The buttons offered: mark the tape, measure the wall from a photo, mark a point of its foot,
-   * touch it with the phone's edge.
-   */
-  canTape: boolean;
-  canWall: boolean;
-  canFoot: boolean;
-  canTouch: boolean;
+  target: WallTarget | null;
+  /** The one button offered besides finishing: mark the tape, or measure the wall the chosen way. */
+  action: 'tape' | WallMethod | null;
 }
 
 /** Where the wall check stands. */
@@ -586,56 +653,42 @@ export interface WallTestState {
   located: boolean;
   /** ARCore's floor height is known: the tape marks and the wall's foot are taken on it. */
   floorFound: boolean;
+  method: WallMethod;
   tapeMarks: number;
-  /** Walls measured from photos. */
-  walls: number;
-  /** Walls marked with the reticle (two points of the foot each). */
-  feet: number;
-  /** The first point of a wall's foot is marked and the second is awaited. */
-  footPending: boolean;
-  /** Walls touched with the phone's edge (two touches each). */
-  touches: number;
-  /** The first touch of a wall is taken and the second is awaited. */
-  touchPending: boolean;
+  /** Walls measured the chosen way. */
+  measured: number;
+  /** The first point (or touch) of a measurement is taken and the second is awaited. */
+  pending: boolean;
   /** A mark or a measurement is being taken. */
   busy: boolean;
 }
 
 /**
- * What the user should do now: get located; find the floor; mark the tape at 1, 2 and 3 meters
- * with the reticle (optional: measuring the wall skips it); measure the wall from several spots,
- * with the reticle (two points of its foot) and with the phone's edge (two touches), photos
- * being optional now; then finish. Once the first point of a foot, or the first touch, is taken,
- * only the second one is asked for.
+ * What the user should do now, one thing at a time: get located; find the floor; mark the tape at
+ * 1, 2 and 3 meters; then measure the tape's wall the chosen way from several spots (two points or
+ * touches each, but a photo), each step saying which measurement and which point it is; then
+ * finish, or measure more.
  */
 export function wallTestStep({
   located,
   floorFound,
+  method,
   tapeMarks,
-  walls,
-  feet,
-  footPending,
-  touches,
-  touchPending,
+  measured,
+  pending,
   busy,
 }: WallTestState): WallTestStep {
-  const none = { canTape: false, canWall: false, canFoot: false, canTouch: false };
-  if (busy) return { key: 'wallTest.step.busy', ...none };
-  if (!located) return { key: 'wallTest.step.locate', ...none };
-  if (!floorFound) return { key: 'wallTest.step.floor', ...none };
-  if (footPending) return { key: 'wallTest.step.footSecond', ...none, canFoot: true };
-  if (touchPending) return { key: 'wallTest.step.touchSecond', ...none, canTouch: true };
-  const measure = { canTape: false, canWall: true, canFoot: true, canTouch: true };
-  if (walls === 0 && feet === 0 && touches === 0 && tapeMarks < TAPE_MARKS_ASKED) {
-    return { key: 'wallTest.step.tape', values: { meters: tapeMarks + 1 }, ...measure, canTape: true };
+  if (busy) return { key: 'wallTest.step.busy', target: null, action: null };
+  if (!located) return { key: 'wallTest.step.locate', target: null, action: null };
+  if (!floorFound) return { key: 'wallTest.step.floor', target: 'floor', action: null };
+  if (tapeMarks < TAPE_MARKS_ASKED) {
+    return { key: 'wallTest.step.tape', values: { meters: tapeMarks + 1 }, target: 'tape', action: 'tape' };
   }
-  // Counted up to the number asked for: more are welcome, but "5 of 4" reads wrong.
-  const values = {
-    photos: walls,
-    feet: Math.min(feet, WALLS_ASKED),
-    touches: Math.min(touches, WALLS_ASKED),
-    asked: WALLS_ASKED,
-  };
-  if (feet < WALLS_ASKED || touches < WALLS_ASKED) return { key: 'wallTest.step.wall', values, ...measure };
-  return { key: 'wallTest.step.done', values, ...measure };
+  const target = method === 'touch' ? 'wall' : 'foot';
+  const values = { n: measured + 1, asked: WALLS_ASKED };
+  if (pending && method !== 'photo') return { key: `wallTest.step.${method}.second`, values, target, action: method };
+  if (measured >= WALLS_ASKED)
+    return { key: 'wallTest.step.done', values: { n: measured }, target: null, action: method };
+  const key = `wallTest.step.${method}.${measured === 0 ? 'first' : 'again'}` as const;
+  return { key, values, target, action: method };
 }

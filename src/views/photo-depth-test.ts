@@ -9,12 +9,16 @@ import {
   fitTouchOffset,
   FloorLevel,
   FLOOR_LINE,
+  floorLooksWrong,
   floorPoint,
   footPoints,
   footWall,
   lineDistance,
+  onTapeWall,
+  tapeGaps,
   tapeWall,
   touchWall,
+  WALL_METHODS,
   wallFromFloor,
   wallTestStep,
   type EdgeTouch,
@@ -22,6 +26,8 @@ import {
   type FloorWall,
   type FootCrease,
   type TapeMark,
+  type TapeWallFit,
+  type WallMethod,
 } from '../floor-line';
 import { $, escapeHtml } from '../html';
 import { getLocale, t } from '../i18n';
@@ -47,6 +53,12 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
  * looks along the wall, so only where ARCore puts the phone counts, and the tape fits how far the
  * camera is from that edge. Nothing is sent; the last test is kept on this phone only
  * (`localStorage`), to see it again, until the user clears it. Thin.
+ *
+ * The user picks one way before starting, and the steps (`wallTestStep`) ask for one thing at a
+ * time, saying what to aim at (the floor, the tape, the tape's wall or its foot) and which
+ * measurement and point it is. A wall that is not the tape's (`onTapeWall`), tape marks that do
+ * not agree (`tapeGaps`) and a floor the phone would be held too high above (`floorLooksWrong`)
+ * are refused with what to do instead.
  */
 
 /** The step is rewritten this often (ms). */
@@ -54,13 +66,7 @@ const SHOW_MS = 300;
 /** Where the last test is kept on this phone. */
 const LAST_KEY = 'roomScanner.lastWallTest';
 /** The steps shown before the test starts. */
-const PREP_STEPS = [
-  'wallTest.prep.1',
-  'wallTest.prep.2',
-  'wallTest.prep.3',
-  'wallTest.prep.4',
-  'wallTest.prep.5',
-] as const;
+const PREP_STEPS = ['wallTest.prep.1', 'wallTest.prep.2', 'wallTest.prep.3'] as const;
 
 /** One wall measurement: the wall found from its foot, and the photo's own depth for the record. */
 interface WallMeasure {
@@ -94,12 +100,19 @@ interface TapeTaken extends TapeMark {
   floorY: number;
 }
 
-/** A measurement that found no wall, and why: for the copied numbers. */
+/** A measurement that found no wall, or was refused, and why: for the copied numbers. */
 interface Miss {
-  reason: 'noFloor' | 'noWall' | 'failed';
+  reason: 'noFloor' | 'noWall' | 'failed' | 'notTapeWall' | 'floorWrong' | 'tapeUneven';
   place?: ArPlace;
   /** For `noWall`: the creases found in the picture, and where they met the floor. */
   foot?: FootCrease[];
+  /** For `notTapeWall`: the wall measured, and how it failed. */
+  line?: FloorLine;
+  fit?: TapeWallFit;
+  /** For `floorWrong`: how high above the floor found the phone was (meters). */
+  phoneM?: number;
+  /** For `tapeUneven`: the tape marks dropped. */
+  tape?: TapeTaken[];
 }
 
 /** A measured picture with where the wall's foot was seen, shown in the results (not copied: it is a photo). */
@@ -110,6 +123,8 @@ interface Shot {
 }
 
 interface Outcome {
+  /** The way chosen (missing on tests kept before one was chosen). */
+  method?: WallMethod;
   /** The skirting's height (meters, taped), or null when not given. */
   skirtingM: number | null;
   tape: TapeTaken[];
@@ -132,6 +147,7 @@ export async function showPhotoDepthTest(app: HTMLElement) {
       <div data-role="saved"></div>
       <div id="photo-overlay" class="ar-overlay" hidden>
         <div class="ar-reticle" aria-hidden="true"></div>
+        <p class="ar-target" data-role="target" hidden></p>
         <p class="ar-step" data-role="step" aria-live="polite"></p>
         <div class="depth-live">
           <canvas class="photo-shot" width="${PHOTO_DEPTH.inputWidth}" height="${PHOTO_DEPTH.inputHeight}" aria-hidden="true" hidden></canvas>
@@ -154,52 +170,60 @@ export async function showPhotoDepthTest(app: HTMLElement) {
     support.innerHTML = `<p>${t('arTest.unsupported')}</p>`;
     return;
   }
+  const methods = WALL_METHODS.map(
+    (method, i) => `<label class="kind-option">
+        <input type="radio" name="wall-method" value="${method}" ${i === 0 ? 'checked' : ''}>
+        <span><strong>${t(`wallTest.method.${method}`)}</strong><span class="muted small">${t(`wallTest.method.${method}.hint`)}</span></span>
+      </label>`,
+  ).join('');
   support.innerHTML = `<p>${t('wallTest.prep')}</p>
     <ol class="ar-prep">${PREP_STEPS.map((key) => `<li>${t(key)}</li>`).join('')}</ol>
+    <fieldset class="kinds wall-methods"><legend>${t('wallTest.method')}</legend>${methods}</fieldset>
     <label class="field">${t('wallTest.skirting')}
       <input type="number" inputmode="decimal" min="0" max="40" step="0.5" data-role="skirting" value="${escapeHtml(rememberedSkirting())}"></label>
-    <button class="primary" data-act="load">${t('wallTest.load')}</button>`;
+    <button class="primary" data-act="start">${t('arTest.start')}</button>`;
   let model: DepthModel | null = null;
   addEventListener('hashchange', () => model?.release(), { once: true });
 
-  $(app, '[data-act=load]').addEventListener('click', (event) => {
+  $(app, '[data-act=start]').addEventListener('click', (event) => {
     const button = event.currentTarget as HTMLButtonElement;
-    void withBusy(button, t('wallTest.downloading', { done: mb(0), total: mb(MODEL_BYTES) }), async () => {
-      // The busy button holds the spinner and then the line saying what happens.
-      const label = button.querySelector('span:not(.spinner)');
-      try {
-        model = await DepthModel.load((bytes, total) => {
-          if (label) {
-            label.textContent =
-              bytes < total
-                ? t('wallTest.downloading', { done: mb(bytes), total: mb(total) })
-                : t('wallTest.preparing');
-          }
-        });
-      } catch (error) {
-        console.error('The depth model could not be loaded', error);
-        toast(t('wallTest.loadFailed'), true);
-        return;
+    const method = ($<HTMLInputElement>(app, '[name=wall-method]:checked').value as WallMethod) ?? 'touch';
+    const busyLine =
+      method === 'photo' && !model
+        ? t('wallTest.downloading', { done: mb(0), total: mb(MODEL_BYTES) })
+        : t('arTest.starting');
+    void withBusy(button, busyLine, async () => {
+      // Only photos need the depth model: downloaded once, the busy line saying how far it got.
+      if (method === 'photo' && !model) {
+        const label = button.querySelector('span:not(.spinner)');
+        try {
+          model = await DepthModel.load((bytes, total) => {
+            if (label) {
+              label.textContent =
+                bytes < total
+                  ? t('wallTest.downloading', { done: mb(bytes), total: mb(total) })
+                  : t('wallTest.preparing');
+            }
+          });
+        } catch (error) {
+          console.error('The depth model could not be loaded', error);
+          toast(t('wallTest.loadFailed'), true);
+          return;
+        }
+        if (label) label.textContent = t('arTest.starting');
       }
-      button.hidden = true;
-      button.insertAdjacentHTML('afterend', `<button class="primary" data-act="start">${t('arTest.start')}</button>`);
-      $(app, '[data-act=start]').addEventListener('click', (start) => {
-        const startButton = start.currentTarget as HTMLButtonElement;
-        void withBusy(startButton, t('arTest.starting'), async () => {
-          try {
-            const typed = $<HTMLInputElement>(app, '[data-role=skirting]').value;
-            rememberSkirting(typed);
-            const skirtingM = skirtingMeters(typed);
-            const outcome = await runTest(app, model!, skirtingM);
-            showResult($(app, '[data-role=result]'), outcome, null);
-            keep(app, outcome);
-          } catch (error) {
-            console.error('Wall test failed', error);
-            $(app, '#photo-overlay').hidden = true;
-            toast(t('arTest.failed'), true);
-          }
-        });
-      });
+      try {
+        const typed = $<HTMLInputElement>(app, '[data-role=skirting]').value;
+        rememberSkirting(typed);
+        const skirtingM = skirtingMeters(typed);
+        const outcome = await runTest(app, method, model, skirtingM);
+        showResult($(app, '[data-role=result]'), outcome, null);
+        keep(app, outcome);
+      } catch (error) {
+        console.error('Wall test failed', error);
+        $(app, '#photo-overlay').hidden = true;
+        toast(t('arTest.failed'), true);
+      }
     });
   });
 }
@@ -217,8 +241,14 @@ const signedCm = (m: number) => {
 const footGapCm = String(Math.round(FLOOR_LINE.footGapM * 100));
 
 /** Runs one session until the user finishes it. */
-async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | null): Promise<Outcome> {
+async function runTest(
+  app: HTMLElement,
+  method: WallMethod,
+  model: DepthModel | null,
+  skirtingM: number | null,
+): Promise<Outcome> {
   const overlay = $(app, '#photo-overlay');
+  const targetLine = $(app, '[data-role=target]');
   const stepLine = $(app, '[data-role=step]');
   const last = $(app, '[data-role=last]');
   const canvas = $<HTMLCanvasElement>(app, '.photo-shot');
@@ -229,7 +259,10 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
   overlay.hidden = false;
   const ar = await ArSession.start(overlay);
   ar.trackSurfaces();
-  const outcome: Outcome = { skirtingM, tape: [], walls: [], feet: [], touches: [], misses: [], shots: [] };
+  const outcome: Outcome = { method, skirtingM, tape: [], walls: [], feet: [], touches: [], misses: [], shots: [] };
+  /** Measurements the chosen way so far. */
+  const measured = () =>
+    method === 'touch' ? outcome.touches.length : method === 'foot' ? outcome.feet.length : outcome.walls.length;
   let busy = false;
   /** The first point of a wall's foot, while the second is awaited. */
   let firstFoot: { point: [number, number]; phoneM: number } | null = null;
@@ -248,21 +281,21 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
     const step = wallTestStep({
       located: ar.now !== null,
       floorFound: floorNow() !== null,
+      method,
       tapeMarks: outcome.tape.length,
-      walls: outcome.walls.length,
-      feet: outcome.feet.length,
-      footPending: firstFoot !== null,
-      touches: outcome.touches.length,
-      touchPending: firstTouch !== null,
+      measured: measured(),
+      pending: firstFoot !== null || firstTouch !== null,
       busy,
     });
+    targetLine.hidden = step.target === null;
+    targetLine.textContent = step.target ? t(`wallTest.target.${step.target}`) : '';
     stepLine.textContent = t(step.key, step.values);
-    tapeButton.hidden = !step.canTape;
+    tapeButton.hidden = step.action !== 'tape';
     tapeButton.textContent = t('wallTest.tape', { meters: outcome.tape.length + 1 });
-    wallButton.hidden = !step.canWall;
-    footButton.hidden = !step.canFoot;
+    wallButton.hidden = step.action !== 'photo';
+    footButton.hidden = step.action !== 'foot';
     footButton.textContent = t(firstFoot ? 'wallTest.footSecond' : 'wallTest.foot');
-    touchButton.hidden = !step.canTouch;
+    touchButton.hidden = step.action !== 'touch';
     touchButton.textContent = t(firstTouch ? 'wallTest.touchSecond' : 'wallTest.touch');
   };
   show();
@@ -280,6 +313,37 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
     last.textContent = text;
     last.classList.toggle('error-text', isError);
     toast(text, isError);
+  };
+
+  /**
+   * Whether the floor found cannot be right where the phone is: then it is forgotten, to be found
+   * again (the step goes back to the floor), and the user is told.
+   */
+  const floorWrong = (place: ArPlace, floorY: number) => {
+    const phoneM = place.view[13] - floorY;
+    if (!floorLooksWrong(phoneM)) return false;
+    level.reset();
+    firstFoot = null;
+    outcome.misses.push({ reason: 'floorWrong', place, phoneM });
+    tell(t('wallTest.floorWrong', { m: phoneM.toFixed(2) }), true);
+    return true;
+  };
+
+  /**
+   * Whether a wall measured is the tape's; if not it is kept only in the copied numbers, the
+   * measurement starts again, and the user is told why.
+   */
+  const notTapeWall = (line: FloorLine, place?: ArPlace) => {
+    const fit = onTapeWall(line, outcome.tape);
+    if (!fit || fit.ok) return false;
+    outcome.misses.push({ reason: 'notTapeWall', place, line, fit });
+    tell(
+      fit.reason === 'turned'
+        ? t('wallTest.notTapeWall.turned', { deg: fit.deg.toFixed(0) })
+        : t('wallTest.notTapeWall.far', { cm: cm(fit.offM) }),
+      true,
+    );
+    return true;
   };
 
   /** Runs one step with the buttons put away, then shows the next one. */
@@ -304,10 +368,18 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
       const place = ar.now?.place;
       const floorY = floorNow();
       if (!place || floorY === null) return tell(t('wallTest.noFloor'), true);
+      if (floorWrong(place, floorY)) return;
       const point = floorPoint(place, floorY);
       if (!point) return tell(t('wallTest.tapeNoFloor'), true);
       const meters = outcome.tape.length + 1;
       outcome.tape.push({ meters, point, floorY });
+      // With every mark taken, the meters between them must agree: else they are taken again.
+      const gaps = tapeGaps(outcome.tape);
+      if (gaps && !gaps.even) {
+        outcome.misses.push({ reason: 'tapeUneven', tape: outcome.tape });
+        outcome.tape = [];
+        return tell(t('wallTest.tapeUneven', { a: cm(gaps.gapsM[0]), b: cm(gaps.gapsM[1]) }), true);
+      }
       tell(t('wallTest.tapeMarked', { meters }));
     }),
   );
@@ -318,17 +390,22 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
       const place = ar.now?.place;
       const floorY = floorNow();
       if (!place || floorY === null) return tell(t('wallTest.noFloor'), true);
+      if (floorWrong(place, floorY)) return;
       const point = floorPoint(place, floorY);
       if (!point) return tell(t('wallTest.footNoFloor'), true);
       const phoneM = place.view[13] - floorY;
       if (!firstFoot) {
         firstFoot = { point, phoneM };
-        return tell(t('wallTest.footFirst', { cm: footGapCm }));
+        return tell(t('wallTest.footFirst'));
       }
       const line = footWall(firstFoot.point, point);
       if (!line) {
         const gap = Math.hypot(point[0] - firstFoot.point[0], point[1] - firstFoot.point[1]);
         return tell(t('wallTest.footTooClose', { cm: cm(gap), min: footGapCm }), true);
+      }
+      if (notTapeWall(line, place)) {
+        firstFoot = null;
+        return;
       }
       outcome.feet.push({ points: [firstFoot.point, point], floorY, line, phoneM: [firstFoot.phoneM, phoneM] });
       firstFoot = null;
@@ -351,13 +428,17 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
       if (!touch) return tell(t('wallTest.touchUpright'), true);
       if (!firstTouch) {
         firstTouch = touch;
-        return tell(t('wallTest.touchFirst', { cm: footGapCm }));
+        return tell(t('wallTest.touchFirst'));
       }
       const offsetM = EDGE_TOUCH.offsetM;
       const line = touchWall(firstTouch, touch, offsetM);
       if (!line) {
         const gap = Math.hypot(touch.camera[0] - firstTouch.camera[0], touch.camera[1] - firstTouch.camera[1]);
-        return tell(t('wallTest.footTooClose', { cm: cm(gap), min: footGapCm }), true);
+        return tell(t('wallTest.touchTooClose', { cm: cm(gap), min: footGapCm }), true);
+      }
+      if (notTapeWall(line, place)) {
+        firstTouch = null;
+        return;
       }
       outcome.touches.push({ touches: [firstTouch, touch], offsetM, line });
       firstTouch = null;
@@ -373,6 +454,7 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
 
   wallButton.addEventListener('click', () =>
     step(async () => {
+      if (!model) return;
       let shot;
       let run;
       try {
@@ -389,6 +471,7 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
         outcome.misses.push({ reason: 'noFloor', place });
         return tell(t('wallTest.noFloor'), true);
       }
+      if (floorWrong(place, floorY)) return;
       const floor = wallFromFloor(map, place, floorY);
       // The picture with where the wall's foot was seen, now and in the results.
       const foot = floor?.foot ?? footPoints(map, place, floorY);
@@ -398,6 +481,10 @@ async function runTest(app: HTMLElement, model: DepthModel, skirtingM: number | 
       if (!floor) {
         outcome.misses.push({ reason: 'noWall', place, foot });
         return tell(t('wallTest.noWall'), true);
+      }
+      if (notTapeWall(floor.line, place)) {
+        outcome.shots[outcome.shots.length - 1].wall = null;
+        return;
       }
       const photo = photoMark(
         map,

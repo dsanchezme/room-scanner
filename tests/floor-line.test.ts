@@ -10,12 +10,15 @@ import {
   FLOOR_LINE,
   floorHeight,
   FloorLevel,
+  floorLooksWrong,
   floorPoint,
   footPoints,
   footWall,
   heightOnWall,
   lineDistance,
+  onTapeWall,
   TAPE_MARKS_ASKED,
+  tapeGaps,
   tapeWall,
   touchPoint,
   touchWall,
@@ -211,74 +214,121 @@ describe('wallTestStep', () => {
   const at = (state: Partial<WallTestState>): WallTestState => ({
     located: true,
     floorFound: true,
-    tapeMarks: 0,
-    walls: 0,
-    feet: 0,
-    footPending: false,
-    touches: 0,
-    touchPending: false,
+    method: 'touch',
+    tapeMarks: TAPE_MARKS_ASKED,
+    measured: 0,
+    pending: false,
     busy: false,
     ...state,
   });
 
-  it('asks to get located, find the floor, mark the tape, then measure the wall from several spots', () => {
-    expect(wallTestStep(at({ located: false, floorFound: false }))).toMatchObject({
+  it('asks one thing at a time: get located, find the floor, then mark the tape', () => {
+    expect(wallTestStep(at({ located: false, floorFound: false }))).toEqual({
       key: 'wallTest.step.locate',
-      canTape: false,
-      canWall: false,
-      canFoot: false,
-      canTouch: false,
+      target: null,
+      action: null,
     });
-    expect(wallTestStep(at({ floorFound: false }))).toMatchObject({
+    expect(wallTestStep(at({ floorFound: false, tapeMarks: 0 }))).toEqual({
       key: 'wallTest.step.floor',
-      canTape: false,
-      canWall: false,
+      target: 'floor',
+      action: null,
     });
-    expect(wallTestStep(at({}))).toMatchObject({
+    expect(wallTestStep(at({ tapeMarks: 0 }))).toEqual({
       key: 'wallTest.step.tape',
       values: { meters: 1 },
-      canTape: true,
-      canWall: true,
-      canFoot: true,
-      canTouch: true,
+      target: 'tape',
+      action: 'tape',
     });
-    expect(wallTestStep(at({ tapeMarks: 1, busy: true }))).toMatchObject({ key: 'wallTest.step.busy', canWall: false });
-    expect(wallTestStep(at({ tapeMarks: TAPE_MARKS_ASKED }))).toMatchObject({
-      key: 'wallTest.step.wall',
-      canTape: false,
-    });
-    // Measuring the wall first, either way, skips the tape.
-    expect(wallTestStep(at({ walls: 1 }))).toMatchObject({
-      key: 'wallTest.step.wall',
-      values: { photos: 1, feet: 0, touches: 0, asked: WALLS_ASKED },
-    });
-    expect(wallTestStep(at({ feet: 1 }))).toMatchObject({ key: 'wallTest.step.wall', canTape: false });
-    expect(wallTestStep(at({ touches: 1 }))).toMatchObject({ key: 'wallTest.step.wall', canTape: false });
-    // The reticle and the edge are asked for; photos are optional.
-    expect(wallTestStep(at({ tapeMarks: 3, feet: WALLS_ASKED })).key).toBe('wallTest.step.wall');
-    expect(wallTestStep(at({ tapeMarks: 3, feet: WALLS_ASKED, touches: WALLS_ASKED })).key).toBe('wallTest.step.done');
-    // More than asked are counted as the number asked.
-    expect(wallTestStep(at({ walls: 1, feet: WALLS_ASKED + 1, touches: 2 })).values).toEqual({
-      photos: 1,
-      feet: WALLS_ASKED,
-      touches: 2,
-      asked: WALLS_ASKED,
-    });
+    expect(wallTestStep(at({ tapeMarks: 2 })).values).toEqual({ meters: 3 });
+    expect(wallTestStep(at({ busy: true }))).toMatchObject({ key: 'wallTest.step.busy', action: null });
   });
 
-  it('asks only for the second point once the first point of a foot is marked', () => {
-    expect(wallTestStep(at({ tapeMarks: 1, footPending: true }))).toMatchObject({
-      key: 'wallTest.step.footSecond',
-      canTape: false,
-      canWall: false,
-      canFoot: true,
+  it("then measures the tape's wall the chosen way, naming the measurement and the point", () => {
+    expect(wallTestStep(at({}))).toEqual({
+      key: 'wallTest.step.touch.first',
+      values: { n: 1, asked: WALLS_ASKED },
+      target: 'wall',
+      action: 'touch',
     });
-    expect(wallTestStep(at({ footPending: true, busy: true })).key).toBe('wallTest.step.busy');
-    expect(wallTestStep(at({ touchPending: true }))).toMatchObject({
-      key: 'wallTest.step.touchSecond',
-      canFoot: false,
-      canTouch: true,
+    expect(wallTestStep(at({ pending: true }))).toMatchObject({
+      key: 'wallTest.step.touch.second',
+      values: { n: 1, asked: WALLS_ASKED },
     });
+    expect(wallTestStep(at({ measured: 1 }))).toMatchObject({ key: 'wallTest.step.touch.again', values: { n: 2 } });
+    expect(wallTestStep(at({ method: 'foot', measured: 2, pending: true }))).toEqual({
+      key: 'wallTest.step.foot.second',
+      values: { n: 3, asked: WALLS_ASKED },
+      target: 'foot',
+      action: 'foot',
+    });
+    expect(wallTestStep(at({ method: 'photo' }))).toMatchObject({
+      key: 'wallTest.step.photo.first',
+      target: 'foot',
+      action: 'photo',
+    });
+    expect(wallTestStep(at({ method: 'photo', measured: 3 })).key).toBe('wallTest.step.photo.again');
+  });
+
+  it('is done after the measurements asked for, and still lets the user measure more', () => {
+    expect(wallTestStep(at({ method: 'foot', measured: WALLS_ASKED + 1 }))).toEqual({
+      key: 'wallTest.step.done',
+      values: { n: WALLS_ASKED + 1 },
+      target: null,
+      action: 'foot',
+    });
+    // A measurement begun after that still asks for its second point.
+    expect(wallTestStep(at({ measured: WALLS_ASKED, pending: true })).key).toBe('wallTest.step.touch.second');
+  });
+});
+
+describe('the guards of the wall test', () => {
+  // A tape from the wall at z = −2 towards the camera.
+  const tape: TapeMark[] = [1, 2, 3].map((meters) => ({ meters, point: [0, -2 + meters] }));
+  const line = (offM: number, turnDeg: number): FloorLine => {
+    const a = (turnDeg * Math.PI) / 180;
+    return { at: [0, -2 + offM], normal: [Math.sin(a), Math.cos(a)] };
+  };
+
+  it("takes a wall square with the tape near its zero as the tape's wall, either way round", () => {
+    expect(onTapeWall(line(0.05, 2), tape)).toEqual({ ok: true });
+    expect(onTapeWall({ at: [1, -2], normal: [0, -1] }, tape)).toEqual({ ok: true });
+  });
+
+  it('turns down another wall: turned from the tape, or away from where it starts', () => {
+    // On the phone: the curtain in front of the wall, 17° off; a wall 0.9 m beyond; the side wall.
+    expect(onTapeWall(line(0, 17), tape)).toMatchObject({ ok: false, reason: 'turned', deg: expect.closeTo(17, 6) });
+    expect(onTapeWall(line(-0.9, 0), tape)).toMatchObject({ ok: false, reason: 'far', offM: expect.closeTo(0.9, 6) });
+    expect(onTapeWall({ at: [2.5, 0], normal: [1, 0] }, tape)).toMatchObject({ ok: false, reason: 'turned' });
+    // Without two tape marks there is nothing to check against.
+    expect(onTapeWall(line(0, 30), tape.slice(0, 1))).toBeNull();
+  });
+
+  it('tells tape marks that agree from ones misread', () => {
+    // ARCore's scale 1.7 % short reads every meter alike.
+    const scaled = tape.map((m) => ({ ...m, point: [0, (-2 + m.meters) * 0.983] as [number, number] }));
+    expect(tapeGaps(scaled)).toEqual({ gapsM: [expect.closeTo(0.983, 6), expect.closeTo(0.983, 6)], even: true });
+    // On the phone: 0.915 m, then 1.044 m.
+    const misread: TapeMark[] = [
+      { meters: 1, point: [0, -0.475] },
+      { meters: 2, point: [0, 0.44] },
+      { meters: 3, point: [0, 1.484] },
+    ];
+    expect(tapeGaps(misread)).toMatchObject({ even: false });
+    expect(tapeGaps(tape.slice(0, 2))).toBeNull();
+  });
+
+  it('finds a floor the phone would be held more than 2 m above impossible', () => {
+    expect(floorLooksWrong(1.4)).toBe(false);
+    expect(floorLooksWrong(2.24)).toBe(true);
+  });
+
+  it('forgets the floor seen, to find it again', () => {
+    const level = new FloorLevel();
+    const hits = Array.from({ length: 200 }, () => ({ p: [0, -2.2, 0] as Vec3, n: [0, 1, 0] as Vec3 }));
+    level.add(hits, 0);
+    expect(level.height()).toBeCloseTo(-2.2, 2);
+    level.reset();
+    expect(level.height()).toBeNull();
   });
 });
 
