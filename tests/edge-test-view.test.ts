@@ -82,6 +82,14 @@ afterEach(() => vi.restoreAllMocks());
 const RENDERING_MS = 20_000;
 
 describe('the live edge test', () => {
+  it("offers the skirting board's height last typed on this phone", async () => {
+    localStorage.setItem('roomScanner.skirtingCm', '10');
+    const app = document.createElement('div');
+    await showEdgeTest(app);
+    expect((app.querySelector('[data-role=skirting]') as HTMLInputElement).value).toBe('10');
+    localStorage.removeItem('roomScanner.skirtingCm');
+  });
+
   it(
     'closes a room from four wall feet and a ceiling edge, aimed at with the reticle',
     async () => {

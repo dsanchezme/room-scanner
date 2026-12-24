@@ -83,6 +83,24 @@ describe('placeEdge', () => {
     expect(near(placed.b, plan(FEET[0][1]))).toBeLessThan(0.01);
   });
 
+  it("takes a skirting's top to the wall's face with the skirting's height, and too far without it", () => {
+    const top: [Vec3, Vec3] = [
+      [L / 2 - 0.5, 0.1, 0],
+      [L / 2 + 0.5, 0.1, 0],
+    ];
+    const place = lookingAt([L / 2, 0.1, 0]);
+    const edge = edgeOf(place, ...top);
+    const placed = placeEdge(place, edge, FLOOR_Y, emptyRoom(), 0.1);
+    expect(placed.kind).toBe('floor');
+    if (placed.kind !== 'floor') return;
+    expect(near(placed.a, plan(FEET[0][0]))).toBeLessThan(0.01);
+    expect(near(placed.b, plan(FEET[0][1]))).toBeLessThan(0.01);
+    // Taken for the floor's own edge, the wall comes out about 10 cm beyond.
+    const wrong = placeEdge(place, edge, FLOOR_Y, emptyRoom());
+    if (wrong.kind !== 'floor') throw new Error('expected a floor edge');
+    expect(near(wrong.a, plan(FEET[0][0]))).toBeGreaterThan(0.08);
+  });
+
   it('takes two walls meeting as upright, pointing at the corner', () => {
     const { placed } = aim(emptyRoom(), [0, 0.6, 0], [0, 1.8, 0]);
     expect(placed.kind).toBe('upright');

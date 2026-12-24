@@ -23,10 +23,11 @@ import {
   type FootCrease,
   type TapeMark,
 } from '../floor-line';
-import { $ } from '../html';
+import { $, escapeHtml } from '../html';
 import { getLocale, t } from '../i18n';
 import { PHOTO_DEPTH, photoMark, type PhotoMarkSummary } from '../photo-depth';
 import { href } from '../router';
+import { rememberedSkirting, rememberSkirting, skirtingMeters } from './common';
 import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 
 /**
@@ -156,7 +157,7 @@ export async function showPhotoDepthTest(app: HTMLElement) {
   support.innerHTML = `<p>${t('wallTest.prep')}</p>
     <ol class="ar-prep">${PREP_STEPS.map((key) => `<li>${t(key)}</li>`).join('')}</ol>
     <label class="field">${t('wallTest.skirting')}
-      <input type="number" inputmode="decimal" min="0" max="40" step="0.5" data-role="skirting"></label>
+      <input type="number" inputmode="decimal" min="0" max="40" step="0.5" data-role="skirting" value="${escapeHtml(rememberedSkirting())}"></label>
     <button class="primary" data-act="load">${t('wallTest.load')}</button>`;
   let model: DepthModel | null = null;
   addEventListener('hashchange', () => model?.release(), { once: true });
@@ -186,8 +187,9 @@ export async function showPhotoDepthTest(app: HTMLElement) {
         const startButton = start.currentTarget as HTMLButtonElement;
         void withBusy(startButton, t('arTest.starting'), async () => {
           try {
-            const skirtingCm = Number($<HTMLInputElement>(app, '[data-role=skirting]').value);
-            const skirtingM = skirtingCm > 0 && skirtingCm <= 40 ? skirtingCm / 100 : null;
+            const typed = $<HTMLInputElement>(app, '[data-role=skirting]').value;
+            rememberSkirting(typed);
+            const skirtingM = skirtingMeters(typed);
             const outcome = await runTest(app, model!, skirtingM);
             showResult($(app, '[data-role=result]'), outcome, null);
             keep(app, outcome);

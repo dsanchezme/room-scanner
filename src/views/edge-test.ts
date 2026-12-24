@@ -2,7 +2,7 @@ import type { ArPlace } from '../ar';
 import { ArSession } from '../ar-session';
 import { FloorLevel } from '../floor-line';
 import { segmentOnScreen } from '../floor-plan';
-import { $ } from '../html';
+import { $, escapeHtml } from '../html';
 import type { Vec3 } from '../hull';
 import { getLocale, t } from '../i18n';
 import { findEdge, toGrey, type ImageEdge } from '../image-edges';
@@ -17,6 +17,7 @@ import {
   type PlacedEdge,
 } from '../room-edges';
 import { href } from '../router';
+import { rememberedSkirting, rememberSkirting, skirtingMeters } from './common';
 import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
 
 /**
@@ -26,6 +27,8 @@ import { frame, loadingLine, toast, topBar, withBusy } from '../ui';
  * a wall meets the floor, the ceiling or another wall. Marking edges gives the walls; the corners
  * are where they meet, so those hidden by furniture are computed, and an upright edge aimed at
  * confirms a corner. The step line says what to aim at next and how many marks are still needed.
+ * A skirting board of the floor's own tile shows its top far more than its foot: with its height
+ * (taped, remembered on the phone), edges along the floor are taken as that top.
  * Nothing is sent; the last test's result is kept on this phone only (`localStorage`), shown
  * under the start even where AR is not offered, until the user clears it or runs another. Thin.
  */
@@ -88,14 +91,19 @@ export async function showEdgeTest(app: HTMLElement) {
   }
   support.innerHTML = `<p>${t('edgeTest.prep')}</p>
     <ol class="ar-prep">${PREP_STEPS.map((key) => `<li>${t(key)}</li>`).join('')}</ol>
+    <label class="field">${t('edgeTest.skirting')}
+      <input type="number" inputmode="decimal" min="0" max="40" step="0.5" data-role="skirting" value="${escapeHtml(rememberedSkirting())}"></label>
     <button class="primary" data-act="start">${t('arTest.start')}</button>`;
   $(app, '[data-act=start]').addEventListener('click', (event) => {
     const button = event.currentTarget as HTMLButtonElement;
     void withBusy(button, t('arTest.starting'), async () => {
       try {
-        const { room, floorY } = await runTest(app);
-        showResult($(app, '[data-role=result]'), room, floorY, null);
-        keep(app, room, floorY);
+        const typed = $<HTMLInputElement>(app, '[data-role=skirting]').value;
+        rememberSkirting(typed);
+        const skirtingM = skirtingMeters(typed);
+        const { room, floorY } = await runTest(app, skirtingM);
+        showResult($(app, '[data-role=result]'), room, floorY, skirtingM, null);
+        keep(app, room, floorY, skirtingM);
       } catch (error) {
         console.error('Edge test failed', error);
         $(app, '#edge-overlay').hidden = true;
@@ -106,7 +114,7 @@ export async function showEdgeTest(app: HTMLElement) {
 }
 
 /** Runs one session until the user finishes it. */
-async function runTest(app: HTMLElement): Promise<{ room: EdgeRoom; floorY: number | null }> {
+async function runTest(app: HTMLElement, skirtingM: number | null): Promise<{ room: EdgeRoom; floorY: number | null }> {
   const overlay = $(app, '#edge-overlay');
   const stepLine = $(app, '[data-role=step]');
   const liveLine = $(app, '[data-role=live]');
@@ -131,7 +139,7 @@ async function runTest(app: HTMLElement): Promise<{ room: EdgeRoom; floorY: numb
     const known = outline();
     stepLine.textContent = t(`edgeTest.next.${edgeNext(level.height() !== null, known)}`);
     needLine.textContent = needText(known);
-    liveLine.textContent = live ? liveText(live.placed) : t('edgeTest.live.searching');
+    liveLine.textContent = live ? liveText(live.placed, skirtingM) : t('edgeTest.live.searching');
     markButton.disabled = !live || live.placed.kind === 'none';
     undoButton.disabled = !history.length;
   };
@@ -149,13 +157,13 @@ async function runTest(app: HTMLElement): Promise<{ room: EdgeRoom; floorY: numb
     if (floorY === null) return null;
     const shot = await ar.grab(SEARCH_SIZE);
     const edge = findEdge(toGrey(shot.pixels, shot.width, shot.height), at);
-    return edge ? { edge, place: shot.place, placed: placeEdge(shot.place, edge, floorY, room) } : null;
+    return edge ? { edge, place: shot.place, placed: placeEdge(shot.place, edge, floorY, room, skirtingM ?? 0) } : null;
   };
 
   const mark = (found: LiveEdge | null) => {
     if (!found) return tell(t('edgeTest.nothing'), true);
     const { placed, place } = found;
-    if (placed.kind === 'none') return tell(liveText(placed), true);
+    if (placed.kind === 'none') return tell(liveText(placed, skirtingM), true);
     const before = room;
     const camera: [number, number] = [place.view[12], place.view[14]];
     const after = addEdge(room, placed, camera);
@@ -219,11 +227,14 @@ async function runTest(app: HTMLElement): Promise<{ room: EdgeRoom; floorY: numb
   return { room, floorY: level.height() };
 }
 
+/** Centimeters with one decimal. */
+const cm = (m: number) => (m * 100).toFixed(1);
 /** Meters with two decimals. */
 const meters = (m: number) => m.toFixed(2);
 
-/** What the edge under the reticle is. */
-function liveText(placed: PlacedEdge): string {
+/** What the edge under the reticle is: along the floor, a skirting's top when its height was given. */
+function liveText(placed: PlacedEdge, skirtingM: number | null): string {
+  if (placed.kind === 'floor' && skirtingM !== null) return t('edgeTest.live.skirting', { cm: cm(skirtingM) });
   if (placed.kind === 'none') return t(`edgeTest.live.${placed.reason}`);
   if (placed.kind === 'ceilingHeight') return t('edgeTest.live.ceilingHeight', { m: meters(placed.heightM) });
   return t(`edgeTest.live.${placed.kind}`);
@@ -381,12 +392,17 @@ interface Kept {
   savedAt: string;
   room: EdgeRoom;
   floorY: number | null;
+  /** Missing on tests kept before the skirting's height was asked for. */
+  skirtingM?: number | null;
 }
 
 /** Keeps the test on this phone, to see it again. */
-function keep(app: HTMLElement, room: EdgeRoom, floorY: number | null) {
+function keep(app: HTMLElement, room: EdgeRoom, floorY: number | null, skirtingM: number | null) {
   try {
-    localStorage.setItem(LAST_KEY, JSON.stringify({ savedAt: new Date().toISOString(), room, floorY } satisfies Kept));
+    localStorage.setItem(
+      LAST_KEY,
+      JSON.stringify({ savedAt: new Date().toISOString(), room, floorY, skirtingM } satisfies Kept),
+    );
   } catch (error) {
     console.warn('The edge test could not be kept on this phone', error);
     toast(t('edgeTest.notSaved'), true);
@@ -411,7 +427,7 @@ function showSaved(app: HTMLElement) {
   const host = $(app, '[data-role=saved]');
   const kept = readKept();
   if (!kept) return;
-  showResult(host, kept.room, kept.floorY, new Date(kept.savedAt));
+  showResult(host, kept.room, kept.floorY, kept.skirtingM ?? null, new Date(kept.savedAt));
   host
     .querySelector('.card')
     ?.insertAdjacentHTML('beforeend', `<button class="ghost" data-act="forget">${t('edgeTest.forget')}</button>`);
@@ -425,7 +441,13 @@ function showSaved(app: HTMLElement) {
  * What the test found: the corners (seen or computed) and the sides between them, to copy. Just
  * run (`savedAt` null) or kept from an earlier one.
  */
-function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null, savedAt: Date | null) {
+function showResult(
+  host: HTMLElement,
+  room: EdgeRoom,
+  floorY: number | null,
+  skirtingM: number | null,
+  savedAt: Date | null,
+) {
   const known = roomOutline(room);
   const corners = known.corners;
   const sides = corners
@@ -436,6 +458,7 @@ function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null, sa
     : [];
   const report = JSON.stringify({
     floorY,
+    skirtingM,
     walls: room.walls.map((wall) => ({ ...wall.line, ends: wall.ends, fromCeiling: wall.fromCeiling })),
     uprights: room.uprights,
     heights: room.heights,
@@ -455,6 +478,7 @@ function showResult(host: HTMLElement, room: EdgeRoom, floorY: number | null, sa
          )
          .join('')}</ol>
        ${known.heightM !== null ? `<p>${t('edgeTest.result.height', { m: meters(known.heightM) })}</p>` : ''}
+       ${skirtingM !== null ? `<p class="small">${t('edgeTest.result.skirting', { cm: cm(skirtingM) })}</p>` : ''}
        <p class="muted small">${t('edgeTest.result.estimated')}</p>`
     : `<p>${needText(known)}</p>`;
   host.innerHTML = `

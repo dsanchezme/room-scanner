@@ -12,6 +12,39 @@ import { stepBars } from '../ui';
 
 export const projectName = (p: Project) => p.name || t('project.unnamed');
 
+/** Where the skirting board's height typed in a developer test is remembered on this phone. */
+const SKIRTING_KEY = 'roomScanner.skirtingCm';
+
+/**
+ * A skirting board's height typed in centimeters, in meters: null when empty or not a height a
+ * skirting has (above 0, up to 40 cm).
+ */
+export function skirtingMeters(typed: string): number | null {
+  const cm = Number(typed);
+  return cm > 0 && cm <= 40 ? cm / 100 : null;
+}
+
+/**
+ * The skirting board's height last typed on this phone (centimeters, as typed; empty when none),
+ * and keeping a new one: a house has the same skirting in most rooms, so it is typed once.
+ */
+export function rememberedSkirting(): string {
+  try {
+    return localStorage.getItem(SKIRTING_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function rememberSkirting(typed: string) {
+  try {
+    if (skirtingMeters(typed) === null) localStorage.removeItem(SKIRTING_KEY);
+    else localStorage.setItem(SKIRTING_KEY, typed);
+  } catch {
+    // Not kept: it is only typed again.
+  }
+}
+
 /** The tab a space's screens belong to: Objects for a scanned object, Projects otherwise. */
 export const tabOfCapture = (room: Room): Tab => (isObjectScan(room) ? 'objects' : 'projects');
 
