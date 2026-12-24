@@ -141,6 +141,30 @@ function lineFit(s: Sums): { slope: number; intercept: number; error: number } {
  * where they cross. A share of the picture's height, or null.
  */
 export function creaseAt(map: ValueMap, x: number, cfg = FLOOR_LINE): number | null {
+  return creaseFit(map, x, cfg)?.y ?? null;
+}
+
+/** A crease down one column (`creaseAt`): where, and how fast the model's value changes below it. */
+export interface CreaseFit {
+  /** Where the crease is, a share of the picture's height. */
+  y: number;
+  /**
+   * The slope of the run below it (the model's value per share of the picture's height). Over a
+   * level plane it is the same in every column of one picture and grows with how far the plane is
+   * below the camera, so a crease whose run below it is much flatter than the floor's is on
+   * something higher up, such as a sofa's seat meeting the wall.
+   */
+  slope: number;
+  /**
+   * The two runs meet at the crease, as a floor meets a wall. False when they pass each other
+   * with a jump between them: one thing standing in front of another (a wardrobe's top against
+   * the wall behind it), not a crease of the room.
+   */
+  joined: boolean;
+}
+
+/** `creaseAt` with the slope of the run below the crease, and whether its two runs meet. */
+export function creaseFit(map: ValueMap, x: number, cfg = FLOOR_LINE): CreaseFit | null {
   const rows = cfg.rows;
   const ts: number[] = [];
   const prefix: Sums[] = [{ n: 0, t: 0, v: 0, tt: 0, tv: 0, vv: 0 }];
@@ -168,12 +192,13 @@ export function creaseAt(map: ValueMap, x: number, cfg = FLOOR_LINE): number | n
   const split = (ts[best.k - 1] + ts[best.k]) / 2;
   const margin = Math.ceil((cfg.blur * rows) / (1 - cfg.fromY));
   const half = Math.ceil(cfg.minRun / 2);
-  if (best.k - margin < half || best.k + margin > rows - half) return split;
+  if (best.k - margin < half || best.k + margin > rows - half) return { y: split, slope: best.floor, joined: true };
   const wall = lineFit(run(0, best.k - margin));
   const floor = lineFit(run(best.k + margin, rows));
-  if (!(floor.slope - wall.slope > 0)) return split;
+  if (!(floor.slope - wall.slope > 0)) return { y: split, slope: best.floor, joined: false };
   const cross = (wall.intercept - floor.intercept) / (floor.slope - wall.slope);
-  return Math.abs(cross - split) <= 2 * cfg.blur ? cross : split;
+  const joined = Math.abs(cross - split) <= 2 * cfg.blur;
+  return { y: joined ? cross : split, slope: floor.slope, joined };
 }
 
 /** A wall found from its foot: its distance from the camera, how straight its foot came out, and the points. */

@@ -68,6 +68,8 @@ export interface PhoneJob {
   arTarget?: ArTarget | null;
   /** Rooms walked with AR: the room traced at the start of the walk, if it was. */
   trace?: SessionTrace | null;
+  /** The trace's corners were found in the photos (`room-corners.ts`), not tapped. */
+  traceFound?: boolean;
 }
 
 export type PhoneWorkerMessage =
@@ -201,6 +203,7 @@ async function runRoom(job: PhoneJob, capture: PhoneCapture) {
     engineVersion: job.engineVersion,
     onProgress: (step, fraction) => post({ type: 'progress', step, fraction }),
     trace: job.trace ?? null,
+    traceFound: job.traceFound === true,
   });
   post({ type: 'done', glb, result }, [glb.buffer]);
 }

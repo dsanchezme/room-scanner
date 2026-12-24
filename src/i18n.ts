@@ -310,6 +310,8 @@ const es = {
     'No se vio el techo: la altura sale de los puntos más altos y puede quedar corta. Mídela con cinta para tenerla exacta.',
   'model.warning.openingsUnsure':
     'Revisa las puertas y ventanas: alguna se encontró con poca seguridad, o no se encontró ninguna.',
+  'model.warning.cornersFound':
+    'Las esquinas se encontraron en las fotos, sin tocarlas: revisa la planta. Si alguna quedó mal, escanea de nuevo y traza el cuarto al empezar.',
   'viewer.layout': 'Paredes, puertas, arcos y ventanas',
   'viewer.layout.hint': 'Medidas tomadas por la realidad aumentada; compáralas con la cinta si las necesitas exactas.',
   'viewer.wall': 'Pared {n}',
@@ -660,6 +662,7 @@ const es = {
   'phase.prepare': 'preparando',
   'phase.features': 'buscando puntos en las fotos',
   'phase.detect': 'reconociendo muebles en las fotos',
+  'phase.corners': 'buscando las esquinas del cuarto en las fotos',
   'phase.matches': 'emparejando fotos',
   'phase.mapper': 'ubicando las fotos en 3D',
   'phase.triangulate': 'ubicando puntos desde las posiciones conocidas de la cámara',
@@ -1403,6 +1406,8 @@ const en: Record<MessageKey, string> = {
     'The ceiling was not seen: the height comes from the highest points and may be short. Measure it with a tape to have it exact.',
   'model.warning.openingsUnsure':
     'Check the doors and windows: one was found with little certainty, or none was found.',
+  'model.warning.cornersFound':
+    'The corners were found in the photos, without tapping them: check the plan. If one is wrong, scan again and trace the room at the start.',
   'viewer.layout': 'Walls, doors, arches and windows',
   'viewer.layout.hint': 'Sizes measured by augmented reality; check them with a tape if you need them exact.',
   'viewer.wall': 'Wall {n}',
@@ -1745,6 +1750,7 @@ const en: Record<MessageKey, string> = {
   'phase.prepare': 'preparing',
   'phase.features': 'finding points in the photos',
   'phase.detect': 'recognizing furniture in the photos',
+  'phase.corners': "finding the room's corners in the photos",
   'phase.matches': 'matching photos',
   'phase.mapper': 'placing the photos in 3D',
   'phase.triangulate': 'placing points from the known camera positions',

@@ -22,6 +22,12 @@ describe('phoneProgress', () => {
     }
     expect(phoneProgress('analyze', 1, true)).toBe(1);
   });
+
+  it('finds the corners first when asked, then runs through the rest', () => {
+    expect(phoneProgress('corners', 0, true, true)).toBe(0);
+    expect(phoneProgress('corners', 1, true, true)).toBeCloseTo(phoneProgress('features', 0, true, true), 12);
+    expect(phoneProgress('analyze', 1, true, true)).toBe(1);
+  });
 });
 
 describe('phone runs', () => {
