@@ -334,6 +334,86 @@ export function footWall(a: [number, number], b: [number, number], cfg = FLOOR_L
   return Math.hypot(b[0] - a[0], b[1] - a[1]) >= cfg.footGapM ? lineThrough(a, b) : null;
 }
 
+/**
+ * The phone's edge laid against a wall: the side of the phone nearest its camera touches the wall
+ * while the camera looks along it into the room, so ARCore keeps tracking and the user sees the
+ * screen. The wall's surface is then the camera's position moved sideways to that edge: by the
+ * camera's own right axis (the screen's right in portrait), however the phone is turned. Two
+ * touches of a wall give its line. Nothing in the picture is read: only where ARCore puts the phone.
+ */
+export const EDGE_TOUCH = {
+  /**
+   * From the camera to the phone's right edge as seen from the screen (meters): a first guess for
+   * phones whose rear camera sits near that edge, such as the Galaxy A22 (the tape check fits it).
+   */
+  offsetM: 0.02,
+  /** The phone counts as upright when its long side is within this of vertical (degrees). */
+  maxTiltDeg: 25,
+  /** The offsets the tape check tries (meters). */
+  fitFromM: -0.1,
+  fitToM: 0.12,
+  fitStepM: 0.001,
+} as const;
+
+/** Where the camera was at a touch, and the way to the phone's right edge (x and z; a unit vector). */
+export interface EdgeTouch {
+  camera: [number, number];
+  side: [number, number];
+}
+
+/** A touch from where the camera is, or null when the phone is not held upright (portrait). */
+export function edgeTouch(place: ArPlace, cfg = EDGE_TOUCH): EdgeTouch | null {
+  const m = place.view;
+  // The camera's up axis (the screen's top in portrait) must be near vertical.
+  if (m[5] < Math.cos((cfg.maxTiltDeg * Math.PI) / 180)) return null;
+  const length = Math.hypot(m[0], m[2]);
+  if (length < 0.5) return null;
+  return { camera: [m[12], m[14]], side: [m[0] / length, m[2] / length] };
+}
+
+/** The point of the wall a touch gives: the camera moved to the phone's edge (x and z). */
+export const touchPoint = (touch: EdgeTouch, offsetM: number = EDGE_TOUCH.offsetM): [number, number] => [
+  touch.camera[0] + touch.side[0] * offsetM,
+  touch.camera[1] + touch.side[1] * offsetM,
+];
+
+/** The wall through two touches of it, or null when they are too close to give its direction. */
+export function touchWall(
+  a: EdgeTouch,
+  b: EdgeTouch,
+  offsetM: number = EDGE_TOUCH.offsetM,
+  cfg = FLOOR_LINE,
+): FloorLine | null {
+  return footWall(touchPoint(a, offsetM), touchPoint(b, offsetM), cfg);
+}
+
+/**
+ * The camera-to-edge offset that best fits a tape laid square to the wall (the least squared
+ * errors over every wall touched and every mark), and the worst error with it: the phone's own
+ * value, found once. Null without touches or marks.
+ */
+export function fitTouchOffset(
+  pairs: readonly (readonly [EdgeTouch, EdgeTouch])[],
+  marks: readonly TapeMark[],
+  cfg = EDGE_TOUCH,
+): { offsetM: number; worstM: number } | null {
+  if (!pairs.length || !marks.length) return null;
+  let best: { offsetM: number; worstM: number; sum: number } | null = null;
+  const steps = Math.round((cfg.fitToM - cfg.fitFromM) / cfg.fitStepM);
+  for (let i = 0; i <= steps; i++) {
+    const offsetM = cfg.fitFromM + i * cfg.fitStepM;
+    const lines = pairs.flatMap(([a, b]) => {
+      const line = touchWall(a, b, offsetM);
+      return line ? [line] : [];
+    });
+    if (!lines.length) continue;
+    const errors = lines.flatMap((line) => marks.map((mark) => lineDistance(line, mark.point) - mark.meters));
+    const sum = errors.reduce((s, e) => s + e * e, 0);
+    if (!best || sum < best.sum) best = { offsetM, worstM: Math.max(...errors.map(Math.abs)), sum };
+  }
+  return best && { offsetM: best.offsetM, worstM: best.worstM };
+}
+
 /** How far a point of the floor (x and z) is from a wall's foot, square to it (meters). */
 export function lineDistance(line: FloorLine, point: readonly [number, number]): number {
   return Math.abs(offset(line, [point[0], point[1]]));
@@ -487,12 +567,17 @@ export interface WallTestStep {
     | 'wallTest.step.tape'
     | 'wallTest.step.wall'
     | 'wallTest.step.footSecond'
+    | 'wallTest.step.touchSecond'
     | 'wallTest.step.done';
   values?: Record<string, number>;
-  /** The buttons offered: mark the tape, measure the wall from a photo, mark a point of its foot. */
+  /**
+   * The buttons offered: mark the tape, measure the wall from a photo, mark a point of its foot,
+   * touch it with the phone's edge.
+   */
   canTape: boolean;
   canWall: boolean;
   canFoot: boolean;
+  canTouch: boolean;
 }
 
 /** Where the wall check stands. */
@@ -508,6 +593,10 @@ export interface WallTestState {
   feet: number;
   /** The first point of a wall's foot is marked and the second is awaited. */
   footPending: boolean;
+  /** Walls touched with the phone's edge (two touches each). */
+  touches: number;
+  /** The first touch of a wall is taken and the second is awaited. */
+  touchPending: boolean;
   /** A mark or a measurement is being taken. */
   busy: boolean;
 }
@@ -515,8 +604,9 @@ export interface WallTestState {
 /**
  * What the user should do now: get located; find the floor; mark the tape at 1, 2 and 3 meters
  * with the reticle (optional: measuring the wall skips it); measure the wall from several spots,
- * both ways (two points of its foot with the reticle, and a photo); then finish. Once the first
- * point of a foot is marked, only the second one is asked for.
+ * with the reticle (two points of its foot) and with the phone's edge (two touches), photos
+ * being optional now; then finish. Once the first point of a foot, or the first touch, is taken,
+ * only the second one is asked for.
  */
 export function wallTestStep({
   located,
@@ -525,19 +615,27 @@ export function wallTestStep({
   walls,
   feet,
   footPending,
+  touches,
+  touchPending,
   busy,
 }: WallTestState): WallTestStep {
-  const none = { canTape: false, canWall: false, canFoot: false };
+  const none = { canTape: false, canWall: false, canFoot: false, canTouch: false };
   if (busy) return { key: 'wallTest.step.busy', ...none };
   if (!located) return { key: 'wallTest.step.locate', ...none };
   if (!floorFound) return { key: 'wallTest.step.floor', ...none };
   if (footPending) return { key: 'wallTest.step.footSecond', ...none, canFoot: true };
-  const measure = { canTape: false, canWall: true, canFoot: true };
-  if (walls === 0 && feet === 0 && tapeMarks < TAPE_MARKS_ASKED) {
+  if (touchPending) return { key: 'wallTest.step.touchSecond', ...none, canTouch: true };
+  const measure = { canTape: false, canWall: true, canFoot: true, canTouch: true };
+  if (walls === 0 && feet === 0 && touches === 0 && tapeMarks < TAPE_MARKS_ASKED) {
     return { key: 'wallTest.step.tape', values: { meters: tapeMarks + 1 }, ...measure, canTape: true };
   }
   // Counted up to the number asked for: more are welcome, but "5 of 4" reads wrong.
-  const values = { photos: Math.min(walls, WALLS_ASKED), feet: Math.min(feet, WALLS_ASKED), asked: WALLS_ASKED };
-  if (walls < WALLS_ASKED || feet < WALLS_ASKED) return { key: 'wallTest.step.wall', values, ...measure };
+  const values = {
+    photos: walls,
+    feet: Math.min(feet, WALLS_ASKED),
+    touches: Math.min(touches, WALLS_ASKED),
+    asked: WALLS_ASKED,
+  };
+  if (feet < WALLS_ASKED || touches < WALLS_ASKED) return { key: 'wallTest.step.wall', values, ...measure };
   return { key: 'wallTest.step.done', values, ...measure };
 }
