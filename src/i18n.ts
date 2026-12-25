@@ -568,8 +568,6 @@ const es = {
     'Elige abajo cómo medir y toca Empezar la prueba. Arriba de cada paso verás a qué apuntar: PISO, CINTA, PARED DE LA CINTA o PIE DE LA PARED DE LA CINTA.',
   'wallTest.downloading': 'Descargando el modelo… {done} de {total} MB',
   'wallTest.method': 'Cómo medir la pared',
-  'wallTest.method.touch': 'Con el canto del teléfono',
-  'wallTest.method.touch.hint': 'Apoyas el costado derecho del teléfono en la pared, dos veces por medición.',
   'wallTest.method.foot': 'Con la mira',
   'wallTest.method.foot.hint': 'Marcas dos puntos de la línea donde el piso toca la pared.',
   'wallTest.method.photo': 'Con foto',
@@ -577,14 +575,7 @@ const es = {
     'Un modelo de profundidad busca esa línea en la foto. Descarga 27 MB la primera vez y tarda unos 12 s por foto.',
   'wallTest.target.floor': 'PISO',
   'wallTest.target.tape': 'CINTA',
-  'wallTest.target.wall': 'PARED DE LA CINTA',
   'wallTest.target.foot': 'PIE DE LA PARED DE LA CINTA',
-  'wallTest.step.touch.first':
-    'Medición 1 de {asked}, apoyo 1 de 2: con la pared a tu derecha, apoya en ella el costado derecho del teléfono (el lado de la cámara), vertical, con la cámara mirando a lo largo de la pared hacia el cuarto, y toca Apoyar aquí.',
-  'wallTest.step.touch.again':
-    'Medición {n} de {asked}, apoyo 1 de 2: despega el teléfono, cámbiate de lugar a lo largo de la misma pared y apóyalo otra vez igual que antes; toca Apoyar aquí.',
-  'wallTest.step.touch.second':
-    'Medición {n} de {asked}, apoyo 2 de 2: desliza el teléfono a lo largo de la misma pared, más de 30 cm, siempre vertical y pegado a ella, y toca Apoyar el 2.º punto.',
   'wallTest.step.foot.first':
     'Medición 1 de {asked}, punto 1 de 2: de pie, a 1–2 m de la pared y con el teléfono a la altura del pecho, pon la mira justo donde el piso toca la pared (abajo del guardaescoba) y toca Marcar el pie.',
   'wallTest.step.foot.again':
@@ -595,8 +586,6 @@ const es = {
     'Foto 1 de {asked}: a 1–2 m de la pared y con el teléfono a la altura del pecho, inclínalo para que la línea donde el piso toca la pared quede en la mitad de abajo de la imagen, quédate quieto y toca Medir con foto.',
   'wallTest.step.photo.again':
     'Foto {n} de {asked}: cámbiate de lugar, frente a la misma pared, encuadra igual que antes y toca Medir con foto.',
-  'wallTest.touchTooClose':
-    'No se guardó: los dos apoyos quedaron a {cm} cm. Desliza el teléfono más de {min} cm a lo largo de la pared y apoya el 2.º punto otra vez.',
   'wallTest.notTapeWall.turned':
     'No se guardó: esa pared queda girada {deg}° respecto a la cinta, y la pared de la cinta queda en escuadra con ella. Mide la pared donde empieza la cinta; la medición empieza de nuevo.',
   'wallTest.notTapeWall.far':
@@ -621,19 +610,6 @@ const es = {
     'Pon la mira sobre la marca de {meters} m de la cinta y toca Marcar {meters} m. Da igual dónde estés parado.',
   'wallTest.step.done':
     'Listo: {n} mediciones de la pared de la cinta. Puedes medir más (desde otro lugar) o tocar Terminar.',
-  'wallTest.touch': 'Apoyar aquí',
-  'wallTest.touchSecond': 'Apoyar el 2.º punto',
-  'wallTest.touchLost':
-    'El teléfono perdió su ubicación: despega un poco el teléfono para que la cámara vea el cuarto e inténtalo de nuevo.',
-  'wallTest.touchUpright': 'Pon el teléfono vertical, con su costado derecho contra la pared, e inténtalo de nuevo.',
-  'wallTest.touchFirst': 'Apoyo 1 guardado.',
-  'wallTest.touchTape': 'Pared con el canto {n}: la marca de {meters} m queda a {cm} cm de la pared',
-  'wallTest.touchSaved': 'Pared con el canto {n} guardada',
-  'wallTest.touchGap': 'apoyos a {cm} cm uno del otro',
-  'wallTest.touchOffset': 'Calculado con la cámara a {cm} cm del canto del teléfono.',
-  'wallTest.touchFit':
-    'Según la cinta, la cámara queda a {cm} cm del canto del teléfono; con eso, el peor error sería {worst} cm.',
-  'wallTest.result.touches': 'Con el canto del teléfono',
   'wallTest.footNoFloor':
     'La mira no apunta al suelo cerca (a menos de 5 m). Ponla donde el piso toca la pared e inténtalo de nuevo.',
   'wallTest.footFirst': 'Punto 1 guardado.',
@@ -1140,9 +1116,9 @@ const es = {
   'plan.intro.title': 'Dibuja el plano caminando por el cuarto',
   'plan.intro.1': 'Apunta al piso',
   'plan.intro.1.hint': 'Mueve el teléfono despacio hasta que el círculo se ponga naranja.',
-  'plan.intro.2': 'Toca cada esquina, dando la vuelta',
+  'plan.intro.2': 'Marca el pie de cada pared, dando la vuelta',
   'plan.intro.2.hint':
-    'Pon el círculo donde el piso se junta con las paredes y toca «Añadir esquina». Acaba en la primera. Mira también las paredes al pasar: la app encuentra esquinas, aunque un mueble las tape, y te las ofrece.',
+    'Pon el círculo donde el piso toca una pared y marca dos puntos de esa línea, cerca de sus dos extremos; luego sigue con la pared de al lado. La app calcula las esquinas, aunque un mueble las tape, y dibuja el cuarto en un plano pequeño.',
   'plan.intro.3': 'Marca la altura del techo',
   'plan.intro.3.hint': 'Apunta al borde de arriba de una pared, donde se junta con el techo.',
   'plan.intro.4': 'Marca puertas, ventanas y arcos',
@@ -1159,6 +1135,28 @@ const es = {
   'plan.undo': 'Deshacer',
   'plan.addCorner': 'Añadir esquina',
   'plan.close': 'Cerrar el plano',
+  'plan.way': 'Cómo marcar el cuarto',
+  'plan.wayWalls': 'Por paredes',
+  'plan.wayCorners': 'Por esquinas',
+  'plan.wallsCount': 'Paredes: {count}',
+  'plan.walls.mark': 'Marcar el pie',
+  'plan.walls.markSecond': 'Marcar el 2.º punto',
+  'plan.walls.first':
+    'Pared {n}, punto 1 de 2: pon la mira donde el piso toca una pared, cerca de una esquina, y toca Marcar el pie',
+  'plan.walls.second':
+    'Pared {n}, punto 2 de 2: lleva la mira por el pie de la misma pared, cerca de su otra esquina, y toca',
+  'plan.walls.next':
+    'Pared {n}, punto 1 de 2: sigue con la pared de al lado (la que dobla en la esquina) y marca su pie',
+  'plan.walls.spread': 'Lleva la mira más lejos del primer punto, por la misma pared: al menos {cm} cm',
+  'plan.walls.parallel': 'Las paredes {a} y {b} no forman esquina: deshaz la última y marca la pared que dobla',
+  'plan.walls.far': 'Las paredes {a} y {b} se juntan demasiado lejos: deshaz la última y márcala otra vez',
+  'plan.walls.short':
+    'La pared {n} quedó marcada en un tramo corto: marca dos puntos más en ella, cerca de su otra esquina (al menos {m} m entre los extremos)',
+  'plan.walls.shorts':
+    'Las paredes {walls} quedaron marcadas en tramos cortos: marca dos puntos más en cada una, cerca de su otra esquina',
+  'plan.walls.crossing':
+    'Las paredes se cruzan: deshaz la última y revisa el orden (una tras otra, dando la vuelta al cuarto)',
+  'plan.walls.close': '{n} paredes: si ya están todas, toca Cerrar el plano; si falta alguna, marca su pie',
   'plan.setHeight': 'Fijar la altura',
   'plan.skip': 'Saltar',
   'plan.done': 'Terminar',
@@ -1841,8 +1839,6 @@ const en: Record<MessageKey, string> = {
     "Choose below how to measure and tap Start the test. Above each step you will see what to aim at: FLOOR, TAPE, TAPE'S WALL or FOOT OF THE TAPE'S WALL.",
   'wallTest.downloading': 'Downloading the model… {done} of {total} MB',
   'wallTest.method': 'How to measure the wall',
-  'wallTest.method.touch': "With the phone's edge",
-  'wallTest.method.touch.hint': "You lay the phone's right side on the wall, twice per measurement.",
   'wallTest.method.foot': 'With the reticle',
   'wallTest.method.foot.hint': 'You mark two points of the line where the floor meets the wall.',
   'wallTest.method.photo': 'From a photo',
@@ -1850,14 +1846,7 @@ const en: Record<MessageKey, string> = {
     'A depth model looks for that line in the photo. It downloads 27 MB the first time and takes about 12 s per photo.',
   'wallTest.target.floor': 'FLOOR',
   'wallTest.target.tape': 'TAPE',
-  'wallTest.target.wall': "TAPE'S WALL",
   'wallTest.target.foot': "FOOT OF THE TAPE'S WALL",
-  'wallTest.step.touch.first':
-    "Measurement 1 of {asked}, touch 1 of 2: with the wall on your right, lay the phone's right side (the camera's side) on it, upright, with the camera looking along the wall into the room, and tap Touch here.",
-  'wallTest.step.touch.again':
-    'Measurement {n} of {asked}, touch 1 of 2: lift the phone, move to another spot along the same wall and lay it on the wall again as before; tap Touch here.',
-  'wallTest.step.touch.second':
-    'Measurement {n} of {asked}, touch 2 of 2: slide the phone along the same wall, more than 30 cm, upright and against it, and tap Touch the 2nd point.',
   'wallTest.step.foot.first':
     'Measurement 1 of {asked}, point 1 of 2: standing 1–2 m from the wall with the phone at chest height, put the reticle right where the floor meets the wall (below the skirting board) and tap Mark the foot.',
   'wallTest.step.foot.again':
@@ -1868,8 +1857,6 @@ const en: Record<MessageKey, string> = {
     'Photo 1 of {asked}: 1–2 m from the wall with the phone at chest height, tilt it so the line where the floor meets the wall is in the lower half of the picture, hold still and tap Measure with a photo.',
   'wallTest.step.photo.again':
     'Photo {n} of {asked}: move to another spot in front of the same wall, frame it as before and tap Measure with a photo.',
-  'wallTest.touchTooClose':
-    'Not saved: the two touches were {cm} cm apart. Slide the phone more than {min} cm along the wall and touch the 2nd point again.',
   'wallTest.notTapeWall.turned':
     "Not saved: that wall is turned {deg}° from the tape, and the tape's wall is square to it. Measure the wall where the tape starts; the measurement starts again.",
   'wallTest.notTapeWall.far':
@@ -1894,19 +1881,6 @@ const en: Record<MessageKey, string> = {
     "Put the reticle on the tape's {meters} m mark and tap Mark {meters} m. It does not matter where you stand.",
   'wallTest.step.done':
     "Done: {n} measurements of the tape's wall. You can measure more (from another spot) or tap Finish.",
-  'wallTest.touch': 'Touch here',
-  'wallTest.touchSecond': 'Touch the 2nd point',
-  'wallTest.touchLost':
-    'The phone lost its place: move it a little off the wall so the camera sees the room, and try again.',
-  'wallTest.touchUpright': 'Hold the phone upright with its right side against the wall, and try again.',
-  'wallTest.touchFirst': 'Touch 1 saved.',
-  'wallTest.touchTape': 'Wall with the edge {n}: the {meters} m mark is {cm} cm from the wall',
-  'wallTest.touchSaved': 'Wall with the edge {n} saved',
-  'wallTest.touchGap': 'touches {cm} cm apart',
-  'wallTest.touchOffset': "Worked out with the camera {cm} cm from the phone's edge.",
-  'wallTest.touchFit':
-    "By the tape, the camera is {cm} cm from the phone's edge; with that, the worst error would be {worst} cm.",
-  'wallTest.result.touches': "With the phone's edge",
   'wallTest.footNoFloor':
     'The reticle is not on the floor nearby (within 5 m). Put it where the floor meets the wall and try again.',
   'wallTest.footFirst': 'Point 1 saved.',
@@ -2405,9 +2379,9 @@ const en: Record<MessageKey, string> = {
   'plan.intro.title': 'Draw the plan by walking round the room',
   'plan.intro.1': 'Point at the floor',
   'plan.intro.1.hint': 'Move the phone slowly until the circle turns orange.',
-  'plan.intro.2': 'Tap each corner, going round',
+  'plan.intro.2': 'Mark the foot of each wall, going round',
   'plan.intro.2.hint':
-    'Put the circle where the floor meets the walls and tap "Add corner". End at the first one. Look at the walls too as you go: the app finds corners, even behind furniture, and offers them.',
+    'Put the circle where the floor meets a wall and mark two points of that line, near its two ends; then go on with the next wall. The app works out the corners, even behind furniture, and draws the room on a small plan.',
   'plan.intro.3': 'Mark the ceiling height',
   'plan.intro.3.hint': 'Aim at the top edge of a wall, where it meets the ceiling.',
   'plan.intro.4': 'Mark doors, windows and arches',
@@ -2424,6 +2398,27 @@ const en: Record<MessageKey, string> = {
   'plan.undo': 'Undo',
   'plan.addCorner': 'Add corner',
   'plan.close': 'Close the plan',
+  'plan.way': 'How to mark the room',
+  'plan.wayWalls': 'By walls',
+  'plan.wayCorners': 'By corners',
+  'plan.wallsCount': 'Walls: {count}',
+  'plan.walls.mark': 'Mark the foot',
+  'plan.walls.markSecond': 'Mark the 2nd point',
+  'plan.walls.first':
+    'Wall {n}, point 1 of 2: put the aim where the floor meets a wall, near a corner, and tap Mark the foot',
+  'plan.walls.second':
+    'Wall {n}, point 2 of 2: move the aim along the foot of the same wall, near its other corner, and tap',
+  'plan.walls.next':
+    'Wall {n}, point 1 of 2: go on with the next wall (the one that turns at the corner) and mark its foot',
+  'plan.walls.spread': 'Move the aim farther from the first point, along the same wall: at least {cm} cm',
+  'plan.walls.parallel': 'Walls {a} and {b} make no corner: undo the last one and mark the wall that turns',
+  'plan.walls.far': 'Walls {a} and {b} meet too far away: undo the last one and mark it again',
+  'plan.walls.short':
+    'Wall {n} was marked over a short stretch: mark two more points on it, near its other corner (at least {m} m between the ends)',
+  'plan.walls.shorts':
+    'Walls {walls} were marked over short stretches: mark two more points on each, near its other corner',
+  'plan.walls.crossing': 'The walls cross: undo the last one and check the order (one after another, round the room)',
+  'plan.walls.close': '{n} walls: if they are all there, tap Close the plan; if one is missing, mark its foot',
   'plan.setHeight': 'Set height',
   'plan.skip': 'Skip',
   'plan.done': 'Finish',

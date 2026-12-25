@@ -1833,11 +1833,23 @@ progress {
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+/* The room from above while it is traced wall by wall: below the guide, out of the aim's way. */
+.plan-draw .mini-plan {
+  position: absolute;
+  top: calc(160px + env(safe-area-inset-top));
+  right: 12px;
+  width: 120px;
+  height: 120px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
 .plan-draw .aim-readout:empty {
   display: none;
 }
 .plan-draw .kind-toggle,
 .plan-draw .top-toggle,
+.plan-draw .way-toggle,
 .plan-draw .corner-toggle,
 .plan-draw .ceiling-toggle {
   background: rgba(0, 0, 0, 0.35);
@@ -1869,7 +1881,9 @@ progress {
 }
 .plan-draw .roof-toggle[hidden],
 .plan-draw .realign[hidden],
+.plan-draw .way-toggle[hidden],
 .plan-draw .corner-toggle[hidden],
+.plan-draw .mini-plan[hidden],
 .plan-draw .ceiling-toggle[hidden],
 .plan-draw .kind-toggle[hidden],
 .plan-draw .top-toggle[hidden],

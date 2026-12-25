@@ -41,6 +41,14 @@ import { findCorners, findWalls, snapCorner, WallHits, type FoundCorner } from '
 import { $ } from '../html';
 import { icons } from '../ui';
 import type { SessionTrace } from '../room-trace';
+import {
+  addWallPoints,
+  wallSegments,
+  wallTraceShape,
+  wallTraceStep,
+  type TracedWall,
+  type WallTraceStep,
+} from '../wall-trace';
 
 /**
  * Tracing a room with AR tracking (`floor-plan.ts` holds every rule), over a running AR session:
@@ -65,6 +73,12 @@ import type { SessionTrace } from '../room-trace';
  * marked (`plan-columns.ts`): one corner of a column in a corner of the room, two of one against
  * a wall, three of one standing on its own. An arch is a third kind of opening, round or
  * flat on top; a round one is drawn over the camera with its curve.
+ *
+ * The outline is taken wall by wall by default (`wall-trace.ts`): going round the room, two
+ * points at the foot of each wall, near its two ends; the corners are where each wall meets the
+ * next, computed even behind furniture, and the room closes once every wall is marked over a
+ * long enough stretch. A small plan shows the walls and corners from above as they come in. Tracing
+ * corner by corner (the three ways above) is the other choice, offered before the first mark.
  */
 
 /** An outline left before it was closed: its floor and corners, in the space of the session it was traced in. */
@@ -127,6 +141,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   layer.className = 'trace-layer plan-draw';
   layer.innerHTML = `
       <canvas class="overlay"></canvas>
+      <canvas class="mini-plan" aria-hidden="true" hidden></canvas>
       <div class="aim" aria-hidden="true"></div>
       <div class="aim-readout" aria-live="off"></div>
       <div class="cap-top">
@@ -137,6 +152,10 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       <div class="guide" role="status"><span class="msg">${t('plan.guide.floor')}</span></div>
       <div class="cap-bottom">
         <button class="cap-chip realign" data-act="realign" hidden>${t('plan.realign')}</button>
+        <div class="segmented way-toggle" role="radiogroup" aria-label="${t('plan.way')}" hidden>
+          <button role="radio" aria-checked="true" data-way="walls">${t('plan.wayWalls')}</button>
+          <button role="radio" aria-checked="false" data-way="corners">${t('plan.wayCorners')}</button>
+        </div>
         <div class="segmented corner-toggle" role="radiogroup" aria-label="${t('plan.cornerKind')}" hidden>
           <button role="radio" aria-checked="true" data-corner="visible">${t('plan.cornerVisible')}</button>
           <button role="radio" aria-checked="false" data-corner="hidden">${t('plan.cornerHidden')}</button>
@@ -174,6 +193,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   const kindToggle = $(layer, '.kind-toggle');
   const topToggle = $(layer, '.top-toggle');
   const cornerToggle = $(layer, '.corner-toggle');
+  const wayToggle = $(layer, '.way-toggle');
+  const miniPlan = $<HTMLCanvasElement>(layer, '.mini-plan');
   const ceilingToggle = $(layer, '.ceiling-toggle');
   const roofToggle = $<HTMLButtonElement>(layer, '[data-act=roof]');
   const realignButton = $<HTMLButtonElement>(layer, '[data-act=realign]');
@@ -207,6 +228,15 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   let firstSight: ArRay | null = null;
   const wallPicks: Vec3[] = [];
   let realigning: Realigning | null = null;
+  // Tracing wall by wall (the default) or corner by corner; the walls marked so far, in order round
+  // the room, the first point of the wall being marked, the walls before each change (for undo),
+  // and the step the aim gives now.
+  let way: 'walls' | 'corners' = 'walls';
+  let tracedWalls: TracedWall[] = [];
+  let wallPoint: Vec2 | null = null;
+  const wallHistory: TracedWall[][] = [];
+  let wallsStep: WallTraceStep | null = null;
+  let canCloseWalls = false;
   const draft = options.draftKey ? drafts.get(options.draftKey) : undefined;
   // What the aim gives this frame, kept for the button taps.
   let ray: ArRay | null = null;
@@ -432,14 +462,21 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     updateButtons();
   };
 
+  /** Whether anything of the outline was marked yet, wall by wall or corner by corner. */
+  const started = () =>
+    corners.length > 0 || tracedWalls.length > 0 || !!wallPoint || !!firstSight || wallPicks.length > 0;
+  /** Tracing wall by wall, before the room is closed. */
+  const byWalls = () => phase === 'corners' && way === 'walls';
+
   /** Before the first corner, a trace that may be skipped offers to. */
   const offersSkip = () =>
-    options.skippable && !realigning && (phase === 'floor' || (phase === 'corners' && !corners.length));
+    options.skippable && !realigning && (phase === 'floor' || (phase === 'corners' && !started()));
 
   const updateButtons = () => {
     kindToggle.hidden = phase !== 'openings' || !!realigning;
     topToggle.hidden = kindToggle.hidden || openingKind !== 'arch';
-    cornerToggle.hidden = phase !== 'corners' || !!realigning;
+    cornerToggle.hidden = phase !== 'corners' || !!realigning || way === 'walls';
+    wayToggle.hidden = phase !== 'corners' || !!realigning || started();
     ceilingToggle.hidden = phase !== 'height' || !!realigning;
     roofToggle.hidden = ceilingToggle.hidden;
     realignButton.hidden = phase === 'floor' || !!realigning || corners.length < 2;
@@ -454,11 +491,16 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       return;
     }
     undoButton.disabled =
-      phase === 'floor' || (phase === 'corners' && !corners.length && !firstSight && !wallPicks.length);
+      phase === 'floor' ||
+      (byWalls() && !wallPoint && !wallHistory.length) ||
+      (phase === 'corners' && way === 'corners' && !corners.length && !firstSight && !wallPicks.length);
     secondButton.hidden = phase === 'floor' && !offersSkip();
     if (offersSkip()) {
       secondButton.textContent = t(options.skipLabel ?? 'plan.skipTrace');
       secondButton.disabled = false;
+    } else if (byWalls()) {
+      secondButton.textContent = t('plan.close');
+      secondButton.disabled = !canCloseWalls;
     } else if (phase === 'corners') {
       secondButton.textContent = t('plan.close');
       secondButton.disabled = corners.length < 3;
@@ -472,7 +514,9 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       secondButton.textContent = t(options.doneLabel);
       secondButton.disabled = !!openingStart;
     }
-    if (phase === 'corners') {
+    if (byWalls()) {
+      mainButton.textContent = t(wallPoint ? 'plan.walls.markSecond' : 'plan.walls.mark');
+    } else if (phase === 'corners') {
       mainButton.textContent = t(
         closes
           ? 'plan.close'
@@ -485,8 +529,9 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     } else if (phase === 'columns') mainButton.textContent = t('plan.markColumn');
     else if (phase === 'height') mainButton.textContent = t(slopedCeiling ? 'plan.markTop' : 'plan.setHeight');
     else if (phase === 'openings') mainButton.textContent = t(openingStart ? 'plan.markEnd' : 'plan.markStart');
-    const step =
-      phase === 'corners'
+    const step = byWalls()
+      ? t('plan.wallsCount', { count: tracedWalls.length })
+      : phase === 'corners'
         ? t('plan.corners', { count: corners.length })
         : phase === 'openings'
           ? t('plan.openings', { count: openings.length })
@@ -503,12 +548,32 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     setPhase('columns');
   };
 
+  /** Closes a room traced wall by wall: its corners become the outline's, each anchored. */
+  const closeWalls = () => {
+    const outline = wallTraceShape(tracedWalls).outline;
+    if (!outline) return;
+    corners.splice(0, corners.length, ...outline.map(([x, z]): Vec3 => [x, floorY, z]));
+    reanchor();
+    closeOutline();
+  };
+
   mainButton.addEventListener('click', () => {
     if (!canTap) return;
     if (realigning) return takeRealignPick(realigning);
     // Going on after a warning means the outline still lines up.
     suspect = false;
-    if (phase === 'corners' && cornerMode === 'hidden' && !firstSight && ray) {
+    if (byWalls()) {
+      if (!floorAim?.usable || !ray) return;
+      const point: Vec2 = [floorAim.point[0], floorAim.point[2]];
+      if (!wallPoint) wallPoint = point;
+      else {
+        // The phone is on the room's side of the wall: the wall's line faces it.
+        wallHistory.push(tracedWalls);
+        tracedWalls = addWallPoints(tracedWalls, wallPoint, point, [ray.origin[0], ray.origin[2]]).walls;
+        wallPoint = null;
+      }
+      pulse();
+    } else if (phase === 'corners' && cornerMode === 'hidden' && !firstSight && ray) {
       firstSight = ray;
       pulse();
     } else if (phase === 'corners' && cornerMode === 'walls' && !wallStep().last) {
@@ -592,7 +657,9 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       return;
     }
     if (offersSkip()) finish({ action: 'skip' });
-    else if (phase === 'corners' && corners.length >= 3) closeOutline();
+    else if (byWalls()) {
+      if (canCloseWalls) closeWalls();
+    } else if (phase === 'corners' && corners.length >= 3) closeOutline();
     else if (phase === 'columns' && !columnTaps.length) afterColumns();
     else if (phase === 'columns' && columnShape?.ok) {
       columns.push(onFloor(columnShape.column.corners));
@@ -609,6 +676,8 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
 
   undoButton.addEventListener('click', () => {
     if (realigning) realigning.picks.pop();
+    else if (byWalls() && wallPoint) wallPoint = null;
+    else if (byWalls()) tracedWalls = wallHistory.pop() ?? tracedWalls;
     else if (phase === 'corners' && firstSight) firstSight = null;
     else if (phase === 'corners' && wallPicks.length) wallPicks.pop();
     else if (phase === 'corners') {
@@ -619,8 +688,14 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       columnTaps.pop();
       columnShape = columnWith(null);
     } else if (phase === 'columns' && columns.length) columns.pop();
-    else if (phase === 'columns') setPhase('corners');
-    else if (phase === 'height') setPhase('columns');
+    else if (phase === 'columns') {
+      // Back to the walls: the corners they gave are taken again when the room is closed again.
+      if (way === 'walls') {
+        corners.length = 0;
+        dropAnchors();
+      }
+      setPhase('corners');
+    } else if (phase === 'height') setPhase('columns');
     else if (phase === 'openings') {
       if (openingStart) openingStart = null;
       else if (openings.length) openings.pop();
@@ -633,6 +708,14 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   });
 
   realignButton.addEventListener('click', () => startRealigning(false));
+
+  wayToggle.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-way]');
+    if (!button || started()) return;
+    way = button.dataset.way as typeof way;
+    for (const b of wayToggle.querySelectorAll('[data-way]')) b.setAttribute('aria-checked', String(b === button));
+    updateButtons();
+  });
 
   cornerToggle.addEventListener('click', (e) => {
     const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-corner]');
@@ -757,7 +840,7 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     cornerTop = slopeAiming && ray ? aimAtCornerTop(ray, corners[cornerHeights.length], floorY) : null;
     findCornersNow(floorKnown);
     snapped = null;
-    const snapping = (phase === 'corners' && cornerMode === 'visible') || phase === 'columns';
+    const snapping = (phase === 'corners' && way === 'corners' && cornerMode === 'visible') || phase === 'columns';
     if (snapping && !realigning && floorAim?.usable) {
       const near = snapCorner(floorAim.point, foundCorners);
       if (near) snapped = [near.point[0], floorY, near.point[2]];
@@ -801,9 +884,19 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
             }
           : null,
     });
-    canTap = guide.canTap && !!ray;
-    if (closes !== guide.closes) {
-      closes = guide.closes;
+    // Wall by wall, the step comes from the walls (`wallTraceStep`), but for the warnings that stop the taps.
+    const stopped = guide.message === 'plan.guide.tracking' || guide.message === 'plan.guide.slower';
+    wallsStep = null;
+    if (byWalls() && !realigning) {
+      const state = !floorAim ? 'up' : floorAim.usable ? 'ok' : floorAim.reason;
+      const point: Vec2 | null = floorAim?.point ? [floorAim.point[0], floorAim.point[2]] : null;
+      wallsStep = wallTraceStep(tracedWalls, wallPoint, { state, point });
+    }
+    canTap = (wallsStep ? wallsStep.canMark && !stopped : guide.canTap) && !!ray;
+    const wallsClose = !!wallsStep?.canClose && !stopped;
+    if (closes !== guide.closes || canCloseWalls !== wallsClose) {
+      closes = wallsStep ? false : guide.closes;
+      canCloseWalls = wallsClose;
       updateButtons();
     }
     mainButton.disabled = !canTap;
@@ -811,15 +904,18 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     if (notice && performance.now() > notice.until) notice = null;
     // A notice gives way to the warnings that stop the taps (tracking lost, turning too fast).
     const text =
-      notice && guide.message !== 'plan.guide.tracking' && guide.message !== 'plan.guide.slower'
+      notice && !stopped
         ? notice.text
-        : t(guide.message);
+        : wallsStep && !stopped
+          ? t(wallsStep.message, wallsStep.values)
+          : t(guide.message);
     if (text !== shownMessage) {
       shownMessage = text;
       msg.textContent = text;
     }
     readout.textContent = readoutText();
     draw();
+    drawMiniPlan();
   };
 
   /**
@@ -840,6 +936,12 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
   function readoutText(): string {
     const cm = (m: number) => Math.round(m * 100);
     if (realigning) return '';
+    if (byWalls()) {
+      const aim = floorAim?.usable ? floorAim.point : null;
+      return wallPoint && aim
+        ? t('plan.readout', { cm: cm(Math.hypot(aim[0] - wallPoint[0], aim[2] - wallPoint[1])) })
+        : '';
+    }
     const point = pendingCorner();
     if (phase === 'corners' && point && corners.length) {
       return t('plan.readout', { cm: cm(flatDistance(corners.at(-1)!, point)) });
@@ -896,7 +998,23 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
       const c = corners[cornerHeights.length];
       line(c, up(c, PLAN.maxHeightM / 2), accent, 3, [8, 6]);
     }
-    if (phase === 'corners' && !realigning) {
+    if (byWalls() && !realigning) {
+      // The walls marked: each between its corners (red while too short a stretch is marked), its
+      // points as posts, and the first point of the wall being marked joined to the aim.
+      const shape = wallTraceShape(tracedWalls);
+      const floor = (p: Vec2): Vec3 => [p[0], floorY, p[1]];
+      wallSegments(tracedWalls, shape).forEach(([a, b], i) => {
+        const short = shape.shortWalls.some((s) => s.wall === i);
+        line(floor(a), floor(b), short ? '#ff6b6b' : '#48bb78', 4);
+      });
+      for (const c of [...shape.corners, shape.closing]) if (c) line(floor(c), up(floor(c), 0.4), accent, 4);
+      for (const wall of tracedWalls) for (const p of wall.points) line(floor(p), up(floor(p), 0.2), '#fff', 3);
+      if (wallPoint) {
+        line(floor(wallPoint), up(floor(wallPoint), 0.3), accent, 4);
+        if (floorAim?.usable) line(floor(wallPoint), floorAim.point, '#fff', 3, [8, 6]);
+      }
+    }
+    if (phase === 'corners' && way === 'corners' && !realigning) {
       // Corners found from the walls and not taken yet: a short post each, the one aimed at brighter.
       for (const c of foundCorners) {
         const p: Vec3 = [c.point[0], floorY, c.point[2]];
@@ -959,6 +1077,72 @@ export function traceRoom(host: HTMLElement, ar: ArSession, options: TraceOption
     const pending = phase === 'openings' && openingStart && wallAim ? pendingOpening(openingStart, wallAim) : null;
     if (pending) outline(pending, '#fff');
     g.setLineDash([]);
+  }
+
+  /**
+   * The room from above, top right: wall by wall, the walls marked (numbered as the steps name
+   * them, red while too short) and their corners; corner by corner, the outline so far; and the
+   * phone. Hidden until there is something to show.
+   */
+  function drawMiniPlan() {
+    const place = ar.now?.place;
+    const shape = byWalls() ? wallTraceShape(tracedWalls) : null;
+    const segments = shape ? wallSegments(tracedWalls, shape) : [];
+    const outline = shape ? [] : corners.map((c): Vec2 => [c[0], c[2]]);
+    const show = phase !== 'floor' && !realigning && (segments.length > 0 || outline.length > 1 || !!wallPoint);
+    miniPlan.hidden = !show;
+    if (!show) return;
+    const ratio = devicePixelRatio || 1;
+    const [w, h] = [Math.round(miniPlan.clientWidth * ratio), Math.round(miniPlan.clientHeight * ratio)];
+    if (!w || !h) return;
+    if (miniPlan.width !== w || miniPlan.height !== h) [miniPlan.width, miniPlan.height] = [w, h];
+    const g = miniPlan.getContext('2d');
+    if (!g) return;
+    g.clearRect(0, 0, w, h);
+    const phone: Vec2 | null = place ? [place.view[12], place.view[14]] : null;
+    const points = [...segments.flat(), ...outline, ...(wallPoint ? [wallPoint] : []), ...(phone ? [phone] : [])];
+    const xs = points.map((p) => p[0]);
+    const zs = points.map((p) => p[1]);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const pad = 14 * ratio;
+    const scale = Math.min((w - 2 * pad) / Math.max(x1 - x0, 2), (h - 2 * pad) / Math.max(z1 - z0, 2));
+    const at = (p: Vec2): [number, number] => [
+      w / 2 + (p[0] - (x0 + x1) / 2) * scale,
+      h / 2 + (p[1] - (z0 + z1) / 2) * scale,
+    ];
+    g.lineWidth = 2 * ratio;
+    g.font = `${11 * ratio}px sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    segments.forEach(([a, b], i) => {
+      const color = shape!.shortWalls.some((s) => s.wall === i) ? '#ff6b6b' : '#48bb78';
+      g.strokeStyle = color;
+      g.beginPath();
+      g.moveTo(...at(a));
+      g.lineTo(...at(b));
+      g.stroke();
+      // The wall's number, on the room's side.
+      const n = shape!.lines[i].normal;
+      const [mx, my] = at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+      g.fillStyle = color;
+      g.fillText(String(i + 1), mx + n[0] * 9 * ratio, my + n[1] * 9 * ratio);
+    });
+    if (outline.length > 1) {
+      g.strokeStyle = '#ffb020';
+      g.beginPath();
+      outline.forEach((p, i) => (i ? g.lineTo(...at(p)) : g.moveTo(...at(p))));
+      if (closed()) g.closePath();
+      g.stroke();
+    }
+    const dot = (p: Vec2, color: string, r: number) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.arc(...at(p), r * ratio, 0, 2 * Math.PI);
+      g.fill();
+    };
+    for (const c of shape ? [...shape.corners, shape.closing] : []) if (c) dot(c, '#ffb020', 3);
+    if (wallPoint) dot(wallPoint, '#ffb020', 3);
+    if (phone) dot(phone, '#fff', 4);
   }
 
   // Look for the floor until it is found; then go on from an unclosed outline, if one was left.
