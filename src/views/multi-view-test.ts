@@ -1,5 +1,8 @@
 import { unzip } from 'fflate';
+import { watchCaptures, type WatchState } from '../auto-transfer';
+import { DriveClient } from '../drive';
 import { detectFeatures, toGrey } from '../features';
+import { getAccessToken, hasToken, isGoogleConfigured } from '../google-auth';
 import { formatBytes } from '../format';
 import { $, escapeHtml } from '../html';
 import { getLocale, t } from '../i18n';
@@ -47,6 +50,8 @@ const MODEL_NAMES = Object.keys(MULTI_VIEW_MODELS) as MultiViewModelName[];
 const modelBytes = (name: MultiViewModelName) =>
   MULTI_VIEW_MODELS[name].graph.bytes + MULTI_VIEW_MODELS[name].weights.bytes;
 
+/** How often Drive is asked for a new capture. */
+const WATCH_EVERY_MS = 20_000;
 /** Details are matched on pictures this long, as when a room is processed on the phone (`phone-worker.ts`). */
 const FEATURE_SIDE = 480;
 const FEATURES = 500;
@@ -64,7 +69,11 @@ interface Outcome {
   points: number;
   seconds: number;
   room: MeasuredRoom;
-  checks: TapeCheck[];
+}
+
+/** A result on the screen, which can be compared again when the tape's values change. */
+interface ShownOutcome {
+  compare(tape: Sizes): void;
 }
 
 export async function showMultiViewTest(app: HTMLElement) {
@@ -96,6 +105,12 @@ export async function showMultiViewTest(app: HTMLElement) {
       </label>`,
     ).join('')}</fieldset>
     <p class="muted small">${t('multiView.download')}</p>
+    ${
+      isGoogleConfigured()
+        ? `<div class="card send-card"><span class="grow"><strong>${t('multiView.watch.title')}</strong><span class="muted small">${t('multiView.watch.hint')}</span><span class="small" data-role="watch" role="status"></span></span>
+      <button class="secondary" data-act="watch">${t('multiView.watch.start')}</button></div>`
+        : ''
+    }
     <label class="button secondary multi-view-file">${t('multiView.file')}
       <input type="file" accept=".zip,application/zip" data-act="file" class="visually-hidden"></label>
     <div class="multi-view-form" data-role="walk"></div>
@@ -108,42 +123,50 @@ export async function showMultiViewTest(app: HTMLElement) {
   const forget = $<HTMLButtonElement>(form, '[data-act=forget]');
   const walkSlot = $(form, '[data-role=walk]');
   let loaded: { walk: Walk; files: Record<string, Uint8Array> } | null = null;
+  /** The latest load, so a slower earlier one does not replace it. */
+  let latest: Blob | null = null;
+  let measuring: Promise<void> | null = null;
+  let shown: ShownOutcome | null = null;
 
-  file.addEventListener('change', async () => {
-    loaded = null;
+  /** Opens an archive, chosen here or come from the phone. False when it cannot be measured. */
+  const load = async (archive: Blob, name: string): Promise<boolean> => {
+    latest = archive;
+    loaded = shown = null;
     run.disabled = true;
     result.innerHTML = '';
-    const chosen = file.files?.[0];
-    walkSlot.innerHTML = chosen ? loadingLine(t('multiView.reading')) : '';
-    if (!chosen) return;
+    walkSlot.innerHTML = loadingLine(t('multiView.reading'));
     try {
-      const files = await unzipped(chosen);
-      if (file.files?.[0] !== chosen) return; // another file was chosen meanwhile
+      const files = await unzipped(archive);
+      if (latest !== archive) return false; // another one was opened meanwhile
       loaded = { walk: readWalk(files), files };
-      walkSlot.innerHTML = walkForm(loaded.walk, chosen.name);
+      walkSlot.innerHTML = walkForm(loaded.walk, name);
       run.disabled = false;
+      return true;
     } catch (error) {
-      if (file.files?.[0] !== chosen) return;
+      if (latest !== archive) return false;
       console.error('Reading the capture failed', error);
       const code = error instanceof WalkError ? error.code : 'notCapture';
-      walkSlot.innerHTML = `<p class="warning-text" role="alert">${t(`multiView.error.${code}`)}</p>`;
+      walkSlot.innerHTML = `<p><strong>${escapeHtml(name)}</strong></p>
+        <p class="warning-text" role="alert">${t(`multiView.error.${code}`)}</p>`;
+      return false;
     }
-  });
+  };
 
-  run.addEventListener('click', async () => {
+  /** Measures the open capture and shows the result. */
+  const start = async () => {
     if (!loaded) return;
     const { walk, files } = loaded;
     const model = $<HTMLInputElement>(form, '[name=multi-view-model]:checked').value as MultiViewModelName;
-    const tape = typedTape(walkSlot);
     const progress = $(form, '[data-role=progress]');
     const say = (text: string) => (progress.innerHTML = loadingLine(text));
     result.innerHTML = '';
+    shown = null;
     file.disabled = forget.disabled = true;
     try {
       const done = await withBusy(run, t('multiView.running'), () =>
-        measure(walk, files, model, tape, say, () => page.isConnected),
+        measure(walk, files, model, say, () => page.isConnected),
       );
-      if (done) showOutcome(result, done.outcome, done.points, walk);
+      if (done) shown = showOutcome(result, done.outcome, done.points, walk, typedTape(walkSlot));
     } catch (error) {
       console.error('The multi-view test failed', error);
       result.innerHTML = `<div class="card"><p class="warning-text" role="alert">${t('multiView.failed')}</p>
@@ -152,7 +175,26 @@ export async function showMultiViewTest(app: HTMLElement) {
       progress.innerHTML = '';
       file.disabled = forget.disabled = false;
     }
+  };
+  const measureLoaded = () => (measuring ??= start().finally(() => (measuring = null)));
+
+  file.addEventListener('change', () => {
+    const chosen = file.files?.[0];
+    if (chosen) void load(chosen, chosen.name);
   });
+  run.addEventListener('click', () => void measureLoaded());
+  // The tape is only compared, so a value typed after measuring needs no new run.
+  walkSlot.addEventListener('input', () => shown?.compare(typedTape(walkSlot)));
+
+  const watch = form.querySelector<HTMLButtonElement>('[data-act=watch]');
+  if (watch) {
+    receiveCaptures(watch, $(form, '[data-role=watch]'), page, async (archive, name) => {
+      await measuring; // one the user started
+      const problem = await walkProblem(archive);
+      if (problem) return toast(`${name}: ${t(`multiView.error.${problem}`)}`, true); // what is on the screen stays
+      if (await load(archive, name)) await measureLoaded();
+    });
+  }
 
   forget.addEventListener('click', async () => {
     const had = await withBusy(forget, t('multiView.forgetting'), forgetMultiViewModels);
@@ -160,14 +202,89 @@ export async function showMultiViewTest(app: HTMLElement) {
   });
 }
 
+/**
+ * The button that receives captures from the phone through Drive (`auto-transfer.ts`) while the
+ * page stays open. Google's permission lasts about an hour and needs a click to renew.
+ */
+function receiveCaptures(
+  button: HTMLButtonElement,
+  status: HTMLElement,
+  page: HTMLElement,
+  receive: (archive: Blob, name: string) => Promise<void>,
+) {
+  let watching: object | null = null;
+  let after: string | null = null;
+  const say = (state: WatchState) => {
+    const text =
+      state.phase === 'downloading'
+        ? t('multiView.watch.downloading', {
+            name: state.capture.name,
+            size: formatBytes(state.capture.size, getLocale()),
+          })
+        : t(`multiView.watch.${state.phase}`);
+    status.innerHTML = loadingLine(escapeHtml(text));
+  };
+  button.addEventListener('click', async () => {
+    if (watching) {
+      watching = null;
+      status.innerHTML = '';
+      button.textContent = t('multiView.watch.start');
+      return;
+    }
+    status.innerHTML = '';
+    try {
+      await withBusy(button, t('multiView.watch.connecting'), getAccessToken); // Google's popup needs this click
+    } catch (error) {
+      console.error('Google sign-in failed', error);
+      status.innerHTML = `<span class="warning-text">${t('multiView.watch.failed')}</span>`;
+      return;
+    }
+    const mine = (watching = {});
+    button.textContent = t('multiView.watch.stop');
+    const drive = new DriveClient(getAccessToken);
+    const ended = await watchCaptures(
+      {
+        ready: hasToken,
+        list: () => drive.listCaptures(),
+        download: (id) => drive.download(id),
+        pause: () => new Promise((resolve) => setTimeout(resolve, WATCH_EVERY_MS)),
+      },
+      after,
+      {
+        wanted: () => watching === mine && page.isConnected,
+        tell: say,
+        receive: async (capture, archive) => {
+          after = capture.modifiedTime;
+          status.textContent = t('multiView.watch.received', { name: capture.name });
+          await receive(archive, capture.name);
+        },
+      },
+    );
+    if (ended.reason !== 'expired' || watching !== mine) return;
+    watching = null;
+    button.textContent = t('multiView.watch.start');
+    status.innerHTML = `<span class="warning-text">${t('multiView.watch.expired')}</span>`;
+  });
+}
+
 /** The archive's manifest and photos (its other files are not needed). */
-async function unzipped(file: File): Promise<Record<string, Uint8Array>> {
+async function unzipped(file: Blob): Promise<Record<string, Uint8Array>> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   return new Promise((resolve, reject) =>
     unzip(bytes, { filter: (f) => f.name === 'manifest.json' || f.name.startsWith('photos/') }, (error, files) =>
       error ? reject(error) : resolve(files),
     ),
   );
+}
+
+/** Why an archive cannot be measured; null when it can. */
+async function walkProblem(archive: Blob): Promise<WalkError['code'] | null> {
+  try {
+    readWalk(await unzipped(archive));
+    return null;
+  } catch (error) {
+    return error instanceof WalkError ? error.code : 'notCapture';
+  }
 }
 
 /** What the archive holds, and the tape's values to check or type. */
@@ -194,7 +311,6 @@ async function measure(
   walk: Walk,
   files: Record<string, Uint8Array>,
   name: MultiViewModelName,
-  tape: Sizes,
   say: (text: string) => void,
   wanted: () => boolean,
 ): Promise<{ outcome: Outcome; points: Float32Array } | null> {
@@ -255,7 +371,6 @@ async function measure(
         points: cloud.length / 3,
         seconds: (performance.now() - start) / 1000,
         room,
-        checks: compareWithTape(room.sizes, tape),
       },
     };
   } finally {
@@ -315,7 +430,8 @@ async function pixelsOf(jpeg: Uint8Array, width: number, height: number): Promis
   return context.getImageData(0, 0, width, height).data;
 }
 
-function showOutcome(slot: HTMLElement, outcome: Outcome, points: Float32Array, walk: Walk) {
+function showOutcome(slot: HTMLElement, outcome: Outcome, points: Float32Array, walk: Walk, tape: Sizes): ShownOutcome {
+  let checks: TapeCheck[] = [];
   const chip = (m: number | null, status: 'MEASURED' | 'ESTIMATED') =>
     dimensionChip({ valueCm: m == null ? null : Math.round(m * 1000) / 10, status: m == null ? 'PENDING' : status });
   const error = (c: TapeCheck) => {
@@ -328,12 +444,7 @@ function showOutcome(slot: HTMLElement, outcome: Outcome, points: Float32Array, 
       <h2 class="section-label">${t('multiView.result')}</h2>
       <table class="card multi-view-table">
         <thead><tr><td></td><th scope="col">${t('multiView.col.found')}</th><th scope="col">${t('multiView.col.tape')}</th><th scope="col">${t('multiView.col.error')}</th></tr></thead>
-        <tbody>${outcome.checks
-          .map(
-            (c) =>
-              `<tr><th scope="row">${t(`multiView.side.${c.side}`)}</th><td>${chip(c.found, 'ESTIMATED')}</td><td>${chip(c.tape, 'MEASURED')}</td><td>${error(c)}</td></tr>`,
-          )
-          .join('')}</tbody>
+        <tbody></tbody>
       </table>
       <p class="small">${t('multiView.stats', {
         used: outcome.scaled,
@@ -345,16 +456,27 @@ function showOutcome(slot: HTMLElement, outcome: Outcome, points: Float32Array, 
       <p class="muted small">${t('multiView.plan')}</p>
       <button class="secondary" data-act="copy">${t('multiView.copy')}</button>
     </section>`;
+  const compare = (typed: Sizes) => {
+    checks = compareWithTape(outcome.room.sizes, typed);
+    $(slot, 'tbody').innerHTML = checks
+      .map(
+        (c) =>
+          `<tr><th scope="row">${t(`multiView.side.${c.side}`)}</th><td>${chip(c.found, 'ESTIMATED')}</td><td>${chip(c.tape, 'MEASURED')}</td><td>${error(c)}</td></tr>`,
+      )
+      .join('');
+  };
+  compare(tape);
   drawPlan($<HTMLCanvasElement>(slot, 'canvas'), points, outcome.room, walk);
   $(slot, '[data-act=copy]').addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(outcome, null, 2));
+      await navigator.clipboard.writeText(JSON.stringify({ ...outcome, checks }, null, 2));
       toast(t('multiView.copied'));
     } catch (error) {
       console.error('Copying failed', error);
       toast(t('multiView.copyFailed'), true);
     }
   });
+  return { compare };
 }
 
 /** The points seen from above, the walls fitted to them and where the photos were taken. */

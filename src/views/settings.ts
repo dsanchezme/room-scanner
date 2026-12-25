@@ -5,6 +5,7 @@ import { isDeveloper, setDeveloper } from '../dev';
 import { frame, icons, loadingLine, spinner, toast, withBusy } from '../ui';
 import { href } from '../router';
 import { formatBytes } from '../format';
+import { autoSaveOn, setAutoSave } from './auto-save';
 import { needsDriveOrganizing, organizeDrive } from './upload-status';
 import { ensureSync, syncState } from './sync-runner';
 import { formatDate, formatDateTime } from './common';
@@ -35,7 +36,7 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
       <section class="group">
         <h2 class="section-label">${t('settings.drive')}</h2>
         <div class="card send-card">${driveRow()}</div>
-        ${isGoogleConfigured() && wantsGoogle() ? syncRow() : ''}
+        ${isGoogleConfigured() && wantsGoogle() ? autoSaveRow() + syncRow() : ''}
         ${isGoogleConfigured() && wantsGoogle() && needsDriveOrganizing() ? organizeRow() : ''}
       </section>
       <section class="group">
@@ -75,6 +76,9 @@ export async function showSettings(app: HTMLElement, rerender: () => void) {
       rerender();
     }),
   );
+  app
+    .querySelector<HTMLInputElement>('[data-act=auto-save]')
+    ?.addEventListener('change', (e) => setAutoSave((e.currentTarget as HTMLInputElement).checked));
   app.querySelector<HTMLButtonElement>('[data-act=google-out]')?.addEventListener('click', async (e) => {
     await withBusy(e.currentTarget as HTMLButtonElement, t('settings.drive.disconnecting'), signOut);
     toast(t('settings.drive.disconnected'));
@@ -156,6 +160,12 @@ function syncRow() {
       <span class="grow"><strong>${t('sync.title')}</strong><span class="muted small${phase === 'syncing' ? ' loading-line' : ''}">${phase === 'syncing' ? spinner() : ''}${status}</span></span>
       <button class="secondary" data-act="sync"${phase === 'syncing' ? ' disabled' : ''}>${t('sync.now')}</button>
     </div>`;
+}
+
+/** Whether each capture goes to Drive by itself when it ends. */
+function autoSaveRow() {
+  return `<label class="card send-card"><span class="grow"><strong>${t('autoSave.title')}</strong><span class="muted small">${t('autoSave.hint')}</span></span>
+      <input type="checkbox" class="switch" data-act="auto-save" ${autoSaveOn() ? 'checked' : ''}></label>`;
 }
 
 /** One-time offer to move zips saved before project folders existed. */

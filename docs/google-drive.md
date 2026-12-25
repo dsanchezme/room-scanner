@@ -14,6 +14,12 @@ Users can sign in with Google to save a capture (photos + measurements, the same
 2. Look for an earlier upload of the same room (`appProperties.roomId`) and update it in place; otherwise create a new file.
 3. Resumable upload in 8 MiB chunks. On a network error, 5xx or 429 it backs off exponentially, asks Drive how many bytes it already has, and continues from there (up to 5 retries).
 
+## Captures that reach the PC by themselves (`src/auto-transfer.ts`)
+
+- **On the phone** (`views/auto-save.ts`): Settings → **Save captures to Drive when they end**, off by default and offered once Google is connected. When a capture screen closes with new photos, the capture joins a list of those still to save (kept in `localStorage`) and is uploaded like any other. It leaves the list only when the upload succeeds. If Google's permission ran out, the tap that ended the capture is used to ask again; if that does not work, the capture goes when the user taps **Sync**, or when the network is back. A failed upload is not repeated in a loop. It uses mobile data too, and the switch says so.
+- **On the PC** (`views/multi-view-test.ts`): in the developer test of depth from several photos, **Connect and wait** takes the newest capture in Drive, opens and measures it, and then looks every 20 seconds for a newer one while the page stays open. If several arrive together, only the newest is taken. Captures that are not rooms walked with AR are said to be so and skipped.
+- **Limits**: a browser cannot upload with the app closed, nor renew Google's permission (about an hour) without a click; the page says when it ran out. Captures are often taped after the photos, so the uploaded zip may lack those values: they can be typed on the PC, and the comparison updates without measuring again.
+
 ## Projects on every device (`src/sync.ts`)
 
 Signing in with Google also works as the app's account: the same projects and spaces show up on every phone, tablet or PC where the user connects the same Google account. There is no server and no database service. The shared copy is one JSON file, `Room Scanner/projects.json`, in the user's own Drive (found by `appProperties.roomScanner = library`, not by name), so it stays free and the user can read or delete their data at any time.
