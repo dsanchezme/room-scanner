@@ -2047,3 +2047,49 @@ progress {
   padding: 0;
   background: #0e1116;
 }
+
+/* ---------- A whole floor walked in one go (`views/floor-walk.ts`) ---------- */
+.floor-walk-room .grow {
+  display: grid;
+  line-height: 1.2;
+}
+/* Time, meters and photos, under the room. */
+.floor-walk-stats {
+  position: absolute;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.55);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.floor-walk .guide {
+  top: calc(108px + env(safe-area-inset-top));
+}
+/* The route's map sits above the bottom bar, on the right. */
+.floor-walk .floor-walk-map {
+  top: auto;
+  bottom: calc(110px + env(safe-area-inset-bottom));
+}
+/* Naming the next room over the camera. */
+.floor-walk-names {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 16px 20px calc(24px + env(safe-area-inset-bottom));
+  background: rgba(10, 12, 15, 0.94);
+  display: grid;
+  gap: 12px;
+}
+.floor-walk-names[hidden] {
+  display: none;
+}
+.floor-walk-chips .chip-button {
+  color: inherit;
+}
