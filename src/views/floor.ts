@@ -192,8 +192,11 @@ export async function showFloor(app: HTMLElement, projectId: string, floor: stri
   void ArSession.supported().then((supported) => {
     const draw = $(app, '[data-role=draw]');
     const link = href({ name: 'drawFloor', id: projectId, floor });
+    // Walking the whole floor in one go makes its rooms; tracing draws their plans.
+    const walk = href({ name: 'walkFloor', id: projectId, floor });
     draw.innerHTML = supported
-      ? `<a class="${joined.rooms.length ? 'link-button' : 'primary'}" href="${link}">${t(joined.rooms.length ? 'floor.redraw' : 'floor.draw')}</a>`
+      ? `<a class="primary" href="${walk}">${t('floor.walk')}</a>
+         <a class="link-button" href="${link}">${t(joined.rooms.length ? 'floor.redraw' : 'floor.draw')}</a>`
       : `<p class="muted">${t('floor.needsAr')}</p>`;
   });
 }

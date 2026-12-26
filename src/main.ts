@@ -23,6 +23,7 @@ import { showViewer } from './views/viewer';
 import { showPlan } from './views/plan';
 import { showFloor } from './views/floor';
 import { openFloorDraw } from './views/floor-draw';
+import { openFloorWalk } from './views/floor-walk';
 import { openPlanDraw } from './views/plan-draw';
 import { showArTest } from './views/ar-test';
 import { showEdgeTest } from './views/edge-test';
@@ -101,6 +102,10 @@ async function drawRoute() {
       return showFloor(app, current.id, current.floor);
     case 'drawFloor':
       return openFloorDraw(app, current.id, current.floor, () => {
+        location.hash = href({ name: 'floor', id: current.id, floor: current.floor });
+      });
+    case 'walkFloor':
+      return openFloorWalk(app, current.id, current.floor, () => {
         location.hash = href({ name: 'floor', id: current.id, floor: current.floor });
       });
     case 'drawPlan': {

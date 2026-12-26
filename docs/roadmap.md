@@ -162,6 +162,15 @@ Every object result so far comes from simulations; none has been checked against
 5. **Textures.** One color per vertex is blurry; the rooms' texture code (`room-texture.ts`, `glb-textured.ts`) can give objects pictures too, with the photos' brightness matched first.
 6. **Finer shape and a live preview.** 96³ or 128³ in the worker if a phone's time allows; a coarse hull drawn during the capture so missing parts show before leaving.
 
+### One walk for the whole home (in progress)
+
+A reference app seen in December 2026 captures a whole home in one continuous walk (about 7 minutes, 44 m, 281 photos taken by themselves), naming each room as the user walks into it, with the time, meters, photos, the room's share scanned and a small map of the route on screen, and Door, Pause and Room buttons. It then processes everything on the phone (about 20 minutes, in the background, warning when the phone is warm: preparing photos, measuring depth four photos at a time, matching real sizes). Its result was weak (three rooms out of six, stepped walls, broken furniture meshes, "fully scanned" after 48 s), so the capture is what to learn from, not the processing.
+
+1. **One walk, room after room (built, v0.19.0).** "Walk the whole floor" on a floor's plan: one AR walk, the room named with one tap when walked into, its photos saved to a space of its own, with the time, meters, photos, the room's share seen, the route's map and Pause on screen (see [architecture](architecture.md)).
+2. **Doors marked while walking**, so the rooms are placed on the floor's plan by the walk itself (they already share its AR space).
+3. **Processing the whole walk in the background**, room after room, with one progress screen and a notice when done.
+4. **Faster depth.** It measured depth at about 4 s a photo; ours takes about 12 s on the Galaxy A22 4G, with ONNX Runtime Web on one WebAssembly thread (threads need cross-origin isolation, which Google sign-in does not allow on the same page). Candidates: WebGPU where the phone offers it, isolating only the processing page so it can use threads, and a smaller input.
+
 ### A capture that finds the room on its own (researching)
 
 Tracing by hand is slow and hard where furniture covers the walls, as in a narrow kitchen with appliances, a counter and wall cabinets. The plan is to measure the room instead of tapping it, all on the phone (slower processing is fine; no PC needed):

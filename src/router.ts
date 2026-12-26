@@ -11,6 +11,7 @@
  *   #/space/<id>/plan         the floor plan drawn with AR: walls, doors, windows; SVG and DXF
  *   #/draw-plan/<id>          drawing the floor plan with AR (full screen)
  *   #/draw-floor/<id>/<f>     drawing floor f of project id room by room, in one AR walk (full screen)
+ *   #/walk-floor/<id>/<f>     walking floor f of project id in one go, room after room (full screen)
  *   #/pc                      process captures on this PC (engine, Drive, models)
  *   #/ar-test                 test of the phone's AR tracking (from Settings)
  *   #/photo-depth-test        test of depth measured from photos (from Settings)
@@ -27,6 +28,7 @@ export type Route =
   | { name: 'project'; id: string }
   | { name: 'floor'; id: string; floor: string }
   | { name: 'drawFloor'; id: string; floor: string }
+  | { name: 'walkFloor'; id: string; floor: string }
   | { name: 'space'; id: string }
   | { name: 'measures'; id: string; index: number }
   | { name: 'process'; id: string }
@@ -54,6 +56,9 @@ export function parseRoute(hash: string): Route {
       break;
     case 'draw-floor':
       if (id && sub) return { name: 'drawFloor', id, floor: sub };
+      break;
+    case 'walk-floor':
+      if (id && sub) return { name: 'walkFloor', id, floor: sub };
       break;
     case 'room':
     case 'space':
@@ -100,6 +105,8 @@ export function href(route: Route): string {
       return `#/project/${e(route.id)}/floor/${e(route.floor)}`;
     case 'drawFloor':
       return `#/draw-floor/${e(route.id)}/${e(route.floor)}`;
+    case 'walkFloor':
+      return `#/walk-floor/${e(route.id)}/${e(route.floor)}`;
     case 'space':
       return `#/space/${e(route.id)}`;
     case 'measures':
@@ -133,6 +140,7 @@ export function tabOf(route: Route): Tab | null {
     case 'capture':
     case 'drawPlan':
     case 'drawFloor':
+    case 'walkFloor':
       return null;
     case 'objects':
     case 'measure':

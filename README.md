@@ -110,6 +110,7 @@ Project layout:
 | `src/plan-columns.ts`            | Pure: a column's footprint from one, two or three taps         |
 | `src/plan-export.ts`             | Pure: a floor plan as SVG and DXF                              |
 | `src/floor-join.ts`              | Pure: a floor's rooms in one plan, by walk or by shared doors  |
+| `src/floor-walk.ts`              | Pure: a whole floor walked in one go (time, meters, route)     |
 | `src/viewer3d.ts`                | three.js 3D view (lazy-loaded)                                 |
 | `src/engine-client.ts`           | Client for the PC engine's local API                           |
 | `src/pc-queue.ts`                | Pure: captures to process, state of processing runs            |
